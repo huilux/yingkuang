@@ -395,6 +395,17 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .region-grid span { font-size: 10px; }
 .region-grid small { font-size: 8px; }
 .layer-list { display: grid; gap: 4px; }
+.watermark-inspector { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.watermark-inspector .layer-section { min-height: 0; padding-top: 14px; padding-bottom: 14px; }
+.watermark-inspector .layer-heading { margin-bottom: 8px; }
+.watermark-inspector .layer-heading > strong { display: flex; align-items: center; gap: 8px; }
+.layer-count { color: var(--text-tertiary); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.layer-heading-actions { display: flex; align-items: center; gap: 10px; }
+.section-heading .layer-list-toggle { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 5px; }
+.layer-list-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.watermark-inspector .layer-list { max-height: min(232px, 28vh); overflow-y: auto; scrollbar-color: var(--line-strong) transparent; scroll-padding: 2px; }
+.watermark-inspector .layer-list[hidden] { display: none; }
+.watermark-inspector > .selected-layer-panel, .watermark-inspector > .muted-section { min-height: 0; overflow-y: auto; scrollbar-color: var(--line-strong) transparent; }
 .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) 28px 28px; align-items: center; width: 100%; border: 1px solid transparent; border-radius: var(--control-radius); background: transparent; color: var(--text-secondary); }
 .layer-row:hover, .layer-row.selected { border-color: var(--line); background: var(--bg-raised); }
 .layer-row.selected { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
@@ -819,6 +830,8 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .group-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
 .group-controls button { min-height: 34px; padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--bg-raised); color: var(--text); font: inherit; cursor: pointer; }
 .group-controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.group-controls.single-action { display: flex; justify-content: flex-end; margin-top: -4px; }
+.group-controls.single-action button { min-height: 28px; font-size: 11px; }
 .layer-edit-fields { display: grid; min-width: 0; gap: 0; padding: 0; margin: 0; border: 0; }
 .layer-edit-fields:disabled { opacity: .6; }
 .personal-profile-dialog { border: 1px solid var(--line-strong); border-radius: var(--panel-radius); background: var(--bg-panel); color: var(--text); width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; }

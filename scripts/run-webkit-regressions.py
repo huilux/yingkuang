@@ -24,6 +24,7 @@ else:
     checks.append("mixed-font-layout-regression.js")
     checks.append("line-alignment-regression.js")
     checks.append("layer-groups-regression.js")
+    checks.append("inspector-layout-regression.js")
     checks.append("personal-profile-regression.js")
     checks.append("export-presets-regression.js")
     checks.append("result-preview-regression.js")

@@ -1,0 +1,53 @@
+(async()=>{
+  const t=await import('/scripts/konva-test-utils.js');
+  const {mockIPC,clearMocks}=await import('/node_modules/@tauri-apps/api/mocks.js');
+  const resource=name=>performance.getEntriesByType('resource').find(entry=>entry.name.includes(`/deps/${name}.js?`)).name;
+  const {default:React}=await import(resource('react'));
+  const {default:{createRoot}}=await import(resource('react-dom_client'));
+  const {createDefaultDocument}=await import('/src/editor-model.ts');
+  const key='yingkuang-session-v2',saved=localStorage.getItem(key);
+  const design=createDefaultDocument();delete design.distributions;delete design.alignments;
+  design.layers=Array.from({length:18},(_,i)=>({...design.layers[0],id:`inspector-${i}`,name:`元素${i}`,source:'custom',customValue:`Layer ${i}`,fontFamily:'Space Mono',region:'canvas',x:.15+i*.035,y:.6,visible:true}));
+  const photo={id:'inspector',path:'inspector.jpg',fileName:'inspector.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}};
+  localStorage.setItem(key,JSON.stringify({paths:[photo.path],activePath:photo.path,documentsByPath:{[photo.path]:design}}));
+  mockIPC((command)=>{
+    if(command==='inspect_images_resilient')return {items:[photo],failures:[]};
+    if(command==='load_editor_photo')return '/demo.jpg';
+    if(command==='list_fonts')return {fonts:[],errors:[]};
+  },{shouldMockEvents:true});
+  const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2500';document.body.append(host);const root=createRoot(host);
+  const stored=()=>JSON.parse(localStorage.getItem(key)).documentsByPath[photo.path];
+  const select=async(i,shift=false)=>{host.querySelector(`[aria-label="选择图层 元素${i}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:shift}));await t.frame();};
+  const button=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
+  try{
+    const {default:App}=await import(`/src/App.tsx?inspector-layout=${Date.now()}`);root.render(React.createElement(App));
+    await t.waitFor(()=>host.querySelector('.design-canvas'),'Inspector editor missing');
+    host.querySelector('#tab-watermark').click();await t.frame();
+    const panel=host.querySelector('#panel-watermark'),list=host.querySelector('.layer-list');
+    t.assert(list.clientHeight<panel.clientHeight*.45&&list.scrollHeight>list.clientHeight,'Long layer list pushes editing properties out of the viewport');
+    await select(17);
+    const selected=list.querySelector('.selected'),bounds=list.getBoundingClientRect(),selectionBounds=selected.getBoundingClientRect();
+    t.assert(selectionBounds.top>=bounds.top-1&&selectionBounds.bottom<=bounds.bottom+1,'Canvas/list selection is not revealed inside the layer list');
+    const properties=host.querySelector('.selected-layer-panel'),height=properties.clientHeight,listTop=list.getBoundingClientRect().top;
+    t.assert(height>200,'Properties do not retain usable vertical space');
+    t.assert(!button('组成组合')&&!button('解除组合')&&!button('进入组内编辑'),'Single ungrouped selection shows inapplicable group controls');
+    const unchanged=JSON.stringify(stored());
+    properties.scrollTop=properties.scrollHeight;await t.frame();
+    t.near(list.getBoundingClientRect().top,listTop,'Scrolling properties moved layer selection',1);
+    const collapse=host.querySelector('[aria-label="收起图层列表"]');collapse.focus();collapse.click();await t.frame();
+    t.assert(collapse.getAttribute('aria-expanded')==='false'&&!list.getClientRects().length,'Layer list did not collapse');
+    t.assert(properties.clientHeight>height+100,'Collapsing layers did not free editing space');
+    t.assert(document.activeElement===collapse,'Collapsing layers lost keyboard focus');
+    button('添加参数').click();await t.frame();
+    t.assert(host.querySelector('.layer-add-menu')&&!list.getClientRects().length,'Add-parameter menu requires expanding layers');
+    const menu=host.querySelector('.layer-add-menu').getBoundingClientRect();t.assert(menu.bottom<=innerHeight,'Collapsed layer picker escapes the viewport');
+    host.querySelector('.layer-add-menu input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await t.frame();
+    collapse.click();await t.frame();
+    t.assert(list.getClientRects().length&&list.scrollTop>0,'Expanded layer list lost the active selection');
+    t.assert(JSON.stringify(stored())===unchanged&&host.querySelector('[aria-label="撤销"]').disabled,'Inspector layout changed photo edits or history');
+    await select(0);await select(1,true);await select(2,true);
+    t.assert(button('组成组合')&&!button('解除组合'),'Multi-selection group actions are not contextual');
+    button('组成组合').click();await t.frame();t.assert(button('解除组合')&&button('进入组内编辑'),'Grouped selection lost its edit actions');
+    return {boundedLayerList:true,selectionRevealed:true,independentPropertyScroll:true,collapseFreesSpace:true,focusPreserved:true,parameterPickerAvailable:true,editingAndHistoryUnchanged:true,contextualGroupActions:true};
+  }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
+})();

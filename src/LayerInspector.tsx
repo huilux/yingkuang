@@ -1,8 +1,8 @@
 import { isProfileSource } from "./personal-profile";
 import { FontPicker } from "./FontPicker";
 import { SelectControl } from "./SelectControl";
-import { useId, useState } from "react";
-import { AlignCenterHorizontal, AlignCenterVertical, Eye, EyeSlash, LockSimple, LockSimpleOpen, TextT, Trash } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState } from "react";
+import { AlignCenterHorizontal, AlignCenterVertical, CaretDown, Eye, EyeSlash, LockSimple, LockSimpleOpen, TextT, Trash } from "@phosphor-icons/react";
 import { selectedGroup, selectionLocked } from "./layer-groups";
 import { calculateGeometry, metadataOptionForSource, metadataValue, resolveLayerText } from "./editor-model";
 import { isVisible, regionNames } from "./canvas-camera";
@@ -40,6 +40,9 @@ type Props = {
 
 export function LayerInspector({ document: design, photo, selectedIds, onOpenProfile, editingGroupId, onGroup, onUngroup, onEditGroup, onSelect, onSelectionChange, onPatch, onAdd, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
   const [reference, setReference] = useState<AlignReference | "region">("region");
+  const [layersCollapsed,setLayersCollapsed]=useState(false);
+  const layerList=useRef<HTMLDivElement>(null);
+  const layerListId=useId();
   const lineHelpId = useId();
   const layers = design.layers.filter(layer => selectedIds.includes(layer.id));
   const first = layers[0];
@@ -67,6 +70,16 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
   const verticalThirds = actualReference === "left" || actualReference === "right";
   const arrange = (action: ArrangeAction) => onArrange(action, actualReference);
   const selectedSource = single && first.source !== "custom" ? metadataOptionForSource(first.source) : null;
+  const selectionKey=selectedIds.join("\0");
+  useEffect(()=>{
+    const list=layerList.current;
+    if(layersCollapsed || !list || !selectedIds.length)return;
+    const selected=[...list.children].find(row=>row.getAttribute("data-layer-id")===selectedIds[selectedIds.length-1]);
+    if(!selected)return;
+    const bounds=list.getBoundingClientRect(),row=selected.getBoundingClientRect();
+    if(row.top<bounds.top)list.scrollTop-=bounds.top-row.top;
+    else if(row.bottom>bounds.bottom)list.scrollTop+=row.bottom-bounds.bottom;
+  },[selectionKey,layersCollapsed]);
 
   function assignRegion(region: RegionId) {
     if (!photo || !layers.length) return;
@@ -85,11 +98,11 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
     setReference("region");
   }
 
-  return <div className="inspector-scroll" id="panel-watermark" role="tabpanel" aria-labelledby="tab-watermark">
+  return <div className="inspector-scroll watermark-inspector" id="panel-watermark" role="tabpanel" aria-labelledby="tab-watermark">
     <section className="inspector-section layer-section">
-      <div className="section-heading layer-heading"><strong>水印图层</strong><ParameterPicker photo={photo} onAdd={onAdd} /></div>
+      <div className="section-heading layer-heading"><strong>水印图层<span className="layer-count">{design.layers.length}</span></strong><div className="layer-heading-actions"><button className="layer-list-toggle" type="button" aria-label={layersCollapsed?"展开图层列表":"收起图层列表"} title={layersCollapsed?"展开图层列表":"收起图层列表，为属性留出空间"} aria-expanded={!layersCollapsed} aria-controls={layerListId} onClick={()=>setLayersCollapsed(value=>!value)}><CaretDown aria-hidden="true" /></button><ParameterPicker photo={photo} onAdd={onAdd} /></div></div>
       <div className="selection-toolbar"><span>Shift 点选多选{layers.length > 0 ? ` · 已选 ${layers.length} 项` : ""}</span><button type="button" onClick={() => onSelectionChange(design.layers.filter(layer => isVisible(layer, design.regions)).map(layer => layer.id))}>全选</button><button type="button" disabled={!layers.length} onClick={() => onSelectionChange([])}>清除</button></div>
-      <div className="layer-list">{design.layers.map(item => <div className={`layer-row ${selectedIds.includes(item.id) ? "selected" : ""}`} key={item.id}>
+      <div className="layer-list" ref={layerList} id={layerListId} hidden={layersCollapsed}>{design.layers.map(item => <div className={`layer-row ${selectedIds.includes(item.id) ? "selected" : ""}`} data-layer-id={item.id} key={item.id}>
         <button className="layer-main" type="button" aria-pressed={selectedIds.includes(item.id)} aria-label={`选择图层 ${item.name}`} onClick={event => onSelect(item.id, event.shiftKey)}><TextT /><span><strong>{item.name}{item.groupId ? " · 组合" : ""}</strong><small>{item.region !== "canvas" && !design.regions[item.region].enabled ? "区域已关闭 · 开启后恢复" : item.source === "signatureImage" ? "当前个人 PNG 签名" : photo ? resolveLayerText(item, photo) : ""}</small></span></button>
         <button className="layer-visibility" type="button" aria-label={`${item.locked ? "解锁" : "锁定"}${item.name}`} aria-pressed={!!item.locked} onClick={() => onPatch([{ id: item.id, patch: { locked: !item.locked } }])}>{item.locked ? <LockSimple /> : <LockSimpleOpen />}</button>
         <button className="layer-visibility" type="button" aria-label={`${item.visible ? "隐藏" : "显示"}${item.name}`} onClick={() => onPatch([{ id: item.id, patch: { visible: !item.visible } }])}>{item.visible ? <Eye /> : <EyeSlash />}</button>
@@ -97,10 +110,10 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
     </section>
     {first && photo ? <section className="inspector-section selected-layer-panel">
       <div className="section-heading"><strong>{single ? first.name : `已选择 ${layers.length} 个元素`}</strong><button type="button" className="danger-action" disabled={locked} onClick={onDelete}><Trash /> 删除</button></div>
-      <div className="group-controls" aria-label="组合与锁定">
-        <button type="button" disabled={layers.length < 2 || !!group || locked || !!editingGroupId} onClick={onGroup}>组成组合</button>
-        <button type="button" disabled={!hasGroup || locked} onClick={onUngroup}>解除组合</button>
-        <button type="button" disabled={!group && !editingGroupId} aria-pressed={!!editingGroupId} onClick={onEditGroup}>{editingGroupId ? "退出组内编辑" : "进入组内编辑"}</button>
+      <div className={`group-controls${single&&!hasGroup?" single-action":""}`} aria-label="组合与锁定">
+        {layers.length>=2 && !group && !editingGroupId && <button type="button" disabled={locked} onClick={onGroup}>组成组合</button>}
+        {hasGroup && <button type="button" disabled={locked} onClick={onUngroup}>解除组合</button>}
+        {(group || editingGroupId) && <button type="button" aria-pressed={!!editingGroupId} onClick={onEditGroup}>{editingGroupId ? "退出组内编辑" : "进入组内编辑"}</button>}
         <button type="button" aria-pressed={locked} onClick={() => patch({ locked: !locked })}>{locked ? "解锁所选" : "锁定所选"}</button>
       </div>
       {(editingGroupId || locked) && <p className="selection-note" role="status">{editingGroupId ? "正在组内编辑，点击成员可单独修改。" : ""}{locked ? "所选元素已锁定，请先解锁后编辑。" : ""}</p>}
