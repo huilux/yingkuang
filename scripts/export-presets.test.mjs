@@ -1,12 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyExportPreset,buildPresetBatch,defaultExportPresets,parseExportPresets,presetSettings} from '../src/export-presets.ts';
+import {applyExportPreset,buildPresetBatch,defaultExportPresets,parseExportPresets,presetSettings,matchesExportPreset} from '../src/export-presets.ts';
 import {runExportBatch} from '../src/export-batch.ts';
 import {createDefaultDocument} from '../src/editor-model.ts';
 
 const settings={directory:'/original-output',range:'current',...defaultExportPresets()[1].settings};
 const photo={id:'a',path:'/photos/a.jpg',fileName:'a.jpg',width:6000,height:4000,metadata:{},crop:{x:0,y:0,width:1,height:1,rotation:90}};
 const input=()=>({photos:[structuredClone(photo)],documents:{a:createDefaultDocument()},activeId:'a',checkedIds:['a'],settings:structuredClone(settings)});
+
+test('applied preset status distinguishes manual edits while ignoring destination and legacy missing fields',()=>{
+  const preset=defaultExportPresets()[0],applied=applyExportPreset(settings,preset);
+  assert.equal(matchesExportPreset(applied,preset),true);
+  assert.equal(matchesExportPreset({...applied,directory:'/another-output',range:'all'},preset),true);
+  assert.equal(matchesExportPreset({...applied,quality:79},preset),false);
+  assert.equal(matchesExportPreset({...applied,metadata:'supported',includeGps:true},preset),false);
+  const legacy=structuredClone(preset);delete legacy.settings.suffixMode;
+  assert.equal(matchesExportPreset(applyExportPreset(settings,legacy),legacy),true);
+  assert.deepEqual(preset,defaultExportPresets()[0]);
+});
 
 test('presets validate and preserve the current directory and photo range without storing them',()=>{
   const presets=defaultExportPresets(),applied=applyExportPreset(settings,presets[0]);

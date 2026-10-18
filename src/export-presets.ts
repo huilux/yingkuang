@@ -13,6 +13,9 @@ export function presetSettings(settings: ExportSettings): PresetSettings {
 export function applyExportPreset(current: ExportSettings, preset: ExportPreset): ExportSettings {
   return {...current,...presetSettings({...current,...preset.settings}),directory:current.directory,range:current.range};
 }
+export function matchesExportPreset(settings: ExportSettings, preset: ExportPreset): boolean {
+  return fields.every(key => preset.settings[key] === undefined || settings[key] === preset.settings[key]);
+}
 export function defaultExportPresets(): ExportPreset[] {
   const base: PresetSettings = {format:"jpeg",quality:92,size:"original",longEdge:6000,noUpscale:true,metadata:"basic",includeGps:false,suffix:"-相框",suffixMode:"template",collision:"number",pngCompression:"standard"};
   return [
