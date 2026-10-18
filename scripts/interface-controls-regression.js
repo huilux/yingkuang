@@ -113,7 +113,7 @@
     const menu=host.querySelector('.select-menu'),rect=menu.getBoundingClientRect();
     t.assert(rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth,'Menu escaped the viewport');
     await keypress(combo('元数据'),'Home');await keypress(combo('元数据'),'Enter');
-    t.assert([...host.querySelectorAll('.check-field')].find(x=>x.textContent.includes('保留 GPS')).querySelector('input').disabled,'No metadata did not disable GPS');
+    t.assert([...host.querySelectorAll('.check-field')].find(x=>x.querySelector('strong')?.textContent==='保留 GPS 位置').querySelector('input').disabled,'No metadata did not disable GPS');
     combo('元数据').click();await t.frame();await keypress(combo('元数据'),'Tab');
     t.assert(!host.querySelector('.select-menu'),'Tab did not dismiss');
     combo('元数据').click();await t.frame();suffix.focus();await t.frame();

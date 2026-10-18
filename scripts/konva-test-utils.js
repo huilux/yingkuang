@@ -264,7 +264,7 @@ export async function editingCheck() {
   ctx.viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true, cancelable: true })); await frame();
   near(node.y(), y + 10, 'Shift keyboard nudge'); undo(); await frame();
   const id = node.id();
-  ctx.root.querySelector('.layer-main[aria-pressed="true"]').parentElement.querySelector('.layer-visibility').click(); await frame();
+  ctx.root.querySelector('.layer-main[aria-pressed="true"]').parentElement.querySelector('.layer-visibility[aria-label^="隐藏"]').click(); await frame();
   assert(!ctx.world.findOne(n => n.id() === id), 'Hidden layer is still rendered/hit-testable');
   undo(); await frame(); node = ctx.world.findOne(n => n.id() === id);
   assert(node, 'Undo did not restore hidden layer');
