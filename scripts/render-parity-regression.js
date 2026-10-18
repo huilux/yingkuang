@@ -127,8 +127,27 @@
   signatures.push(await textBounds('allura_signature_rotated_back',-90,'Allura',400,'名字 ming 123',48));
   signatures.push(await textBounds('allura_signature_translucent',0,'Allura',400,'名字 ming 123',48,600,16,.3));
   const edgeCases=[];
+  const {pngSignatureParity}=await import('/scripts/png-signature-parity.js');
+  const pngComponentParity=await pngSignatureParity(fixtures);
+  const pngSignatures=[];
+  for(const rotation of [-90,0,90]) {
+    const {loadSignatureImage}=await import('/src/signature-image.ts');
+    const {signatureLayout}=await import('/src/personal-profile.ts');
+    const image=await loadSignatureImage(fixtures.png_signature_source),layout=signatureLayout(20,fixtures.png_signature_source);
+    const canvas=document.createElement('canvas');canvas.width=600;canvas.height=400;
+    const context=canvas.getContext('2d');context.translate(300,200);context.rotate(rotation*Math.PI/180);context.globalAlpha=.65;
+    context.drawImage(image,-layout.width/2,-layout.height/2,layout.width,layout.height);
+    const ref=new Image();ref.src=fixtures[`png_signature_${rotation}`];await ref.decode();
+    const reference=document.createElement('canvas');reference.width=600;reference.height=400;reference.getContext('2d').drawImage(ref,0,0);
+    const a=context.getImageData(0,0,600,400).data,b=reference.getContext('2d').getImageData(0,0,600,400).data;
+    const bounds=pixels=>{let left=600,top=400,right=-1,bottom=-1;for(let y=0;y<400;y++)for(let x=0;x<600;x++)if(pixels[(y*600+x)*4+3]>16){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}return {left,right,top,bottom};};
+    const preview=bounds(a),exported=bounds(b);
+    if(Object.keys(preview).some(key=>Math.abs(preview[key]-exported[key])>2))throw Error(`PNG signature geometry mismatch ${rotation}: ${JSON.stringify({preview,exported})}`);
+    for(let channel=0;channel<4;channel++)if(Math.abs(a[(200*600+300)*4+channel]-b[(200*600+300)*4+channel])>2)throw Error(`PNG signature center/opacity mismatch ${rotation}`);
+    pngSignatures.push({rotation,preview,export:exported,centerAndOpacity:true});
+  }
   for(const [name,family] of [['cinzel_alternating','Cinzel'],['allura_alternating','Allura'],['spacemono_alternating','Space Mono']])edgeCases.push(await textBounds(name,0,family,400,'A1'.repeat(12),32));
   edgeCases.push(await textBounds('allura_faint',0,'Allura',400,'.',8,600,0));
   edgeCases.push(await textBounds('longcang_long',0,'Long Cang',400,'名字'+'123'.repeat(100),80,9000));
-  return { edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText };
+  return { pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText };
 })();

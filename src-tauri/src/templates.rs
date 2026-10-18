@@ -232,6 +232,9 @@ fn validate_catalog(source: &str, expected_count: usize) -> Result<(), String> {
                     "fileName",
                     "dimensions",
                     "custom",
+                    "profileName",
+                    "profileCopyright",
+                    "signatureImage",
                 ];
                 let exif = source.strip_prefix("exif:").is_some_and(|key| {
                     !key.is_empty()

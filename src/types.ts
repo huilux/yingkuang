@@ -20,7 +20,11 @@ export type KnownMetadataKey =
   | "artist"
   | "copyright"
   | "fileName"
-  | "dimensions";
+  | "dimensions"
+  /** Local profile fields, never read from or written to the original EXIF. */
+  | "profileName"
+  | "profileCopyright"
+  | "signatureImage";
 
 export type MetadataKey = KnownMetadataKey | `exif:${string}`;
 export type PhotoMetadata = Partial<Record<MetadataKey, string>>;
@@ -34,6 +38,7 @@ export interface PhotoAsset {
   megapixels: number;
   thumbnailDataUrl: string;
   metadata: PhotoMetadata;
+  profile?: { name: string; copyright: string; signatureDataUrl?: string };
   overrides?: Partial<Record<MetadataKey, string>>;
   /** Normalized coordinates after EXIF orientation, rotation and automatic edge trimming. */
   crop?: PhotoCrop;

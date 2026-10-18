@@ -1,5 +1,8 @@
 import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
 import { cropPixels } from "./photo-crop.ts";
+import { isProfileSource, signatureDimensions } from "./personal-profile.ts";
+import { metadataValue } from "./editor-model.ts";
+import { isVisible } from "./canvas-camera.ts";
 
 export type ExportIssueField = "range" | "directory" | "longEdge" | "suffix" | "quality" | "preflight";
 
@@ -117,13 +120,19 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
   const items = selectedPhotos.map(({ photo, document }) => ({
     path: photo.path,
     document: structuredClone(document),
-    overrides: structuredClone(photo.overrides ?? {}),
+    overrides: { ...structuredClone(photo.overrides ?? {}), ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as Exclude<typeof layer.source,"custom">) ?? ""])) },
     ...(photo.crop ? { crop: structuredClone(photo.crop) } : {}),
     ...(input.settings.suffixMode === "template" ? {
       outputSuffix: templateExportSuffix(input.templates?.find(template => template.id === input.templateByPhoto?.[photo.id])?.name ?? "相框"),
     } : {}),
   }));
   const issues = validate(input.settings, items.length);
+  for (const {photo,document} of selectedPhotos) {
+    for (const layer of document.layers.filter(layer => isProfileSource(layer.source) && isVisible(layer,document.regions))) {
+      const value = metadataValue(photo,layer.source as Exclude<typeof layer.source,"custom">);
+      if (!value?.trim() || (layer.source === "signatureImage" && !signatureDimensions(value))) issues.push({field:"preflight",message:`${photo.fileName}：请先在个人署名中设置${layer.name}`});
+    }
+  }
   const sample = selectedPhotos[0];
   const extension = input.settings.format === "png" ? "png" : "jpg";
   const stem = sample?.photo.fileName.replace(/\.[^.]+$/u, "") || "照片";

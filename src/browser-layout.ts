@@ -16,7 +16,7 @@ export const setBrowserDistributionRange = (document: EditorDocument, photo: Pho
 export function useDocumentLayouts(raw: Record<string, EditorDocument>, photos: PhotoAsset[]) {
   const [revision, setRevision] = useState(0);
   const cache=useRef(new WeakMap<EditorDocument,WeakMap<PhotoAsset,{revision:number;document:EditorDocument}>>());
-  const families = JSON.stringify([...new Set(Object.values(raw).filter(hasLayoutRules).flatMap(doc => doc.layers.filter(layer => isVisible(layer, doc.regions)).map(layer => layer.fontFamily)))]);
+  const families = JSON.stringify([...new Set(Object.values(raw).filter(hasLayoutRules).flatMap(doc => doc.layers.filter(layer => layer.source !== "signatureImage" && isVisible(layer, doc.regions)).map(layer => layer.fontFamily)))]);
   useEffect(() => {
     let alive = true;
     const load = () => { void ensureFontsLoaded(JSON.parse(families)).then(() => { if (alive) setRevision(value => value + 1); }).catch(() => {}); };

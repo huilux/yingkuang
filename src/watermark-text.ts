@@ -1,6 +1,7 @@
 import { fontMetricsRevision, previewFontFamily, previewFontRuns } from "./font-library";
 import type { WatermarkLayer } from "./types";
 import type Konva from "konva";
+import { signatureLayout } from "./personal-profile";
 
 export type WatermarkTextRun = { text: string; font: string; scale: number; x: number; baseline: number };
 export type WatermarkTextLayout = { width: number; height: number; runs: WatermarkTextRun[] };
@@ -52,7 +53,8 @@ function inkBaseline(font: string, text: string, metrics: TextMetrics, scale: nu
 }
 
 /** Center actual glyph ink in each line, independently of a fallback face's ascent. */
-export function layoutWatermarkText(layer: Pick<WatermarkLayer, "fontFamily" | "fontSize" | "fontWeight">, text: string): WatermarkTextLayout {
+export function layoutWatermarkText(layer: Pick<WatermarkLayer, "fontFamily" | "fontSize" | "fontWeight"> & Partial<Pick<WatermarkLayer,"source">>, text: string): WatermarkTextLayout {
+  if (layer.source === "signatureImage") return signatureLayout(layer.fontSize, text);
   context ??= document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("无法测量水印文字");
   context.textBaseline = "alphabetic";

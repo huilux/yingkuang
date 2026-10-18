@@ -24,7 +24,7 @@ const knownLayerSources = new Set([
   "camera", "make", "model", "lens", "focalLength", "aperture", "shutter", "iso",
   "capturedAt", "capturedDate", "capturedTime", "exposureBias", "whiteBalance",
   "meteringMode", "exposureProgram", "focalLength35mm", "artist", "copyright",
-  "fileName", "dimensions", "custom",
+  "fileName", "dimensions", "custom", "profileName", "profileCopyright", "signatureImage",
 ]);
 const validLayerSource = (value: unknown): value is string => typeof value === "string" &&
   (knownLayerSources.has(value) || /^exif:[A-Za-z0-9_ ()/.,+:-]{1,120}$/.test(value));

@@ -11,6 +11,8 @@ import { bitmapCrop } from "./photo-crop";
 import { rotatedPhotoBitmap } from "./photo-transform";
 import { arrangeSelection, moveSelection, unionBounds, type AlignReference, type ArrangeAction, type LayerPatch, type MeasuredLayer } from "./selection-model";
 import { selectGroupedLayer, selectionLocked } from "./layer-groups";
+import { loadSignatureImage } from "./signature-image";
+import { signatureDimensions } from "./personal-profile";
 import type { EditorDocument, PhotoAsset, WatermarkLayer, Rect as SceneRect, RegionId } from "./types";
 
 export interface EditorCanvasHandle {
@@ -75,7 +77,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   // Font readiness changes text measurement even if the document is unchanged.
   const [fontRevision, setFontRevision] = useState(0);
   const [fontError, setFontError] = useState("");
-  const fontFamilies = JSON.stringify(visibleLayers.map(layer => layer.fontFamily));
+  const fontFamilies = JSON.stringify(visibleLayers.filter(layer => layer.source !== "signatureImage").map(layer => layer.fontFamily));
   useEffect(() => {
     let alive = true;
     const load = () => { void ensureFontsLoaded(JSON.parse(fontFamilies) as string[]).then(() => {
@@ -389,10 +391,21 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
   const textRef = useRef<Konva.Text>(null);
   const groupRef = useRef<Konva.Group>(null);
   const hitRef = useRef<Konva.Rect>(null);
-  const layout = useMemo(() => layoutWatermarkText(layer, text), [text, layer.fontSize, layer.fontFamily, layer.fontWeight, fontRevision]);
+  const [signature, setSignature] = useState<{source:string;image:HTMLImageElement} | null>(null);
+  useEffect(() => {
+    let alive=true;
+    if (layer.source === "signatureImage" && signatureDimensions(text)) void loadSignatureImage(text).then(image=>{if(alive)setSignature({source:text,image});}).catch(()=>{if(alive)setSignature(null);});
+    return ()=>{alive=false;};
+  },[layer.source,text]);
+  const layout = useMemo(() => layoutWatermarkText(layer, text), [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, fontRevision]);
   const drawText = useCallback((context: Konva.Context) => {
+    if (layer.source === "signatureImage") {
+      if (signature?.source === text) context.drawImage(signature.image,0,0,layout.width,layout.height);
+      else if (!signatureDimensions(text)) paintWatermarkText(context,layoutWatermarkText({...layer,source:"custom",fontSize:16},"请设置个人签名"),layer.color);
+      return;
+    }
     paintWatermarkText(context, layout, layer.color);
-  }, [layout, layer.color]);
+  }, [layout, layer.color, layer.source, signature, text]);
   useLayoutEffect(() => {
     const node = textRef.current;
     if (!node) return;
@@ -400,7 +413,7 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     node.fontFamily(previewFontFamily(layer.fontFamily));
     node.offset({ x: node.width() / 2, y: node.height() / 2 });
     hitRef.current?.setAttrs({ x: -node.width() / 2 - 8, y: -node.height() / 2 - 6, width: node.width() + 16, height: node.height() + 12 });
-  }, [text, layer.fontSize, layer.fontFamily, layer.fontWeight, fontRevision]);
+  }, [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, fontRevision]);
   return <Group ref={groupRef} id={layer.id} name="watermark-layer" {...position} rotation={layer.rotation} draggable={!readOnly && !layer.locked} listening={!readOnly} dragDistance={4}
     onMouseDown={event => { if (event.evt.button === 0) { onSelect(event.evt.shiftKey); if (event.evt.shiftKey) groupRef.current?.stopDrag(); } }} onTouchStart={() => onSelect(false)}
     onMouseEnter={event => { event.target.getStage()!.container().style.cursor = "grab"; }}
@@ -409,7 +422,7 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     onDragMove={event => onDragMove(event.target as Konva.Group, event.evt as MouseEvent | TouchEvent)}
     onDragEnd={event => onDragEnd(event.target as Konva.Group)}>
     <Rect ref={hitRef} fill="rgba(0,0,0,0)" />
-    <Text key={fontRevision} ref={textRef} text={text} fontFamily={previewFontFamily(layer.fontFamily)} fontSize={layer.fontSize} fontStyle={String(layer.fontWeight)}
+    <Text key={fontRevision} ref={textRef} text={layer.source === "signatureImage" ? "" : text} fontFamily={previewFontFamily(layer.fontFamily)} fontSize={layer.fontSize} fontStyle={String(layer.fontWeight)}
       width={layout.width} height={layout.height} sceneFunc={drawText}
       fill={layer.color} opacity={layer.opacity * (text.startsWith("未读取到") ? 0.55 : 1)} listening={false} />
   </Group>;

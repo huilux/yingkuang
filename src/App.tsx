@@ -1,4 +1,7 @@
 import { ThemeControl } from "./ThemeControl";
+import { PersonalProfileDialog } from "./PersonalProfileDialog";
+import { PersonalProfileContext, usePersonalProfile } from "./use-personal-profile";
+import { profileFields } from "./personal-profile";
 import { CropLoading } from "./CropLoading";
 import { WindowChrome } from "./WindowChrome";
 import { SelectControl } from "./SelectControl";
@@ -173,7 +176,11 @@ function App() {
   const undoStack = useRef<HistoryEntry[]>([]);
   const redoStack = useRef<HistoryEntry[]>([]);
   const [historyRevision, setHistoryRevision] = useState(0);
-  const [photos, setPhotos] = useState<PhotoAsset[]>(isNative ? [] : [demoPhoto]);
+  const personalProfile = usePersonalProfile();
+  const profile = useMemo(() => profileFields(personalProfile.profile), [personalProfile.profile]);
+  const [sourcePhotos, setPhotos] = useState<PhotoAsset[]>(isNative ? [] : [demoPhoto]);
+  const photos = useMemo(() => sourcePhotos.map(photo => ({...photo,profile})), [sourcePhotos,profile]);
+  const [showPersonalProfile,setShowPersonalProfile] = useState(false);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>(emptyPhotoFilter);
   const [activeId, setActiveId] = useState(isNative ? "" : demoPhoto.id);
   const [checkedIds, setCheckedIds] = useState<string[]>(isNative ? [] : [demoPhoto.id]);
@@ -789,7 +796,7 @@ function App() {
 
   const dropBlockedReason = !sessionReady || loadState === "loading" ? "正在读取照片，请稍后再拖入"
     : exportRunning || exportChecking ? "正在导出，请完成后再拖入"
-    : showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
+    : showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
   const photoDragging = usePhotoDrop({ native: isNative, blockedReason: dropBlockedReason,
     onPaths: paths => { void importNativePhotos(paths); },
     onFiles: files => { void importBrowserPhotos(files); }, onMessage: setMessage });
@@ -1032,7 +1039,7 @@ function App() {
     let preflight: ExportPreflight;
     try {
       if(!retry && request.items.some(item=>hasLayoutRules(item.document))) {
-        await ensureFontsLoaded(request.items.flatMap(item=>hasLayoutRules(item.document)?item.document.layers.filter(layer=>isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily):[]));
+        await ensureFontsLoaded(request.items.flatMap(item=>hasLayoutRules(item.document)?item.document.layers.filter(layer=>layer.source!=="signatureImage" && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily):[]));
         const byPath=new Map(photos.map(photo=>[photo.path,photo]));
         for(const item of request.items) {
           const photo=byPath.get(item.path);
@@ -1130,7 +1137,7 @@ function App() {
         if (owner && owner !== appShell.current) return;
         if (target.closest("input, textarea, select, [role=combobox], [contenteditable=true]")) return;
       }
-      if (showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
+      if (showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
       event.preventDefault();
       if (!event.repeat && activePhoto && activeDocument) {
         commitTransaction(); setStartPreviewFullscreen(true); setShowPreview(true);
@@ -1138,13 +1145,13 @@ function App() {
     };
     window.addEventListener("keydown", previewKey);
     return () => window.removeEventListener("keydown", previewKey);
-  }, [showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
+  }, [showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
 
   return (
-    <div ref={appShell} className={`app-shell ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
+    <PersonalProfileContext.Provider value={profile}><div ref={appShell} className={`app-shell ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
       if (event.defaultPrevented) return;
       const target = event.target as HTMLElement;
-      if (showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
+      if (showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
       if (editorRef.current?.isInteracting()) return;
       const command = event.ctrlKey || event.metaKey;
       const rangeUndo = target.closest('input[type="range"]') && command && ["z", "y"].includes(event.key.toLowerCase());
@@ -1174,6 +1181,7 @@ function App() {
         <div className="project-title"><strong title={activePhoto?.fileName}>{activePhoto?.fileName ?? "未导入照片"}</strong></div>
         <div className="header-actions">
           <ThemeControl />
+          <button className="icon-button" type="button" aria-label="个人署名与签名库" title="个人署名与签名库" onClick={()=>setShowPersonalProfile(true)}><TextT /></button>
           <button className="icon-button" type="button" aria-label="撤销" disabled={!canUndo} onClick={undo}><ArrowCounterClockwise /></button>
           <button className="icon-button" type="button" aria-label="重做" disabled={!canRedo} onClick={redo}><ArrowClockwise /></button>
           <span className="header-divider" />
@@ -1277,7 +1285,7 @@ function App() {
             </div>
           ) : activeDocument ? (
             <LayerInspector document={activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
-              editingGroupId={editingGroupId} onGroup={createLayerGroup} onUngroup={removeLayerGroup} onEditGroup={toggleGroupEditing}
+              onOpenProfile={()=>setShowPersonalProfile(true)} editingGroupId={editingGroupId} onGroup={createLayerGroup} onUngroup={removeLayerGroup} onEditGroup={toggleGroupEditing}
               onSelect={(id, extend) => setSelectedLayerIds(current => selectGroupedLayer(activeDocument, current, id, extend, false, editingGroupId))}
               onSelectionChange={setSelectedLayerIds} onPatch={updateLayers} onAdd={addLayer} onDelete={deleteSelectedLayers}
               onStart={beginTransaction} onEnd={commitTransaction} onOverride={updatePhotoOverride}
@@ -1288,6 +1296,7 @@ function App() {
       </main>
 
       {showTemplateManager && <TemplateManager templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onDefaultChange={setDefaultTemplateId} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
+      {showPersonalProfile && <PersonalProfileDialog profile={personalProfile.profile} error={personalProfile.error} onSave={personalProfile.save} onReset={personalProfile.reset} onClose={()=>setShowPersonalProfile(false)} />}
 
       {pendingStorageRecovery && <StorageRecoveryDialog recovery={pendingStorageRecovery} onClose={() => setPendingStorageRecovery(null)} onRecovered={storageRecovered} />}
 
@@ -1397,7 +1406,7 @@ function App() {
           </section>
         </Modal>
       )}
-    </div>
+    </div></PersonalProfileContext.Provider>
   );
 }
 

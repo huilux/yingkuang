@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { builtInDefaultTemplateId, builtInTemplates } from "./builtin-template-catalog.ts";
 import { cropPixels } from "./photo-crop.ts";
+import { isProfileSource } from "./personal-profile.ts";
 
 export { builtInTemplates };
 
@@ -39,6 +40,9 @@ export const metadataOptions: MetadataOption[] = [
   { source: "copyright", label: "版权", sourceLabel: "EXIF Copyright" },
   { source: "fileName", label: "文件名", sourceLabel: "文件属性 FileName" },
   { source: "dimensions", label: "照片尺寸", sourceLabel: "图像属性 Width × Height" },
+  { source: "profileName", label: "个人姓名", sourceLabel: "本机个人署名" },
+  { source: "profileCopyright", label: "个人版权", sourceLabel: "本机个人署名" },
+  { source: "signatureImage", label: "图片签名", sourceLabel: "本机当前 PNG 签名" },
   { source: "custom", label: "自定义文字", sourceLabel: "手动输入" },
 ];
 
@@ -47,6 +51,9 @@ export function formatCapturedAt(value: string): string {
 }
 
 export function metadataValue(photo: PhotoAsset, source: MetadataKey): string | undefined {
+  if (source === "profileName") return photo.profile?.name;
+  if (source === "profileCopyright") return photo.profile?.copyright;
+  if (source === "signatureImage") return photo.profile?.signatureDataUrl;
   const direct = photo.metadata[source];
   if (direct) return source === "capturedAt" ? formatCapturedAt(direct) : direct;
   if (source === "fileName") return photo.fileName;
@@ -63,7 +70,7 @@ export function metadataValue(photo: PhotoAsset, source: MetadataKey): string | 
 export function metadataOptionsForPhoto(photo?: PhotoAsset): MetadataOption[] {
   const common = metadataOptions.map(option => option.source === "custom" || !photo
     ? option
-    : { ...option, value: metadataValue(photo, option.source) });
+    : { ...option, value: option.source === "signatureImage" ? (photo.profile?.signatureDataUrl ? "当前 PNG 签名" : undefined) : metadataValue(photo, option.source) });
   if (!photo) return common;
   const raw = Object.keys(photo.metadata)
     .filter((source): source is `exif:${string}` => source.startsWith("exif:"))
@@ -129,7 +136,7 @@ export function photoOrientation(photo: PhotoAsset): "landscape" | "portrait" {
 
 export function resolveLayerText(layer: WatermarkLayer, photo: PhotoAsset): string {
   if (layer.source === "custom") return layer.customValue;
-  const override = photo.overrides?.[layer.source];
+  const override = isProfileSource(layer.source) ? undefined : photo.overrides?.[layer.source];
   const value = override ?? metadataValue(photo, layer.source);
   if (!value?.trim()) return `未读取到${layer.name}`;
   return layer.source === "capturedAt" ? formatCapturedAt(value) : value;

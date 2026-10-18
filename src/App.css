@@ -820,3 +820,11 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .group-controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .layer-edit-fields { display: grid; min-width: 0; gap: 0; padding: 0; margin: 0; border: 0; }
 .layer-edit-fields:disabled { opacity: .6; }
+.personal-profile-dialog { border: 1px solid var(--line-strong); border-radius: var(--panel-radius); background: var(--bg-panel); color: var(--text); width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; padding: 24px; }
+.personal-profile-dialog .field { margin: 16px 0; }
+.signature-library { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 16px; }
+.signature-card { min-width: 0; border: 1px solid var(--line); border-radius: var(--control-radius); overflow: hidden; }
+.signature-card button { display: block; width: 100%; min-height: 30px; border: 0; padding: 6px; color: var(--text); background: var(--bg-raised); cursor: pointer; }
+.signature-card button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.signature-card img { width: 100%; height: 64px; object-fit: contain; background: #8b8b8b; }
+.signature-card span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

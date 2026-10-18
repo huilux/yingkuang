@@ -1,5 +1,6 @@
 use crate::{ExifSnapshot, apply_orientation, read_exif};
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+use base64::prelude::*;
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Pixel, Rgba, RgbaImage,
     codecs::{
@@ -647,6 +648,23 @@ fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
                 layer.visible && region_enabled(&layer.region, &item.document.regions)
             })
         {
+            if layer.source == "signatureImage" {
+                if let Err(error) = item
+                    .overrides
+                    .get("signatureImage")
+                    .ok_or_else(|| "未设置个人 PNG 签名".to_owned())
+                    .and_then(|source| decode_signature(source).map(|_| ()))
+                {
+                    errors.push(format!("{error_name}：{}：{error}", layer.name));
+                }
+                continue;
+            }
+            if matches!(layer.source.as_str(), "profileName" | "profileCopyright")
+                && resolve_text(layer, &exif, &item.overrides).is_none()
+            {
+                errors.push(format!("{error_name}：请先设置{}", layer.name));
+                continue;
+            }
             let checked = load_font(&layer.font_family, layer.font_weight, &mut checked_fonts)
                 .and_then(|font| {
                     if let Some(text) = resolve_text(layer, &exif, &item.overrides) {
@@ -1177,6 +1195,14 @@ fn draw_layers(
         if !layer.visible || !region_enabled(&layer.region, &item.document.regions) {
             continue;
         }
+        if layer.source == "signatureImage" {
+            let source = item
+                .overrides
+                .get("signatureImage")
+                .ok_or("未设置个人 PNG 签名")?;
+            draw_signature(canvas, layer, source, geometry, scale)?;
+            continue;
+        }
         let Some(text) = resolve_text(layer, exif, &item.overrides) else {
             continue;
         };
@@ -1268,6 +1294,95 @@ fn draw_layers(
         let y = (center_y - text_image.height() as f32 / 2.0).round() as i64;
         imageops::overlay(canvas, &text_image, x, y);
     }
+    Ok(())
+}
+
+fn decode_signature(source: &str) -> Result<RgbaImage, String> {
+    if source.len() > 350_000 {
+        return Err("PNG 签名超过大小限制".into());
+    }
+    let encoded = source
+        .strip_prefix("data:image/png;base64,")
+        .ok_or("签名必须为 PNG 图片")?;
+    let bytes = BASE64_STANDARD
+        .decode(encoded)
+        .map_err(|_| "PNG 签名编码无效")?;
+    let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))
+        .map_err(|_| "PNG 签名无法解码")?;
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 || width > 2048 || height > 2048 {
+        return Err("PNG 签名长边最多 2048px".into());
+    }
+    DynamicImage::from_decoder(decoder)
+        .map(|image| image.to_rgba8())
+        .map_err(|_| "PNG 签名无法解码".into())
+}
+
+fn draw_signature(
+    canvas: &mut RgbaImage,
+    layer: &WatermarkLayer,
+    source: &str,
+    geometry: &Geometry,
+    scale: f32,
+) -> Result<(), String> {
+    let source = decode_signature(source)?;
+    let width = (layer.font_size * 10.0 * scale).round().max(1.0) as u32;
+    let height = (width as f64 * f64::from(source.height()) / f64::from(source.width()))
+        .round()
+        .max(1.0) as u32;
+    if width > 30000 || height > 30000 || u64::from(width) * u64::from(height) > MAX_TEXT_PIXELS {
+        return Err("图片签名过大，请减小签名宽度".into());
+    }
+    // Interpolate premultiplied alpha so transparent signatures have no dark fringe.
+    let mut image = RgbaImage::from_fn(width, height, |x, y| {
+        let sx = ((f64::from(x) + 0.5) * f64::from(source.width()) / f64::from(width) - 0.5)
+            .clamp(0.0, f64::from(source.width() - 1));
+        let sy = ((f64::from(y) + 0.5) * f64::from(source.height()) / f64::from(height) - 0.5)
+            .clamp(0.0, f64::from(source.height() - 1));
+        let (x0, y0) = (sx.floor() as u32, sy.floor() as u32);
+        let (fx, fy) = (sx - f64::from(x0), sy - f64::from(y0));
+        let mut channels = [0.0_f64; 4];
+        for (xx, yy, weight) in [
+            (x0, y0, (1.0 - fx) * (1.0 - fy)),
+            ((x0 + 1).min(source.width() - 1), y0, fx * (1.0 - fy)),
+            (x0, (y0 + 1).min(source.height() - 1), (1.0 - fx) * fy),
+            (
+                (x0 + 1).min(source.width() - 1),
+                (y0 + 1).min(source.height() - 1),
+                fx * fy,
+            ),
+        ] {
+            let pixel = source.get_pixel(xx, yy);
+            let alpha = f64::from(pixel[3]) * weight;
+            for channel in 0..3 {
+                channels[channel] += f64::from(pixel[channel]) * alpha;
+            }
+            channels[3] += alpha;
+        }
+        if channels[3] <= 0.0 {
+            return Rgba([0, 0, 0, 0]);
+        }
+        Rgba([
+            (channels[0] / channels[3]).round() as u8,
+            (channels[1] / channels[3]).round() as u8,
+            (channels[2] / channels[3]).round() as u8,
+            (channels[3] * f64::from(layer.opacity)).round() as u8,
+        ])
+    });
+    image = match layer.rotation {
+        90 => imageops::rotate90(&image),
+        -90 => imageops::rotate270(&image),
+        _ => image,
+    };
+    let bounds = geometry
+        .regions
+        .get(layer.region.as_str())
+        .unwrap_or(&geometry.regions["canvas"]);
+    let x =
+        ((bounds.x + bounds.width * layer.x) * scale - image.width() as f32 / 2.0).round() as i64;
+    let y =
+        ((bounds.y + bounds.height * layer.y) * scale - image.height() as f32 / 2.0).round() as i64;
+    imageops::overlay(canvas, &image, x, y);
     Ok(())
 }
 
@@ -2333,6 +2448,40 @@ mod tests {
                 },
             )]),
         };
+        let png_signature = test_signature_image();
+        png_signature
+            .save(root.join("png_signature_source.png"))
+            .unwrap();
+        let signature_url = signature_data_url(&png_signature);
+        for rotation in [-90, 0, 90] {
+            let mut layer = test_layer("signatureImage");
+            layer.region = "canvas".into();
+            layer.font_size = 20.0;
+            layer.rotation = rotation;
+            layer.opacity = 0.65;
+            let mut document = test_document();
+            document.layers.push(layer);
+            let item = ExportItem {
+                path: String::new(),
+                document,
+                overrides: HashMap::from([("signatureImage".into(), signature_url.clone())]),
+                output_suffix: None,
+                crop: None,
+            };
+            let mut canvas = RgbaImage::new(600, 400);
+            draw_layers(
+                &mut canvas,
+                &item,
+                &ExifSnapshot::default(),
+                &text_geometry,
+                1.0,
+                &mut HashMap::new(),
+            )
+            .unwrap();
+            canvas
+                .save(root.join(format!("png_signature_{rotation}.png")))
+                .unwrap();
+        }
         let mut text_document = test_document();
         text_document.layers.push(WatermarkLayer {
             name: "文字度量".to_owned(),
@@ -2830,6 +2979,119 @@ mod tests {
             rotation: 0,
             visible: true,
         }
+    }
+
+    fn test_signature_image() -> RgbaImage {
+        RgbaImage::from_fn(80, 32, |x, y| {
+            if (8..72).contains(&x) && (8..24).contains(&y) {
+                Rgba([40, 80, 160, 200])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        })
+    }
+
+    fn signature_data_url(image: &RgbaImage) -> String {
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes)
+            .write_image(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes))
+    }
+
+    #[test]
+    fn png_signature_preserves_alpha_center_rotation_and_requires_no_font() {
+        let mut document = test_document();
+        let mut layer = test_layer("signatureImage");
+        layer.region = "canvas".into();
+        layer.font_size = 20.0;
+        layer.opacity = 0.5;
+        layer.font_family = "MissingFont".into();
+        document.layers.push(layer);
+        let geometry = calculate_geometry(600, 400, &document);
+        let source = signature_data_url(&test_signature_image());
+        for rotation in [-90, 0, 90] {
+            document.layers[0].rotation = rotation;
+            let item = ExportItem {
+                path: String::new(),
+                document: document.clone(),
+                overrides: HashMap::from([("signatureImage".into(), source.clone())]),
+                output_suffix: None,
+                crop: None,
+            };
+            let mut canvas = RgbaImage::new(geometry.width as u32, geometry.height as u32);
+            let mut fonts = HashMap::new();
+            draw_layers(
+                &mut canvas,
+                &item,
+                &ExifSnapshot::default(),
+                &geometry,
+                1.0,
+                &mut fonts,
+            )
+            .unwrap();
+            assert!(fonts.is_empty());
+            let center = canvas.get_pixel(
+                (geometry.width / 2.0) as u32,
+                (geometry.height / 2.0) as u32,
+            );
+            assert_eq!(center.0, [40, 80, 160, 100]);
+            assert_eq!(canvas.get_pixel(0, 0)[3], 0);
+            let ink: Vec<_> = canvas
+                .enumerate_pixels()
+                .filter(|(_, _, pixel)| pixel[3] > 0)
+                .map(|(x, y, _)| (x, y))
+                .collect();
+            let width = ink.iter().map(|point| point.0).max().unwrap()
+                - ink.iter().map(|point| point.0).min().unwrap();
+            let height = ink.iter().map(|point| point.1).max().unwrap()
+                - ink.iter().map(|point| point.1).min().unwrap();
+            assert_eq!(width > height, rotation == 0);
+        }
+        assert!(decode_signature("data:image/png;base64,AAAA").is_err());
+        assert!(decode_signature("https://example.invalid/signature.png").is_err());
+        assert!(decode_signature(&signature_data_url(&RgbaImage::new(2049, 1))).is_err());
+    }
+
+    #[test]
+    fn profile_preflight_rejects_missing_fields_and_accepts_frozen_signature_data() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("photo.png");
+        RgbaImage::new(600, 400).save(&input).unwrap();
+        let mut document = test_document();
+        document.layers = vec![test_layer("profileName"), test_layer("signatureImage")];
+        document.layers[1].font_family = "MissingFont".into();
+        let mut request = ExportRequest {
+            settings: test_settings(root.path()),
+            items: vec![ExportItem {
+                path: input.to_string_lossy().into_owned(),
+                document,
+                overrides: HashMap::new(),
+                output_suffix: None,
+                crop: None,
+            }],
+        };
+        assert!(!preflight_export_sync(&request).ready);
+        request.items[0].overrides = HashMap::from([
+            ("profileName".into(), "Ada 123".into()),
+            (
+                "signatureImage".into(),
+                signature_data_url(&test_signature_image()),
+            ),
+        ]);
+        let report = preflight_export_sync(&request);
+        assert!(report.ready, "{:?}", report.errors);
+        assert!(render_item(&request.items[0], &request.settings).is_ok());
+        request.items[0]
+            .overrides
+            .insert("signatureImage".into(), "data:image/png;base64,AAAA".into());
+        assert!(!preflight_export_sync(&request).ready);
+        assert!(render_item(&request.items[0], &request.settings).is_err());
     }
 
     fn test_settings(directory: &Path) -> ExportSettings {

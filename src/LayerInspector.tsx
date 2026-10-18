@@ -1,3 +1,4 @@
+import { isProfileSource } from "./personal-profile";
 import { FontPicker } from "./FontPicker";
 import { SelectControl } from "./SelectControl";
 import { useId, useState } from "react";
@@ -20,6 +21,7 @@ type Props = {
   photo?: PhotoAsset;
   selectedIds: string[];
   editingGroupId?: string;
+  onOpenProfile: () => void;
   onGroup: () => void;
   onUngroup: () => void;
   onEditGroup: () => void;
@@ -36,17 +38,24 @@ type Props = {
   onClearRange: () => void;
 };
 
-export function LayerInspector({ document: design, photo, selectedIds, editingGroupId, onGroup, onUngroup, onEditGroup, onSelect, onSelectionChange, onPatch, onAdd, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
+export function LayerInspector({ document: design, photo, selectedIds, onOpenProfile, editingGroupId, onGroup, onUngroup, onEditGroup, onSelect, onSelectionChange, onPatch, onAdd, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
   const [reference, setReference] = useState<AlignReference | "region">("region");
   const lineHelpId = useId();
   const layers = design.layers.filter(layer => selectedIds.includes(layer.id));
   const first = layers[0];
   const single = layers.length === 1;
+  const allImages = layers.length > 0 && layers.every(layer=>layer.source === "signatureImage");
+  const textLayers = layers.filter(layer=>layer.source !== "signatureImage");
+  const styleLayer = textLayers[0] ?? first;
   const group = selectedGroup(design, selectedIds);
   const locked = selectionLocked(design, selectedIds);
   const hasGroup = layers.some(layer => layer.groupId);
-  const mixed = (key: keyof WatermarkLayer) => layers.some(layer => layer[key] !== first?.[key]);
-  const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.map(layer => ({ id: layer.id, patch: values })), record);
+  const textStyle = (key: string) => ["fontFamily", "fontSize", "fontWeight", "color"].includes(key);
+  const mixed = (key: keyof WatermarkLayer) => {
+    const targets = textStyle(key) && textLayers.length ? textLayers : layers;
+    return targets.some(layer => layer[key] !== targets[0]?.[key]);
+  };
+  const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.filter(layer=>allImages || layer.source !== "signatureImage" || !Object.keys(values).every(textStyle)).map(layer => ({ id: layer.id, patch: values })), record);
   const geometry = photo ? calculateGeometry(photo, design) : null;
   const available = (id: RegionId) => id === "canvas" || (design.regions[id].enabled && !!geometry && geometry.regions[id].width >= 1 && geometry.regions[id].height >= 1);
   const actualReference = reference === "region" ? (mixed("region") ? "canvas" : first?.region ?? "canvas") : reference;
@@ -81,7 +90,7 @@ export function LayerInspector({ document: design, photo, selectedIds, editingGr
       <div className="section-heading layer-heading"><strong>水印图层</strong><ParameterPicker photo={photo} onAdd={onAdd} /></div>
       <div className="selection-toolbar"><span>Shift 点选多选{layers.length > 0 ? ` · 已选 ${layers.length} 项` : ""}</span><button type="button" onClick={() => onSelectionChange(design.layers.filter(layer => isVisible(layer, design.regions)).map(layer => layer.id))}>全选</button><button type="button" disabled={!layers.length} onClick={() => onSelectionChange([])}>清除</button></div>
       <div className="layer-list">{design.layers.map(item => <div className={`layer-row ${selectedIds.includes(item.id) ? "selected" : ""}`} key={item.id}>
-        <button className="layer-main" type="button" aria-pressed={selectedIds.includes(item.id)} aria-label={`选择图层 ${item.name}`} onClick={event => onSelect(item.id, event.shiftKey)}><TextT /><span><strong>{item.name}{item.groupId ? " · 组合" : ""}</strong><small>{item.region !== "canvas" && !design.regions[item.region].enabled ? "区域已关闭 · 开启后恢复" : photo ? resolveLayerText(item, photo) : ""}</small></span></button>
+        <button className="layer-main" type="button" aria-pressed={selectedIds.includes(item.id)} aria-label={`选择图层 ${item.name}`} onClick={event => onSelect(item.id, event.shiftKey)}><TextT /><span><strong>{item.name}{item.groupId ? " · 组合" : ""}</strong><small>{item.region !== "canvas" && !design.regions[item.region].enabled ? "区域已关闭 · 开启后恢复" : item.source === "signatureImage" ? "当前个人 PNG 签名" : photo ? resolveLayerText(item, photo) : ""}</small></span></button>
         <button className="layer-visibility" type="button" aria-label={`${item.locked ? "解锁" : "锁定"}${item.name}`} aria-pressed={!!item.locked} onClick={() => onPatch([{ id: item.id, patch: { locked: !item.locked } }])}>{item.locked ? <LockSimple /> : <LockSimpleOpen />}</button>
         <button className="layer-visibility" type="button" aria-label={`${item.visible ? "隐藏" : "显示"}${item.name}`} onClick={() => onPatch([{ id: item.id, patch: { visible: !item.visible } }])}>{item.visible ? <Eye /> : <EyeSlash />}</button>
       </div>)}</div>
@@ -96,8 +105,9 @@ export function LayerInspector({ document: design, photo, selectedIds, editingGr
       </div>
       {(editingGroupId || locked) && <p className="selection-note" role="status">{editingGroupId ? "正在组内编辑，点击成员可单独修改。" : ""}{locked ? "所选元素已锁定，请先解锁后编辑。" : ""}</p>}
       <fieldset className="layer-edit-fields" disabled={locked}>
-      {single && (first.source === "custom" ? <label className="field"><span>文字内容</span><input className="text-input" maxLength={2000} value={first.customValue} onChange={event => patch({ customValue: event.currentTarget.value })} /></label> : <div className="field"><label><span>当前照片显示值</span><input className="text-input" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>{selectedSource && <small className="metadata-source">来源：{selectedSource.sourceLabel}</small>}<button className="restore-field" type="button" disabled={photo.overrides?.[first.source] === undefined} onClick={() => onOverride(first.source)}>恢复原值</button></div>)}
+      {single && (isProfileSource(first.source) ? <div className="field"><span>{first.source === "signatureImage" ? "引用本机当前 PNG 签名" : resolveLayerText(first,photo)}</span><button className="button secondary" type="button" onClick={onOpenProfile}>管理个人署名</button><small className="field-hint">模板只保存引用，每位用户使用自己的署名。</small></div> : first.source === "custom" ? <label className="field"><span>文字内容</span><input className="text-input" maxLength={2000} value={first.customValue} onChange={event => patch({ customValue: event.currentTarget.value })} /></label> : <div className="field"><label><span>当前照片显示值</span><input className="text-input" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>{selectedSource && <small className="metadata-source">来源：{selectedSource.sourceLabel}</small>}<button className="restore-field" type="button" disabled={photo.overrides?.[first.source] === undefined} onClick={() => onOverride(first.source)}>恢复原值</button></div>)}
       {!single && <p className="selection-note">样式修改应用到全部所选元素；内容保留各自的值。</p>}
+      {!single && !allImages && textLayers.length !== layers.length && <p className="selection-note">文字样式只修改文字元素，图片签名宽度保持不变。</p>}
       <label className="field"><span>所属区域</span><SelectControl aria-label="所属区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>
         {mixed("region") && <option value="" disabled>多个区域</option>}
         {(Object.keys(regionNames) as RegionId[]).map(id => <option key={id} value={id} disabled={!available(id)}>{regionNames[id]}{id !== "canvas" && !design.regions[id].enabled ? "（未启用）" : ""}</option>)}
@@ -121,11 +131,11 @@ export function LayerInspector({ document: design, photo, selectedIds, editingGr
       </div>
       <p className="selection-note">{reference === "selection" ? "逐项对齐到所选元素的共同边界。" : "整体对齐到参照，保持元素间相对位置。"}{!canArrange ? "隐藏元素或关闭的区域不参与画布排版。" : ""}</p>
       {!single && <DistributionControls key={`${photo.id}:${[...selectedIds].sort().join(",")}`} document={design} photo={photo} ids={selectedIds} onRange={onRange} onClear={onClearRange} onStart={onStart} onEnd={onEnd} />}
-      <FontPicker value={mixed("fontFamily") ? "" : first.fontFamily} onChange={fontFamily => patch({ fontFamily })} />
+      {!allImages && <FontPicker value={mixed("fontFamily") ? "" : styleLayer.fontFamily} onChange={fontFamily => patch({ fontFamily })} />}
       {mixed("fontSize") && <p className="selection-note">字号不同；调整后统一。</p>}
-      <SliderRow label="字号" value={first.fontSize} min={8} max={120} onStart={onStart} onEnd={onEnd} onChange={value => patch({ fontSize: value }, false)} />
-      <label className="field"><span>字重</span><SelectControl aria-label="字重" value={mixed("fontWeight") ? "" : first.fontWeight} onChange={event => patch({ fontWeight: Number(event.currentTarget.value) as WatermarkLayer["fontWeight"] })}>{mixed("fontWeight") && <option value="" disabled>多种字重</option>}<option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option></SelectControl></label>
-      <label className="field color-field"><span>文字颜色{mixed("color") ? " · 多种" : ""}</span><span className="color-input-wrap"><input type="color" value={first.color} onChange={event => patch({ color: event.currentTarget.value })} /><code>{mixed("color") ? "多种颜色" : first.color.toUpperCase()}</code></span></label>
+      <SliderRow label={allImages ? "签名宽度" : "字号"} suffix={allImages ? "% 照片短边" : undefined} value={styleLayer.fontSize} min={allImages ? 2 : 8} max={allImages ? 100 : 120} onStart={onStart} onEnd={onEnd} onChange={value => patch({ fontSize: value }, false)} />
+      {!allImages && <label className="field"><span>字重</span><SelectControl aria-label="字重" value={mixed("fontWeight") ? "" : styleLayer.fontWeight} onChange={event => patch({ fontWeight: Number(event.currentTarget.value) as WatermarkLayer["fontWeight"] })}>{mixed("fontWeight") && <option value="" disabled>多种字重</option>}<option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option></SelectControl></label>}
+      {!allImages && <label className="field color-field"><span>文字颜色{mixed("color") ? " · 多种" : ""}</span><span className="color-input-wrap"><input type="color" value={styleLayer.color} onChange={event => patch({ color: event.currentTarget.value })} /><code>{mixed("color") ? "多种颜色" : styleLayer.color.toUpperCase()}</code></span></label>}
       {mixed("opacity") && <p className="selection-note">透明度不同；调整后统一。</p>}
       <SliderRow label="透明度" value={Math.round(first.opacity * 100)} min={0} max={100} suffix="%" onStart={onStart} onEnd={onEnd} onChange={value => patch({ opacity: value / 100 }, false)} />
       <Segmented label="文字方向" value={mixed("rotation") ? "" : String(first.rotation)} options={[{ value: "0", label: "横排" }, { value: "-90", label: "左转" }, { value: "90", label: "右转" }]} onChange={value => patch({ rotation: Number(value) as WatermarkLayer["rotation"] })} />
