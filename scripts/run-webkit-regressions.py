@@ -25,6 +25,7 @@ else:
     checks.append("line-alignment-regression.js")
     checks.append("layer-groups-regression.js")
     checks.append("personal-profile-regression.js")
+    checks.append("export-presets-regression.js")
     checks.append("result-preview-regression.js")
     checks.append("template-orientation-regression.js")
     checks.extend(["template-layout-regression.js", "template-layout-persistence-regression.js", "distribution-range-regression.js", "distribution-direction-regression.js", "template-update-regression.js", "crop-loading-regression.js", "photo-crop-regression.js", "photo-rotation-regression.js", "photo-rotation-interaction-regression.js", "theme-layout-regression.js"])

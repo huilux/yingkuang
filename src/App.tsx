@@ -62,7 +62,10 @@ import {
   photoOrientation,
 } from "./editor-model";
 import { maxTemplateNameLength, templateNameError, copyTemplateName, defaultTemplateKey, documentFromTemplate, importTemplates, readDefaultTemplateId, readTemplateLibrary, rebaseTemplateLibrary, serializeUserTemplates, templatesKey, type ImportDecision } from "./template-library";
-import { buildExportPlan, createExportRequest, retryExportRequest, formatElapsed, type ExportIssue, type ExportRequest } from "./export-workflow";
+import { retryExportRequest, formatElapsed, type ExportIssue } from "./export-workflow";
+import { buildPresetBatch, type ExportJob } from "./export-presets";
+import { ExportPresetControls, useExportPresets } from "./ExportPresetControls";
+import { runExportBatch } from "./export-batch";
 import type {
   EditorDocument,
   ExportPreflight,
@@ -215,6 +218,8 @@ function App() {
   const appShell = useRef<HTMLDivElement>(null);
   const [pendingRemoval, setPendingRemoval] = useState<{ ids: string[]; missingPaths: string[] } | null>(null);
   const [exportSettings, setExportSettings] = useState(defaultExport);
+  const exportPresets = useExportPresets();
+  const [selectedExportPresets,setSelectedExportPresets] = useState<string[]>([]);
   const [exportRunning, setExportRunning] = useState(false);
   const [exportStartedAt, setExportStartedAt] = useState(0);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
@@ -225,7 +230,9 @@ function App() {
   const [sessionReady, setSessionReady] = useState(!isNative);
   const importBusy = useRef(false);
   const lastImportDirectory = useRef<string | undefined>(undefined);
-  const lastExportRequest = useRef<ExportRequest | null>(null);
+  const lastFailedExports = useRef<ExportJob[]>([]);
+  const exportCancelRequested = useRef(false);
+  const exportBatchProgress = useRef<{total:number;offset:number;succeeded:number;failed:number;skipped:number;name:string} | null>(null);
   const exportBusy = useRef(false);
   const restoredSession = useRef<SessionSnapshot>({ paths: [] });
   const sessionWriteBlocked = useRef(false);
@@ -297,7 +304,11 @@ function App() {
     let dispose: (() => void) | undefined;
     let cancelled = false;
     void listen<ExportProgress>("export-progress", (event) => {
-      if (!cancelled && exportBusy.current) setExportProgress(event.payload);
+      if (!cancelled && exportBusy.current) {
+        const batch = exportBatchProgress.current, progress = event.payload;
+        setExportProgress(batch ? {...progress,total:batch.total,current:batch.offset+progress.current,completed:batch.offset+progress.completed,
+          succeeded:batch.succeeded+progress.succeeded,failed:batch.failed+progress.failed,skipped:batch.skipped+progress.skipped,fileName:batch.name?`${batch.name} · ${progress.fileName}`:progress.fileName} : progress);
+      }
     }).then((unlisten) => {
       if (cancelled) unlisten(); else dispose = unlisten;
     }).catch((error) => { if (!cancelled) setMessage(`导出进度监听失败：${String(error)}`); });
@@ -1018,83 +1029,69 @@ function App() {
 
   async function startExport(retryPaths?: Set<string>) {
     if (exportBusy.current) return;
-    const plan = buildExportPlan({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto });
-    const retry = retryPaths && lastExportRequest.current
-      ? retryExportRequest(lastExportRequest.current, retryPaths) : null;
-    const request = retry ?? createExportRequest(plan.items, exportSettings);
-    if (retry) plan.issues = request.items.length ? [] : [{ field: "range", message: "没有可重试的失败项" }];
-    setExportIssues(plan.issues);
-    if (plan.issues.length) {
-      setShowExport(true);
-      setMessage(plan.issues[0].message);
-      return;
-    }
-    if (!isNative) {
-      closeExport();
-      setMessage("导出设置已保存");
-      return;
-    }
-    exportBusy.current = true;
-    setExportChecking(true);
-    let preflight: ExportPreflight;
+    const batch = buildPresetBatch({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto },exportPresets.presets,selectedExportPresets);
+    const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
+    const jobs = retry ?? batch.jobs;
+    const issues = retry ? (jobs.length ? [] : [{field:"range" as const,message:"没有可重试的失败项"}]) : batch.issues;
+    setExportIssues(issues);
+    if (issues.length) { setShowExport(true);setMessage(issues[0].message);return; }
+    if (!isNative) { closeExport();setMessage("导出设置已保存");return; }
+    exportBusy.current=true;setExportChecking(true);
+    const preflights: ExportPreflight[] = [];
     try {
-      if(!retry && request.items.some(item=>hasLayoutRules(item.document))) {
-        await ensureFontsLoaded(request.items.flatMap(item=>hasLayoutRules(item.document)?item.document.layers.filter(layer=>layer.source!=="signatureImage" && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily):[]));
+      if (!retry) {
+        const items=jobs.flatMap(job=>job.request.items);
+        await ensureFontsLoaded(items.flatMap(item=>hasLayoutRules(item.document)?item.document.layers.filter(layer=>layer.source!=="signatureImage" && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily):[]));
         const byPath=new Map(photos.map(photo=>[photo.path,photo]));
-        for(const item of request.items) {
+        for (const item of items) {
           const photo=byPath.get(item.path);
-          if(photo)item.document=resolveBrowserLayout(item.document,{...photo,overrides:item.overrides,crop:item.crop});
+          if(photo && hasLayoutRules(item.document)) item.document=resolveBrowserLayout(item.document,{...photo,overrides:item.overrides,crop:item.crop});
         }
       }
-      preflight = await invoke<ExportPreflight>("preflight_export", { request });
-    } catch (error) {
-      const message = `预检失败：${String(error)}`;
-      setExportIssues([{ field: "preflight", message }]);
-      setShowExport(true);
-      setMessage(message);
-      setExportChecking(false);
-      exportBusy.current = false;
-      return;
+      for (const job of jobs) {
+        const preflight=await invoke<ExportPreflight>("preflight_export",{request:job.request});
+        preflights.push(preflight);
+        if(!preflight.ready) {
+          const errors=(preflight.errors.length?preflight.errors:["导出预检未通过"]).map(message=>job.name?`${job.name}：${message}`:message);
+          setExportIssues(errors.map(message=>({field:"preflight",message})));setShowExport(true);setMessage(errors[0]);setExportChecking(false);exportBusy.current=false;return;
+        }
+      }
+    } catch(error) {
+      const message=`预检失败：${String(error)}`;
+      setExportIssues([{field:"preflight",message}]);setShowExport(true);setMessage(message);setExportChecking(false);exportBusy.current=false;return;
     }
-    if (!preflight.ready) {
-      setExportIssues(preflight.errors.map((message) => ({ field: "preflight", message })));
-      setShowExport(true);
-      setMessage(preflight.errors[0] ?? "导出预检未通过");
-      setExportChecking(false);
-      exportBusy.current = false;
-      return;
-    }
-    setExportChecking(false);
-    closeExport();
-    setExportResult(null);
-    lastExportRequest.current = request;
-    const startedAt = performance.now();
-    setExportStartedAt(startedAt);
-    setExportRunning(true);
-    setExportCancelling(false);
-    setExportProgress({ current: 1, completed: 0, total: request.items.length, fileName: "准备导出", succeeded: 0, failed: 0, skipped: 0, stage: "preflight" });
+    setExportChecking(false);closeExport();setExportResult(null);
+    const startedAt=performance.now();setExportStartedAt(startedAt);setExportRunning(true);setExportCancelling(false);exportCancelRequested.current=false;
+    const total=jobs.reduce((sum,job)=>sum+job.request.items.length,0);
+    setExportProgress({current:1,completed:0,total,fileName:"准备导出",succeeded:0,failed:0,skipped:0,stage:"preflight"});
     try {
-      const result = await invoke<ExportSummary>("export_images", { request });
-      const warnings = [...new Set([...preflight.warnings, ...result.warnings])];
-      setExportResult({ ...result, elapsedMs: result.elapsedMs ?? performance.now() - startedAt, warnings });
-      setMessage(result.cancelled ? "导出已取消，已完成的文件会保留" : `导出完成：成功 ${result.succeeded} 张`);
-    } catch (error) {
-      setExportResult({ elapsedMs: performance.now() - startedAt, total: request.items.length, succeeded: 0, failed: request.items.length, skipped: 0, cancelled: false, outputDirectory: request.settings.directory, failures: [{ fileName: "导出任务", path: "", reason: String(error) }], warnings: preflight.warnings });
+      const result=await runExportBatch(jobs,{
+        execute:job=>invoke<ExportSummary>("export_images",{request:job.request}),
+        cancelled:()=>exportCancelRequested.current,
+        warnings:preflights.flatMap(preflight=>preflight.warnings ?? []),
+        onStart:(job,summary)=>{
+          exportBatchProgress.current={total,offset:summary.succeeded+summary.failed+summary.skipped,succeeded:summary.succeeded,failed:summary.failed,skipped:summary.skipped,name:job.name};
+        },
+      });
+      lastFailedExports.current=result.retries;setExportResult(result.summary);
+      setMessage(result.summary.cancelled?"导出已取消，已完成的文件会保留":`导出完成：成功 ${result.summary.succeeded} 张`);
+    } catch(error) {
       setMessage(`导出失败：${String(error)}`);
+      setExportResult({elapsedMs:performance.now()-startedAt,total,succeeded:0,failed:total,skipped:0,cancelled:false,outputDirectory:jobs[0]?.request.settings.directory ?? "",failures:[{fileName:"导出任务",path:"",reason:String(error)}],warnings:[]});
     } finally {
-      exportBusy.current = false;
-      setExportRunning(false);
-      setExportCancelling(false);
+      exportBusy.current=false;exportBatchProgress.current=null;setExportRunning(false);setExportCancelling(false);
     }
   }
 
   async function cancelExport() {
     if (!isNative || exportCancelling) return;
     setExportCancelling(true);
+    exportCancelRequested.current=true;
     try {
       await invoke("cancel_export");
     } catch (error) {
       setExportCancelling(false);
+      exportCancelRequested.current=false;
       setMessage(`取消失败：${String(error)}`);
     }
   }
@@ -1111,7 +1108,7 @@ function App() {
     setShowExport(true);
   }
 
-  const exportPlan = useMemo(() => buildExportPlan({
+  const exportBatchPlan = useMemo(() => buildPresetBatch({
     photos,
     documents,
     activeId,
@@ -1119,10 +1116,11 @@ function App() {
     settings: exportSettings,
     templates,
     templateByPhoto,
-  }), [activeId, checkedIds, documents, exportSettings, photos, templates, templateByPhoto]);
+  },exportPresets.presets,selectedExportPresets,false), [activeId, checkedIds, documents, exportSettings, photos, templates, templateByPhoto,exportPresets.presets,selectedExportPresets]);
+  const exportPlan=exportBatchPlan.plan;
   const hiddenExportCount = filtersActive ? exportPlan.items.filter(item => !visiblePhotoPaths.has(item.path)).length : 0;
   const visibleExportIssues = [
-    ...exportPlan.issues,
+    ...exportBatchPlan.issues,
     ...exportIssues.filter((issue) => issue.field === "preflight"),
   ];
 
@@ -1324,6 +1322,8 @@ function App() {
                   {hiddenExportCount > 0 && <p className="export-filter-notice">本次包括筛选结果之外的 {hiddenExportCount} 张照片；筛选仅改变列表显示。</p>}
                   <label className={`field ${exportPlan.issues.some((issue) => issue.field === "directory") ? "field-error" : ""}`}><span>输出文件夹</span><button className="directory-picker" type="button" aria-label="选择输出文件夹" aria-describedby={exportDirectoryId} title={exportSettings.directory || undefined} onClick={() => void selectOutputDirectory()}><FolderOpen /><span id={exportDirectoryId}>{exportSettings.directory || "选择本地文件夹"}</span></button></label>
                 </section>
+                <ExportPresetControls library={exportPresets} settings={exportSettings} onSettings={setExportSettings} selected={selectedExportPresets} onSelected={setSelectedExportPresets} />
+                <div hidden={selectedExportPresets.length>0}>
                 <section className="export-section">
                   <h3>文件与尺寸</h3>
                   <div className="export-grid">
@@ -1353,9 +1353,11 @@ function App() {
                   <label className="field"><span>元数据</span><SelectControl aria-label="元数据" value={exportSettings.metadata} onChange={(event) => { const metadata = event.currentTarget.value as ExportSettings["metadata"]; setExportSettings((value) => ({ ...value, metadata })); }}><option value="none">不保留</option><option value="basic">保留基础拍摄信息</option><option value="supported">尽可能保留受支持信息</option></SelectControl></label>
                   <label className={`check-field ${exportSettings.metadata === "none" ? "disabled" : ""}`}><input type="checkbox" checked={exportSettings.includeGps} disabled={exportSettings.metadata === "none"} onChange={(event) => { const includeGps = event.currentTarget.checked; setExportSettings((value) => ({ ...value, includeGps })); }} /><span><strong>保留 GPS 位置</strong><small>默认关闭，避免在分享照片时暴露拍摄地点</small></span></label>
                 </section>
+                </div>
               </fieldset>
               <aside className="export-review" aria-label="导出摘要">
                 <div><span>待导出</span><strong>{exportPlan.items.length} 张</strong></div>
+                {selectedExportPresets.length>0 && <div className="multi-export-summary"><strong>{exportBatchPlan.jobs.length} 个规格 · 共 {exportBatchPlan.jobs.reduce((sum,job)=>sum+job.request.items.length,0)} 份成品</strong>{exportBatchPlan.jobs.map((job,index)=><p key={index}><strong>{job.name}</strong><small>{job.request.settings.format.toUpperCase()} · {job.request.settings.size==="original"?"原始像素":`${job.request.settings.longEdge}px 长边`}</small></p>)}</div>}
                 <div><span>文件名示例</span><code>{exportPlan.sampleFileName}</code></div>
                 {exportPlan.sampleDimensions && <div><span>样例成品</span><strong>{exportPlan.sampleDimensions} px</strong></div>}
                 {!!exportPlan.estimatedPixels && <small>预计处理 {(exportPlan.estimatedPixels / 1_000_000).toFixed(1)} 百万像素；实际耗时还受格式与磁盘速度影响。</small>}
