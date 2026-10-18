@@ -54,6 +54,13 @@
     ctx.viewport.focus();key(ctx.viewport,'ArrowDown');await t.frame();
     t.assert(stored().layers[1].y!==prior[1].y&&stored().layers[0].y===prior[0].y,'Inside edit moved the other group members');
     button('退出组内编辑').click();await t.frame();
+    host.querySelector('[aria-label="锁定组合1"]').click();await t.frame();
+    const partialPositions=[0,1,2].map(i=>ctx.world.findOne(`#g${i}`).position());
+    const partialNode=ctx.world.findOne('#g0'),partialGrab=t.screen(ctx,partialNode);
+    t.mouse(ctx.content,'mousedown',partialGrab);t.mouse(document,'mousemove',{x:partialGrab.x+48,y:partialGrab.y+20});await t.frame();
+    t.mouse(document,'mouseup',{x:partialGrab.x+48,y:partialGrab.y+20},0);await t.frame();
+    for(let i=0;i<3;i++){t.near(ctx.world.findOne(`#g${i}`).x(),partialPositions[i].x,'Partially locked group moved on canvas',.001);t.near(ctx.world.findOne(`#g${i}`).y(),partialPositions[i].y,'Partially locked group moved on canvas',.001);}
+    button('解锁所选').click();await t.frame();
     button('锁定所选').click();await t.frame();
     const locked=JSON.stringify(stored());
     t.assert(host.querySelector('.layer-edit-fields').disabled,'Locked inspector remains editable');
@@ -74,7 +81,7 @@
     await t.waitFor(()=>exported,'Group export did not start');
     for(const layer of exported.items[0].document.layers){const point=layerPosition(layer,geometry),node=ctx.world.findOne(`#${layer.id}`);t.near(point.x,node.x(),'Group export x',.001);t.near(point.y,node.y(),'Group export y',.001);}
     t.assert(host.scrollWidth<=host.clientWidth,'Group controls overflow the window');
-    return {groupSelection:true,insideEditing:true,keyboardAndPointerMove:true,lockGuards:true,undoRedo:true,restart:true,pixelsUnchanged:true,exportCoordinates:true};
+    return {groupSelection:true,insideEditing:true,keyboardAndPointerMove:true,lockGuards:true,partialLockCanvasGuard:true,undoRedo:true,restart:true,pixelsUnchanged:true,exportCoordinates:true};
   } finally {
     root.unmount();host.remove();clearMocks();saved.forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));
   }
