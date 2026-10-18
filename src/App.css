@@ -833,3 +833,5 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .multi-preset-options legend { padding: 0 4px; color: var(--text-secondary); font-size: 12px; }
 .export-review .multi-export-summary { display: block; }
 .multi-export-summary p { display: grid; gap: 4px; padding-top: 8px; margin: 0; }
+.preview-navigation { display: inline-flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 1px solid var(--line); }
+.preview-navigation > span { white-space: nowrap; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }

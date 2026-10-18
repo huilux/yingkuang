@@ -1386,7 +1386,7 @@ function App() {
         </Modal>
       )}
 
-      {showPreview && activePhoto && activeDocument && <ResultPreview photo={activePhoto} document={activeDocument} startFullscreen={startPreviewFullscreen} onClose={() => setShowPreview(false)} onFullscreenChange={setPreviewFullscreen} />}
+      {showPreview && activePhoto && activeDocument && <ResultPreview photo={activePhoto} document={activeDocument} photos={photos} documents={documents} startFullscreen={startPreviewFullscreen} onClose={() => setShowPreview(false)} onFullscreenChange={setPreviewFullscreen} />}
       {showCrop && activePhoto && <Suspense fallback={<CropLoading photo={activePhoto} onCancel={() => setShowCrop(false)} />}><CropEditor photo={activePhoto} onApply={applyCrop} onCancel={() => setShowCrop(false)} /></Suspense>}
 
       {!exportRunning && exportResult && (
