@@ -13,6 +13,12 @@ export function NumericInput({ label, value, min, max, step = 1, onCommit, onPre
   useEffect(() => { if (!editing.current) setDraft(String(value)); }, [value]);
   function commit() {
     editing.current = false;
+    // Focus/blur is not an edit. Preserve imported precision and let a newer
+    // external value replace a pristine draft instead of writing the old one.
+    if (!cancelled.current && draft === String(initialValue.current)) {
+      setDraft(String(value));
+      return;
+    }
     const parsed = Number(draft);
     if (cancelled.current || !draft.trim() || !Number.isFinite(parsed)) {
       const restored = onPreview ? initialValue.current : value;
