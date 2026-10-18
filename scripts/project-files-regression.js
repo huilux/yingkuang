@@ -100,6 +100,10 @@
     openPath='/projects/A.yingkuang.json';keydown(host.querySelector('.app-shell'),'o',{ctrlKey:true});await t.waitFor(()=>session().projectInfo?.name==='A旅行','Ctrl+O did not open project');
     const savedCount=writes.length;keydown(host.querySelector('.app-shell'),'s',{ctrlKey:true});await t.waitFor(()=>writes.length===savedCount+1&&!host.querySelector('.project-dialog'),'Ctrl+S did not save project');
     t.assert(writes.at(-1)==='/projects/A.yingkuang.json'&&session().documentsByPath[a].layers[0].locked,'Shortcut save lost original groups or locks');
+    releaseSlow=undefined;openPath='/projects/slow.yingkuang.json';keydown(host.querySelector('.app-shell'),'o',{ctrlKey:true});await t.waitFor(()=>releaseSlow&&host.querySelector('.project-dialog'),'Shortcut read did not begin');
+    t.assert(host.querySelector('.project-dialog').contains(document.activeElement),'Busy project dialog did not focus an available control');
+    button('停止读取项目').click();releaseSlow();await t.waitFor(()=>host.querySelector('.project-dialog').getAttribute('aria-busy')==='false','Shortcut read did not cancel');
+    t.assert(document.activeElement===host.querySelector('[aria-label="项目名称"]'),'Cancelled project loading did not restore editable focus');
     t.assert(localStorage.getItem(keys[1])===libraryBefore,'Project workflows changed global templates');
     return {saveAndRestart:true,independentTemplateSnapshots:true,cleanSwitch:true,dirtySwitchCancel:true,saveBeforeSwitch:true,missingOriginalRelink:true,exportNameAndCrop:true,corruptReadPreservesWork:true,cancelRead:true,writeFailurePreservesWork:true,modalBoundary:true,newProject:true,samePhotoIndependentLayouts:true,recentAfterSaveBeforeSwitch:true,saveAsIndependent:true,keyboardSaveAndOpen:true};
   }catch(error){throw new Error(String(error)+' '+host.textContent.slice(-1200));}
