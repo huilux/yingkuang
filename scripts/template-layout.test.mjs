@@ -4,11 +4,29 @@ import {builtInTemplates,calculateGeometry,layerPosition} from '../src/editor-mo
 import {resolveDocumentLayout,releaseLayoutRules} from '../src/document-layout.ts';
 import {reorientTemplateDocument} from '../src/template-layout.ts';
 import {isValidEditorDocument} from '../src/builtin-template-catalog.ts';
+import {ungroupLayers} from '../src/layer-groups.ts';
 
 const template=structuredClone(builtInTemplates().find(t=>t.id==='wide-float'));
 const before={id:'a',width:600,height:400,metadata:{},fileName:'a.jpg'};
 const after={...before,crop:{x:0,y:0,width:1,height:1,rotation:90}};
 const measure=(layer,text)=>({width:text.length*layer.fontSize*.7,height:layer.fontSize});
+for(const from of ['landscape','portrait']) test(`ungrouping survives ${from} orientation changes without altering template geometry`,()=>{
+  const record=structuredClone(template);
+  const ids=record.layouts.landscape.layers.slice(0,2).map(layer=>layer.id);
+  for(const layout of Object.values(record.layouts))for(const layer of layout.layers)if(ids.includes(layer.id))layer.groupId='saved-group';
+  const oldPhoto=from==='landscape'?before:after,newPhoto=from==='landscape'?after:before;
+  const current=resolveDocumentLayout(record.layouts[from],oldPhoto,measure);
+  assert.equal(ungroupLayers(current,ids),true);
+  const untouched=structuredClone({record,current});
+  const result=reorientTemplateDocument(record,oldPhoto,newPhoto,current,measure);
+  assert.ok(result.layers.filter(layer=>ids.includes(layer.id)).every(layer=>!Object.hasOwn(layer,'groupId')));
+  const target=structuredClone(record.layouts[from==='landscape'?'portrait':'landscape']);
+  for(const layer of target.layers)delete layer.groupId;
+  assert.deepEqual(resolveDocumentLayout(result,newPhoto,measure),resolveDocumentLayout(target,newPhoto,measure));
+  const back=reorientTemplateDocument(record,newPhoto,oldPhoto,result,measure);
+  assert.ok(back.layers.filter(layer=>ids.includes(layer.id)).every(layer=>!Object.hasOwn(layer,'groupId')));
+  assert.deepEqual({record,current},untouched);
+});
 test('a move on one axis preserves the other axis rule; zero-delta coordinate patches preserve both',()=>{
   const doc=structuredClone(template.layouts.landscape);
   const ids=doc.layers.slice(0,3).map(layer=>layer.id);

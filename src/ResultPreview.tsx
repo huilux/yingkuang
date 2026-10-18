@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowsIn, ArrowsOutSimple, CaretLeft, CaretRight, Minus, Plus, X } from "@phosphor-icons/react";
 import { originalPreviewDocument, previewStep } from "./result-preview-model";
 import { Modal } from "./Modal";
@@ -17,6 +17,7 @@ export function ResultPreview({ photo, document, photos, documents, onClose, onF
   const helpId = useId();
   const canvas = useRef<EditorCanvasHandle>(null);
   const dialog = useRef<HTMLElement>(null);
+  const restoreCanvasFocus = useRef(false);
   const [zoom, setZoom] = useState(100);
   const [previewId,setPreviewId]=useState(photo.id);
   const [pinnedOriginal,setPinnedOriginal]=useState(false);
@@ -30,8 +31,21 @@ export function ResultPreview({ photo, document, photos, documents, onClose, onF
   const index=Math.max(0,sequence.findIndex(item=>item.id===current.id));
   function navigate(direction: number) {
     if(canvas.current?.isInteracting())return;
-    setHoldingOriginal(false);setPreviewId(previewStep(sequence,current.id,direction));
+    const next=previewStep(sequence,current.id,direction);
+    if(next===current.id)return;
+    const focused=dialog.current?.ownerDocument.activeElement;
+    restoreCanvasFocus.current=!!focused?.closest(".result-preview-canvas");
+    setHoldingOriginal(false);setPreviewId(next);
   }
+  useLayoutEffect(()=>{
+    const root=dialog.current;
+    const focused=root?.ownerDocument.activeElement;
+    // A photo change replaces the focused canvas, or disables an end button.
+    // Keep available toolbar controls focused; recover only a lost canvas/focus.
+    if(root && (restoreCanvasFocus.current || !root.contains(focused ?? null) || focused?.matches(":disabled")))
+      root.querySelector<HTMLElement>(".result-preview-canvas")?.focus({preventScroll:true});
+    restoreCanvasFocus.current=false;
+  },[current.id]);
   useEffect(()=>{
     const release=(event:KeyboardEvent)=>{if(event.code==="Space" || event.key===" ")setHoldingOriginal(false);};
     const blur=()=>setHoldingOriginal(false);

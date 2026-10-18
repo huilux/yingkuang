@@ -1111,10 +1111,31 @@ function App() {
     return session.paths.length>0;
   }
 
-  async function performProjectSwitch(action: ProjectSwitch) {
+  async function preparePhotoProject(path: string, cancelled = () => false): Promise<PreparedProject | undefined> {
+    const project=parsePhotoProject(await invoke<string>("read_project_file",{path}));
+    if(cancelled())return;
+    const photos:PhotoAsset[]=[],failures:PreparedProject["failures"]=[];
+    for(const [index,sourcePath] of project.session.paths.entries()) {
+      if(cancelled())return;
+      setProjectStatus(`正在检查原图 ${index+1}/${project.session.paths.length}…`);
+      const report=await invoke<InspectReport>("inspect_images_resilient",{paths:[sourcePath]});
+      if(cancelled())return;
+      photos.push(...report.items);failures.push(...report.failures);
+    }
+    return {project,path,photos,failures};
+  }
+
+  async function performProjectSwitch(action: ProjectSwitch, reloadTarget = false) {
     if(importBusy.current || exportBusy.current)return;
     importBusy.current=true;setProjectBusy(true);setProjectError("");
     try {
+      if(action.kind==="open" && reloadTarget) {
+        // Saving can replace this very file, including through a path alias or
+        // an unnamed project's save chooser. Never apply its pre-save snapshot.
+        const prepared=await preparePhotoProject(action.prepared.path);
+        if(!prepared)return;
+        action={kind:"open",prepared};
+      }
       const saved=action.kind==="open"?migrateSessionTemplateReferences(action.prepared.project.session,templateReferences.current):{paths:[]} as SessionSnapshot;
       const nextPhotos=action.kind==="open"?action.prepared.photos.map(photo=>({...photo,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]})):[];
       const nextDocuments:Record<string,EditorDocument>={},nextTemplates:Record<string,string>={},nextRefs:Record<string,string>={};
@@ -1138,7 +1159,7 @@ function App() {
       setProjectInfo(info);setProjectDirty(false);setWorkspaceEpoch(value=>value+1);setLoadState("idle");setPendingProjectSwitch(undefined);setShowProjectDialog(false);setProjectStatus("");
       if(action.kind==="open")rememberProject(action.prepared.path,info.name);
       setMessage(action.kind==="open"?`已打开项目“${info.name}”：${nextPhotos.length} 张可用照片${action.prepared.failures.length?`，${action.prepared.failures.length} 张原图需要重新定位`:""}`:`已新建项目“${info.name}”`);
-    }catch(error){setProjectError(`切换项目失败，当前工作已保留：${String(error)}`);setShowProjectDialog(true);}
+    }catch(error){setPendingProjectSwitch(undefined);setProjectStatus("");setProjectError(`切换项目失败，当前工作已保留：${String(error)}`);setShowProjectDialog(true);}
     finally{importBusy.current=false;setProjectBusy(false);}
   }
 
@@ -1149,17 +1170,9 @@ function App() {
     try {
       const chosen=path ?? await open({title:"打开映框项目",multiple:false,directory:false,filters:[{name:"映框项目",extensions:["json"]}]});
       if(typeof chosen!=="string")return;
-      const project=parsePhotoProject(await invoke<string>("read_project_file",{path:chosen}));
-      if(projectCancelRequested.current)return;
-      const inspected:PhotoAsset[]=[],failures:PreparedProject["failures"]=[];
-      for(const [index,sourcePath] of project.session.paths.entries()) {
-        if(projectCancelRequested.current)return;
-        setProjectStatus(`正在检查原图 ${index+1}/${project.session.paths.length}…`);
-        const report=await invoke<InspectReport>("inspect_images_resilient",{paths:[sourcePath]});
-        if(projectCancelRequested.current)return;
-        inspected.push(...report.items);failures.push(...report.failures);
-      }
-      action={kind:"open",prepared:{project,path:chosen,photos:inspected,failures}};
+      const prepared=await preparePhotoProject(chosen,()=>projectCancelRequested.current);
+      if(!prepared)return;
+      action={kind:"open",prepared};
       const needsSave=await projectNeedsSave();if(projectCancelRequested.current)return;
       if(needsSave){setPendingProjectSwitch(action);setShowProjectDialog(false);action=undefined;}
     }catch(error){setProjectError(`打开项目失败，当前工作已保留：${String(error)}`);}
@@ -1181,7 +1194,7 @@ function App() {
 
   async function saveBeforeProjectSwitch() {
     const action=pendingProjectSwitch;if(!action)return;
-    if(await saveCurrentProject(projectInfo?.name ?? "未命名项目"))await performProjectSwitch(action);
+    if(await saveCurrentProject(projectInfo?.name ?? "未命名项目"))await performProjectSwitch(action,true);
   }
 
   function applyProjectTemplate(key:string,targetIds:string[]) {

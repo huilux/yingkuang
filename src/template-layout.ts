@@ -16,8 +16,10 @@ export function reorientTemplateDocument(template: TemplateRecord | undefined, b
   const localDocument = resolveDocumentLayout(current, before, measure);
   const result = cloneDocument(target);
   const edits = <T extends object>(original: T, local: T, destination: T) => {
-    for (const key of Object.keys(local) as (keyof T)[]) {
-      if (!sameLayoutValue(original[key], local[key])) destination[key] = structuredClone(local[key]);
+    for (const key of new Set([...Object.keys(original), ...Object.keys(local)]) as Set<keyof T>) {
+      if (sameLayoutValue(original[key], local[key])) continue;
+      if (Object.prototype.hasOwnProperty.call(local, key)) destination[key] = structuredClone(local[key]);
+      else delete destination[key];
     }
   };
   edits(base.frame, localDocument.frame, result.frame);

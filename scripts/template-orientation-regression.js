@@ -100,6 +100,35 @@
     await t.waitFor(()=>card()&&host.querySelector('.konvajs-content'),'Restart did not restore photo');
     t.assert(comparable(documentForPhoto())===comparable(automatic)&&crop().rotation===90,'Restart changed the automatic portrait layout');
     card().click();await t.frame();t.assert(comparable(documentForPhoto())===comparable(automatic),'Restored portrait layout changes on reapply');
-    return{measuredCases,landscapeToPortrait:true,portraitToLandscape:true,reapplyUnchanged:true,sourceDocumentsPreserved:true,undoRedoTogether:true,mainPreviewAndExport:true,restart:true};
+    root.unmount();
+    const groupedTemplate=structuredClone(template),groupIds=groupedTemplate.layouts.landscape.layers.slice(0,2).map(layer=>layer.id);
+    for(const layout of Object.values(groupedTemplate.layouts))for(const layer of layout.layers)if(groupIds.includes(layer.id))layer.groupId='orientation-group';
+    localStorage.setItem(keys[1],JSON.stringify({version:2,overrides:[groupedTemplate],custom:[]}));
+    localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,exportSettings:{directory:'/tmp/orientation-test',range:'current'}}));
+    root=createRoot(host);root.render(React.createElement(App));
+    await t.waitFor(()=>card()&&host.querySelector('.konvajs-content'),'Grouped orientation editor missing');
+    host.querySelector('#tab-watermark').click();await t.frame();
+    button(`选择图层 ${groupedTemplate.layouts.landscape.layers[0].name}`).click();await t.frame();
+    t.assert(host.querySelectorAll('.layer-row.selected').length===2,'Saved template group was not selected together');
+    textButton('解除组合').click();await t.frame();
+    const ungrouped=structuredClone(documentForPhoto());
+    for(const clockwise of [true,false]){
+      await rotate(clockwise);
+      t.assert(documentForPhoto().layers.filter(layer=>groupIds.includes(layer.id)).every(layer=>!layer.groupId),'Rotation restored a removed template group');
+      const rotated=structuredClone(documentForPhoto());button('撤销').click();await t.frame();
+      t.assert(documentForPhoto().layers.filter(layer=>groupIds.includes(layer.id)).every(layer=>!layer.groupId),'Undo rotation restored a removed group');
+      button('重做').click();await t.frame();t.assert(comparable(documentForPhoto())===comparable(rotated),'Redo changed the ungrouped rotated layout');
+      button(`选择图层 ${groupedTemplate.layouts.landscape.layers[0].name}`).click();await t.frame();
+      t.assert(host.querySelectorAll('.layer-row.selected').length===1,'Rotated ungrouped layer selected its old group');
+    }
+    t.assert(comparable(documentForPhoto())===comparable(ungrouped),'Ungrouping round-trip rotation changed template geometry or layout rules');
+    const ungroupedEditor=await t.context(host);assertNodes(ungroupedEditor,ungrouped,photo,'Ungrouped main canvas');
+    button('打开成品预览').click();await t.waitFor(()=>host.querySelector('.result-preview-dialog'),'Ungrouped preview missing');
+    assertNodes(await t.context(host.querySelector('.result-preview-dialog')),ungrouped,photo,'Ungrouped preview');button('关闭成品预览').click();await t.frame();
+    exported=undefined;textButton('导出当前').click();await t.frame();
+    [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported,'Ungrouped export missing');
+    t.assert(comparable(exported.items[0].document)===comparable(ungrouped),'Export restored groups or changed the ungrouped layout');
+    assertNodes(ungroupedEditor,exported.items[0].document,photo,'Ungrouped export positions');
+    return{measuredCases,landscapeToPortrait:true,portraitToLandscape:true,reapplyUnchanged:true,sourceDocumentsPreserved:true,undoRedoTogether:true,mainPreviewAndExport:true,restart:true,ungroupAcrossOrientations:true,ungroupUndoRedo:true,ungroupMainPreviewAndExport:true};
   }finally{root.unmount();host.remove();clearMocks();for(const[key,value]of saved)value===null?localStorage.removeItem(key):localStorage.setItem(key,value);}
 })();
