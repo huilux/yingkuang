@@ -43,7 +43,8 @@ import {useTemplateUpdates} from "./use-template-updates";
 import type { EditorCanvasHandle } from "./EditorCanvas";
 import { LayerInspector } from "./LayerInspector";
 import { SliderRow, Segmented } from "./EditorControls";
-import { selectLayer, moveSelection, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
+import { moveSelection, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
+import { groupLayers, groupMembers, pruneLayerGroups, selectGroupedLayer, selectedGroup, selectionLocked, ungroupLayers } from "./layer-groups";
 import { commitArrangement, hasLayoutRules, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
 import { reorientBrowserTemplateDocument, resolveBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
 import { ensureFontsLoaded } from "./font-library";
@@ -189,6 +190,8 @@ function App() {
   const templatesRef=useRef(templates);templatesRef.current=templates;
   const [templateByPhoto, setTemplateByPhoto] = useState<Record<string, string>>(isNative ? {} : { [demoPhoto.id]: builtInDefaultTemplateId() });
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
+  const [editingGroupId, setEditingGroupId] = useState<string>();
+  useEffect(() => { setEditingGroupId(undefined); }, [activeId]);
   const editorRef = useRef<EditorCanvasHandle>(null);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [loadState, setLoadState] = useState<LoadState>("idle");
@@ -255,6 +258,10 @@ function App() {
   const activeTemplate = templateByPhoto[activeId] ?? defaultTemplateId;
   currentDocument.current = activeDocument;
   const selectedLayers = activeDocument?.layers.filter(item => selectedLayerIds.includes(item.id)) ?? [];
+  useEffect(() => {
+    if (editingGroupId && (!activeDocument?.layers.some(layer => layer.groupId === editingGroupId) ||
+        selectedLayerIds.some(id => activeDocument?.layers.find(layer => layer.id === id)?.groupId !== editingGroupId))) setEditingGroupId(undefined);
+  }, [activeDocument, selectedLayerIds, editingGroupId]);
   const selectedCount = checkedIds.length;
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
   const visiblePhotos = useMemo(() => filterPhotos(photos, photoFilter), [photos, photoFilter]);
@@ -586,6 +593,8 @@ function App() {
 
   function updateLayers(patches: LayerPatch[], record = true) {
     if (!currentDocument.current) return;
+    const togglesOnly = patches.every(({ patch }) => Object.keys(patch).every(key => key === "locked" || key === "visible"));
+    if (!togglesOnly && selectionLocked(currentDocument.current, patches.map(item => item.id))) return;
     const changed = patches.filter(({ id, patch }) => {
       const layer = currentDocument.current!.layers.find(item => item.id === id);
       return layer && Object.entries(patch).some(([key, value]) => {
@@ -604,20 +613,20 @@ function App() {
   }
 
   function arrangeLayers(patches: LayerPatch[], action: ArrangeAction, reference: AlignReference) {
-    if (!activePhoto) return;
+    if (!activePhoto || !currentDocument.current || selectionLocked(currentDocument.current, selectedLayerIds)) return;
     updateDocument(draft => {
       commitArrangement(draft, patches, action, reference, calculateGeometry(activePhoto, draft));
     });
   }
 
   function changeDistributionRange(axis: "x" | "y", ratio: number, record = true) {
-    if (!activePhoto || !currentDocument.current) return;
+    if (!activePhoto || !currentDocument.current || selectionLocked(currentDocument.current, selectedLayerIds)) return;
     const next = cloneDocument(currentDocument.current);
     if (setBrowserDistributionRange(next, activePhoto, selectedLayerIds, axis, {reference:"canvas",ratio})) replaceActiveDocument(next, record);
   }
 
   function clearDistributionRange() {
-    if (!activePhoto) return;
+    if (!activePhoto || !currentDocument.current || selectionLocked(currentDocument.current, selectedLayerIds)) return;
     updateDocument(draft => {
       for (const axis of ["x", "y"] as const) setBrowserDistributionRange(draft, activePhoto, selectedLayerIds, axis, null);
     });
@@ -948,18 +957,47 @@ function App() {
   }
 
   function deleteSelectedLayers() {
-    if (!selectedLayers.length) return;
+    if (!selectedLayers.length || !activeDocument || selectionLocked(activeDocument, selectedLayerIds)) return;
     updateDocument(draft => {
       draft.layers = draft.layers.filter(item => !selectedLayerIds.includes(item.id));
       pruneLayoutRules(draft);
+      pruneLayerGroups(draft);
     });
     setSelectedLayerIds([]);
   }
 
   function updatePhotoOverride(source: LayerSource, value?: string) {
-    if (!activePhoto || source === "custom" || activePhoto.overrides?.[source] === value) return;
+    if (!activePhoto || source === "custom" || activePhoto.overrides?.[source] === value || (activeDocument && selectionLocked(activeDocument, selectedLayerIds))) return;
     pushHistory(captureHistory([activePhoto.id]));
     setPhotos((current) => current.map((photo) => photo.id === activePhoto.id ? { ...photo, overrides: { ...photo.overrides, [source]: value } } : photo));
+  }
+
+  function createLayerGroup() {
+    if (!activeDocument) return;
+    const next = cloneDocument(activeDocument);
+    if (!groupLayers(next, selectedLayerIds, crypto.randomUUID())) return;
+    setEditingGroupId(undefined);
+    replaceActiveDocument(next);
+    setSelectedLayerIds(groupMembers(next, selectedLayerIds[0]));
+  }
+
+  function removeLayerGroup() {
+    if (!activeDocument) return;
+    const next = cloneDocument(activeDocument);
+    if (!ungroupLayers(next, selectedLayerIds)) return;
+    setEditingGroupId(undefined);
+    replaceActiveDocument(next);
+  }
+
+  function toggleGroupEditing() {
+    if (!activeDocument) return;
+    if (editingGroupId) {
+      setSelectedLayerIds(activeDocument.layers.filter(layer => layer.groupId === editingGroupId).map(layer => layer.id));
+      setEditingGroupId(undefined);
+    } else {
+      const group = selectedGroup(activeDocument, selectedLayerIds);
+      if (group) { setEditingGroupId(group); setSelectedLayerIds([selectedLayerIds[0]]); }
+    }
   }
 
   async function selectOutputDirectory() {
@@ -1124,7 +1162,7 @@ function App() {
       const direction = directions[event.key];
       if (direction && activePhoto && activeDocument) {
         event.preventDefault(); const step = event.shiftKey ? 10 : 1;
-        updateLayers(moveSelection(selectedLayers.filter(layer => isVisible(layer, activeDocument.regions)), calculateGeometry(activePhoto, activeDocument), { x: direction[0] * step, y: direction[1] * step }));
+        updateLayers(moveSelection(selectedLayers, calculateGeometry(activePhoto, activeDocument), { x: direction[0] * step, y: direction[1] * step }));
       }
     }}>
       {photoDragging && <div className="photo-drop-overlay" role="status"><div><ImageSquare aria-hidden="true" /><strong>{dropBlockedReason || "松开鼠标，导入照片"}</strong><span>{isNative ? "支持 JPEG / PNG，也可拖入文件夹" : "支持 JPEG / PNG，可一次拖入多张"}</span></div></div>}
@@ -1193,7 +1231,7 @@ function App() {
         </aside>
 
         <section className="editor-panel">
-          <EditorWorkspace photo={activePhoto} document={activeDocument} loading={loadState === "loading"} onImport={() => handleImport()} onCrop={() => { commitTransaction(); setShowCrop(true); }} onToggleSnap={() => setSnapEnabled(value => !value)} editorRef={editorRef} selectedLayerIds={selectedLayerIds} snapEnabled={snapEnabled} onSelectionChange={(ids) => { setSelectedLayerIds(ids); if (ids.length) setInspectorTab("watermark"); }} onLayersCommit={updateLayers} onArrangeCommit={arrangeLayers} />
+          <EditorWorkspace photo={activePhoto} document={activeDocument} loading={loadState === "loading"} onImport={() => handleImport()} onCrop={() => { commitTransaction(); setShowCrop(true); }} onToggleSnap={() => setSnapEnabled(value => !value)} editorRef={editorRef} editingGroupId={editingGroupId} selectedLayerIds={selectedLayerIds} snapEnabled={snapEnabled} onSelectionChange={(ids) => { setSelectedLayerIds(ids); if (ids.length) setInspectorTab("watermark"); }} onLayersCommit={updateLayers} onArrangeCommit={arrangeLayers} />
 
           <div className={`status-bar ${loadState === "error" ? "error" : ""}`}><span>{message || (selectedLayers.length ? `已选：${selectedLayers.length === 1 ? selectedLayers[0].name : `${selectedLayers.length} 个元素`}` : activePhoto ? `${activePhoto.fileName}  ${activePhoto.megapixels.toFixed(1)} MP` : "准备就绪")}</span><span>{activePhoto ? `${formatPixels(activePhoto)}  sRGB  预览` : "完全本地处理"}</span></div>
         </section>
@@ -1239,7 +1277,8 @@ function App() {
             </div>
           ) : activeDocument ? (
             <LayerInspector document={activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
-              onSelect={(id, extend) => setSelectedLayerIds(current => selectLayer(current, id, extend))}
+              editingGroupId={editingGroupId} onGroup={createLayerGroup} onUngroup={removeLayerGroup} onEditGroup={toggleGroupEditing}
+              onSelect={(id, extend) => setSelectedLayerIds(current => selectGroupedLayer(activeDocument, current, id, extend, false, editingGroupId))}
               onSelectionChange={setSelectedLayerIds} onPatch={updateLayers} onAdd={addLayer} onDelete={deleteSelectedLayers}
               onStart={beginTransaction} onEnd={commitTransaction} onOverride={updatePhotoOverride}
               onRange={changeDistributionRange} onClearRange={clearDistributionRange}

@@ -9,7 +9,8 @@ import { usePreviewBackdrop } from "./use-preview-backdrop";
 import { useEditorPhoto } from "./use-editor-photo";
 import { bitmapCrop } from "./photo-crop";
 import { rotatedPhotoBitmap } from "./photo-transform";
-import { arrangeSelection, moveSelection, positionPatch, selectLayer, unionBounds, type AlignReference, type ArrangeAction, type LayerPatch, type MeasuredLayer } from "./selection-model";
+import { arrangeSelection, moveSelection, unionBounds, type AlignReference, type ArrangeAction, type LayerPatch, type MeasuredLayer } from "./selection-model";
+import { selectGroupedLayer, selectionLocked } from "./layer-groups";
 import type { EditorDocument, PhotoAsset, WatermarkLayer, Rect as SceneRect, RegionId } from "./types";
 
 export interface EditorCanvasHandle {
@@ -22,6 +23,7 @@ export interface EditorCanvasProps {
   photo: PhotoAsset;
   document: EditorDocument;
   selectedLayerIds: string[];
+  editingGroupId?: string;
   snapEnabled: boolean;
   onZoomChange: (zoom: number) => void;
   onSelectionChange: (ids: string[]) => void;
@@ -34,7 +36,7 @@ export interface EditorCanvasProps {
 // React owns document changes. Konva owns transient camera/drag positions.
 // These must not be sent through the document store on each input event.
 export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProps>(function EditorCanvas({
-  photo, document: design, selectedLayerIds, snapEnabled, onZoomChange, onSelectionChange, onLayersCommit, onArrangeCommit, readOnly = false, imageOnly = false,
+  photo, document: design, selectedLayerIds, editingGroupId, snapEnabled, onZoomChange, onSelectionChange, onLayersCommit, onArrangeCommit, readOnly = false, imageOnly = false,
 }, ref) {
   const maximumZoom = readOnly ? previewMaximumZoom : 300;
   const fitPadding = readOnly && imageOnly ? 0 : 80;
@@ -116,7 +118,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
     applyCamera(zoomAt(camera.current, baseScale(geometry.width) * clampZoom(percent, maximumZoom) / 100, anchor));
   }
   useImperativeHandle(ref, () => ({ setZoom, fit, isInteracting: () => !!drag.current || !!pan.current, arrange(action, reference) {
-    if (readOnly || drag.current || pan.current) return;
+    if (readOnly || drag.current || pan.current || selectionLocked(design, selectionIds.current)) return;
     const patches = arrangeSelection(action, reference, measureSelection(), design.layers, geometry, design.regions);
     if (patches.length) {
       if (onArrangeCommit) onArrangeCommit(patches, action, reference); else onLayersCommit(patches);
@@ -245,11 +247,12 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   function select(id: string, extend: boolean) {
     if (readOnly) return;
     viewportRef.current?.focus({ preventScroll: true });
-    const next = selectLayer(selectionIds.current, id, extend, true);
+    const next = selectGroupedLayer(design, selectionIds.current, id, extend, true, editingGroupId);
     selectionIds.current = next;
     onSelectionChange(next);
   }
   function startDrag(node: Konva.Group) {
+    if (selectionLocked(design, selectionIds.current)) { node.stopDrag(); return; }
     const items = selectedNodes().map(item => ({ node: item, layer: design.layers.find(layer => layer.id === item.id())!, origin: item.position() }));
     const bounds = unionBounds(measureSelection());
     if (!bounds || !items.some(item => item.node === node)) { node.stopDrag(); return; }
@@ -274,8 +277,10 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
     showGuides([]);
     drag.current = null;
     if (!active || active.cancelled) return;
-    const patches = active.items.filter(item => Math.abs(item.node.x() - item.origin.x) > 1e-9 || Math.abs(item.node.y() - item.origin.y) > 1e-9)
-      .map(item => positionPatch(item.layer, item.node.position(), geometry));
+    const primary = active.items.find(item => item.node === active.node)!;
+    const delta = { x: primary.node.x() - primary.origin.x, y: primary.node.y() - primary.origin.y };
+    const patches = Math.abs(delta.x) > 1e-9 || Math.abs(delta.y) > 1e-9
+      ? moveSelection(design.layers.filter(layer => selectionIds.current.includes(layer.id)), geometry, delta) : [];
     if (patches.length) onLayersCommit(patches);
   }
 
@@ -321,14 +326,14 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
       }
       if (event.code === "Space") { event.preventDefault(); spacePressed.current = true; event.currentTarget.style.cursor = "grab"; return; }
       if (event.key === "Escape") { const moving = !!drag.current || !!pan.current; cancelDrag(); stopPan(true); if (!moving) onSelectionChange([]); event.stopPropagation(); return; }
-      if (drag.current || pan.current || !selectedLayers.length || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (drag.current || pan.current || !selectedLayers.length || selectionLocked(design, selectionIds.current) || event.ctrlKey || event.metaKey || event.altKey) return;
       const directions: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
       const direction = directions[event.key];
       if (!direction) return;
       event.preventDefault();
       event.stopPropagation();
       const step = event.shiftKey ? 10 : 1;
-      onLayersCommit(moveSelection(selectedLayers, geometry, { x: direction.x * step, y: direction.y * step }));
+      onLayersCommit(moveSelection(design.layers.filter(layer => selectionIds.current.includes(layer.id)), geometry, { x: direction.x * step, y: direction.y * step }));
     }}
     onKeyUp={event => { if (event.code === "Space") { spacePressed.current = false; event.currentTarget.style.cursor = pan.current ? "grabbing" : ""; } }}
   >
@@ -396,7 +401,7 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     node.offset({ x: node.width() / 2, y: node.height() / 2 });
     hitRef.current?.setAttrs({ x: -node.width() / 2 - 8, y: -node.height() / 2 - 6, width: node.width() + 16, height: node.height() + 12 });
   }, [text, layer.fontSize, layer.fontFamily, layer.fontWeight, fontRevision]);
-  return <Group ref={groupRef} id={layer.id} name="watermark-layer" {...position} rotation={layer.rotation} draggable={!readOnly} listening={!readOnly} dragDistance={4}
+  return <Group ref={groupRef} id={layer.id} name="watermark-layer" {...position} rotation={layer.rotation} draggable={!readOnly && !layer.locked} listening={!readOnly} dragDistance={4}
     onMouseDown={event => { if (event.evt.button === 0) { onSelect(event.evt.shiftKey); if (event.evt.shiftKey) groupRef.current?.stopDrag(); } }} onTouchStart={() => onSelect(false)}
     onMouseEnter={event => { event.target.getStage()!.container().style.cursor = "grab"; }}
     onMouseLeave={event => { event.target.getStage()!.container().style.cursor = ""; }}

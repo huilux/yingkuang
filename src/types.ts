@@ -71,6 +71,9 @@ export interface RegionSettings {
 
 export interface WatermarkLayer {
   id: string;
+  /** Selection membership only; layout rules continue to determine geometry. */
+  groupId?: string;
+  locked?: boolean;
   name: string;
   source: LayerSource;
   customValue: string;

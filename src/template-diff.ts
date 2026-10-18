@@ -24,6 +24,7 @@ const layerFields = [
   ["fontFamily", "字体"], ["fontSize", "字号"], ["fontWeight", "字重"],
   ["color", "文字颜色"], ["opacity", "不透明度"], ["rotation", "旋转"],
   ["visible", "显示"],
+  ["groupId", "组合"], ["locked", "锁定"],
 ] as const satisfies ReadonlyArray<readonly [keyof WatermarkLayer, string]>;
 
 const regionNames = { top: "顶部区域", bottom: "底部区域", left: "左侧区域", right: "右侧区域" } as const;
@@ -83,7 +84,7 @@ function compareDocument(changes: TemplateChange[], orientation: string, builtIn
       continue;
     }
     for (const [key, label] of layerFields) {
-      compareField(changes, `${orientation} · 水印「${layer.name}」`, key, label, layer[key], changed[key]);
+      compareField(changes, `${orientation} · 水印「${layer.name}」`, key, label, key === "locked" ? !!layer[key] : layer[key], key === "locked" ? !!changed[key] : changed[key]);
     }
   }
   for (const layer of local.layers) {

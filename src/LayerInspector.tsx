@@ -1,7 +1,8 @@
 import { FontPicker } from "./FontPicker";
 import { SelectControl } from "./SelectControl";
 import { useId, useState } from "react";
-import { AlignCenterHorizontal, AlignCenterVertical, Eye, EyeSlash, TextT, Trash } from "@phosphor-icons/react";
+import { AlignCenterHorizontal, AlignCenterVertical, Eye, EyeSlash, LockSimple, LockSimpleOpen, TextT, Trash } from "@phosphor-icons/react";
+import { selectedGroup, selectionLocked } from "./layer-groups";
 import { calculateGeometry, metadataOptionForSource, metadataValue, resolveLayerText } from "./editor-model";
 import { isVisible, regionNames } from "./canvas-camera";
 import { SliderRow, Segmented } from "./EditorControls";
@@ -18,6 +19,10 @@ type Props = {
   document: EditorDocument;
   photo?: PhotoAsset;
   selectedIds: string[];
+  editingGroupId?: string;
+  onGroup: () => void;
+  onUngroup: () => void;
+  onEditGroup: () => void;
   onSelect: (id: string, extend: boolean) => void;
   onSelectionChange: (ids: string[]) => void;
   onPatch: (patches: LayerPatch[], record?: boolean) => void;
@@ -31,12 +36,15 @@ type Props = {
   onClearRange: () => void;
 };
 
-export function LayerInspector({ document: design, photo, selectedIds, onSelect, onSelectionChange, onPatch, onAdd, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
+export function LayerInspector({ document: design, photo, selectedIds, editingGroupId, onGroup, onUngroup, onEditGroup, onSelect, onSelectionChange, onPatch, onAdd, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
   const [reference, setReference] = useState<AlignReference | "region">("region");
   const lineHelpId = useId();
   const layers = design.layers.filter(layer => selectedIds.includes(layer.id));
   const first = layers[0];
   const single = layers.length === 1;
+  const group = selectedGroup(design, selectedIds);
+  const locked = selectionLocked(design, selectedIds);
+  const hasGroup = layers.some(layer => layer.groupId);
   const mixed = (key: keyof WatermarkLayer) => layers.some(layer => layer[key] !== first?.[key]);
   const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.map(layer => ({ id: layer.id, patch: values })), record);
   const geometry = photo ? calculateGeometry(photo, design) : null;
@@ -73,12 +81,21 @@ export function LayerInspector({ document: design, photo, selectedIds, onSelect,
       <div className="section-heading layer-heading"><strong>水印图层</strong><ParameterPicker photo={photo} onAdd={onAdd} /></div>
       <div className="selection-toolbar"><span>Shift 点选多选{layers.length > 0 ? ` · 已选 ${layers.length} 项` : ""}</span><button type="button" onClick={() => onSelectionChange(design.layers.filter(layer => isVisible(layer, design.regions)).map(layer => layer.id))}>全选</button><button type="button" disabled={!layers.length} onClick={() => onSelectionChange([])}>清除</button></div>
       <div className="layer-list">{design.layers.map(item => <div className={`layer-row ${selectedIds.includes(item.id) ? "selected" : ""}`} key={item.id}>
-        <button className="layer-main" type="button" aria-pressed={selectedIds.includes(item.id)} aria-label={`选择图层 ${item.name}`} onClick={event => onSelect(item.id, event.shiftKey)}><TextT /><span><strong>{item.name}</strong><small>{item.region !== "canvas" && !design.regions[item.region].enabled ? "区域已关闭 · 开启后恢复" : photo ? resolveLayerText(item, photo) : ""}</small></span></button>
+        <button className="layer-main" type="button" aria-pressed={selectedIds.includes(item.id)} aria-label={`选择图层 ${item.name}`} onClick={event => onSelect(item.id, event.shiftKey)}><TextT /><span><strong>{item.name}{item.groupId ? " · 组合" : ""}</strong><small>{item.region !== "canvas" && !design.regions[item.region].enabled ? "区域已关闭 · 开启后恢复" : photo ? resolveLayerText(item, photo) : ""}</small></span></button>
+        <button className="layer-visibility" type="button" aria-label={`${item.locked ? "解锁" : "锁定"}${item.name}`} aria-pressed={!!item.locked} onClick={() => onPatch([{ id: item.id, patch: { locked: !item.locked } }])}>{item.locked ? <LockSimple /> : <LockSimpleOpen />}</button>
         <button className="layer-visibility" type="button" aria-label={`${item.visible ? "隐藏" : "显示"}${item.name}`} onClick={() => onPatch([{ id: item.id, patch: { visible: !item.visible } }])}>{item.visible ? <Eye /> : <EyeSlash />}</button>
       </div>)}</div>
     </section>
     {first && photo ? <section className="inspector-section selected-layer-panel">
-      <div className="section-heading"><strong>{single ? first.name : `已选择 ${layers.length} 个元素`}</strong><button type="button" className="danger-action" onClick={onDelete}><Trash /> 删除</button></div>
+      <div className="section-heading"><strong>{single ? first.name : `已选择 ${layers.length} 个元素`}</strong><button type="button" className="danger-action" disabled={locked} onClick={onDelete}><Trash /> 删除</button></div>
+      <div className="group-controls" aria-label="组合与锁定">
+        <button type="button" disabled={layers.length < 2 || !!group || locked || !!editingGroupId} onClick={onGroup}>组成组合</button>
+        <button type="button" disabled={!hasGroup || locked} onClick={onUngroup}>解除组合</button>
+        <button type="button" disabled={!group && !editingGroupId} aria-pressed={!!editingGroupId} onClick={onEditGroup}>{editingGroupId ? "退出组内编辑" : "进入组内编辑"}</button>
+        <button type="button" aria-pressed={locked} onClick={() => patch({ locked: !locked })}>{locked ? "解锁所选" : "锁定所选"}</button>
+      </div>
+      {(editingGroupId || locked) && <p className="selection-note" role="status">{editingGroupId ? "正在组内编辑，点击成员可单独修改。" : ""}{locked ? "所选元素已锁定，请先解锁后编辑。" : ""}</p>}
+      <fieldset className="layer-edit-fields" disabled={locked}>
       {single && (first.source === "custom" ? <label className="field"><span>文字内容</span><input className="text-input" maxLength={2000} value={first.customValue} onChange={event => patch({ customValue: event.currentTarget.value })} /></label> : <div className="field"><label><span>当前照片显示值</span><input className="text-input" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>{selectedSource && <small className="metadata-source">来源：{selectedSource.sourceLabel}</small>}<button className="restore-field" type="button" disabled={photo.overrides?.[first.source] === undefined} onClick={() => onOverride(first.source)}>恢复原值</button></div>)}
       {!single && <p className="selection-note">样式修改应用到全部所选元素；内容保留各自的值。</p>}
       <label className="field"><span>所属区域</span><SelectControl aria-label="所属区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>
@@ -113,6 +130,7 @@ export function LayerInspector({ document: design, photo, selectedIds, onSelect,
       <SliderRow label="透明度" value={Math.round(first.opacity * 100)} min={0} max={100} suffix="%" onStart={onStart} onEnd={onEnd} onChange={value => patch({ opacity: value / 100 }, false)} />
       <Segmented label="文字方向" value={mixed("rotation") ? "" : String(first.rotation)} options={[{ value: "0", label: "横排" }, { value: "-90", label: "左转" }, { value: "90", label: "右转" }]} onChange={value => patch({ rotation: Number(value) as WatermarkLayer["rotation"] })} />
       {single && <><div className="coordinate-inputs"><label>X · 区域 %<NumericInput key={`${first.id}-x`} label="X 坐标" isValid={isValidCoordinate} value={Number((first.x * 100).toFixed(2))} step={0.1} onCommit={value => patch({ x: value / 100 })} /></label><label>Y · 区域 %<NumericInput key={`${first.id}-y`} label="Y 坐标" isValid={isValidCoordinate} value={Number((first.y * 100).toFixed(2))} step={0.1} onCommit={value => patch({ y: value / 100 })} /></label></div><div className="coordinate-readout"><span>X {(first.x * 100).toFixed(1)}%</span><span>Y {(first.y * 100).toFixed(1)}%</span></div>{(first.x < 0 || first.x > 1 || first.y < 0 || first.y > 1) && <p className="selection-note">元素已移出所属区域；仍随该区域布局，可对齐居中找回。</p>}</>}
+      </fieldset>
     </section> : <section className="inspector-section muted-section"><strong>选择画布中的文字</strong><p>Shift 点选多个元素，可整体拖动、对齐或等间距分布。拖动时按 Ctrl 或 Command 临时关闭吸附。</p></section>}
   </div>;
 }

@@ -1,4 +1,5 @@
 import { cloneDocument, photoOrientation } from "./editor-model.ts";
+import { pruneLayerGroups } from "./layer-groups.ts";
 import { pruneLayoutRules, resolveDocumentLayout, type TextSize } from "./document-layout.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 
@@ -35,6 +36,7 @@ export function reorientTemplateDocument(template: TemplateRecord | undefined, b
   if (!sameLayoutValue(base.alignments, localDocument.alignments)) result.alignments = structuredClone(localDocument.alignments);
   // An orientation may omit a layer that was added to the other layout.
   pruneLayoutRules(result);
+  pruneLayerGroups(result);
   return result;
 }
 

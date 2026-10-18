@@ -42,6 +42,15 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
   }
   if (value.layers.length > 100) return false;
   if (new Set(value.layers.map(layer => record(layer) ? layer.id : undefined)).size !== value.layers.length) return false;
+  const groups = new Map<string, number>();
+  for (const layer of value.layers) {
+    if (!record(layer) || (layer.locked !== undefined && typeof layer.locked !== "boolean")) return false;
+    if (layer.groupId !== undefined) {
+      if (!text(layer.groupId, 100) || !layer.groupId.trim()) return false;
+      groups.set(layer.groupId, (groups.get(layer.groupId) ?? 0) + 1);
+    }
+  }
+  if ([...groups.values()].some(size => size < 2)) return false;
   if (value.distributions !== undefined) {
     if (!Array.isArray(value.distributions) || value.distributions.length > 100) return false;
     const used = new Set<string>();
