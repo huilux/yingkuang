@@ -13,7 +13,7 @@
   localStorage.setItem(key,JSON.stringify({paths:photos.map(p=>p.path),activePath:photos[0].path,documentsByPath:Object.fromEntries(photos.map(p=>[p.path,design])),exportSettings:{directory:'/tmp',range:'current',format:'jpeg',quality:85}}));
   let exported;
   mockIPC((command,args)=>{
-    if(command==='inspect_images_resilient')return {items:photos,failures:[]};
+    if(command==='inspect_images_resilient')return {items:photos.filter(photo=>args.paths.includes(photo.path)),failures:[]};
     if(command==='load_editor_photo')return '/demo.jpg';
     if(command==='list_fonts')return {fonts:[],errors:[]};
     if(command==='preflight_export')return {ready:true,total:1,errors:[],warnings:[]};
