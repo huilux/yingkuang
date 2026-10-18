@@ -25,6 +25,7 @@ else:
     checks.append("line-alignment-regression.js")
     checks.append("layer-groups-regression.js")
     checks.append("inspector-layout-regression.js")
+    checks.append("inspector-navigation-regression.js")
     checks.append("numeric-input-regression.js")
     checks.append("precise-sliders-regression.js")
     checks.append("precise-slider-boundaries-regression.js")

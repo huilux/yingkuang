@@ -43,6 +43,10 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
   const [layersCollapsed,setLayersCollapsed]=useState(false);
   const layerList=useRef<HTMLDivElement>(null);
   const layerListId=useId();
+  const propertyId=useId();
+  const propertyPanel=useRef<HTMLElement>(null);
+  const propertyNav=useRef<HTMLElement>(null);
+  const propertySections=useRef<Record<string,HTMLHeadingElement|null>>({});
   const lineHelpId = useId();
   const layers = design.layers.filter(layer => selectedIds.includes(layer.id));
   const first = layers[0];
@@ -81,6 +85,14 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
     else if(row.bottom>bounds.bottom)list.scrollTop+=row.bottom-bounds.bottom;
   },[selectionKey,layersCollapsed]);
 
+  function jumpToProperty(section: "content" | "layout" | "style") {
+    const panel=propertyPanel.current,heading=propertySections.current[section];
+    if(!panel || !heading)return;
+    const navHeight=propertyNav.current?.getBoundingClientRect().height ?? 0;
+    panel.scrollTop+=heading.getBoundingClientRect().top-panel.getBoundingClientRect().top-navHeight-14;
+    heading.focus({preventScroll:true});
+  }
+
   function assignRegion(region: RegionId) {
     if (!photo || !layers.length) return;
     const geometry = calculateGeometry(photo, design);
@@ -108,8 +120,14 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
         <button className="layer-visibility" type="button" aria-label={`${item.visible ? "隐藏" : "显示"}${item.name}`} onClick={() => onPatch([{ id: item.id, patch: { visible: !item.visible } }])}>{item.visible ? <Eye /> : <EyeSlash />}</button>
       </div>)}</div>
     </section>
-    {first && photo ? <section className="inspector-section selected-layer-panel">
-      <div className="section-heading"><strong>{single ? first.name : `已选择 ${layers.length} 个元素`}</strong><button type="button" className="danger-action" disabled={locked} onClick={onDelete}><Trash /> 删除</button></div>
+    {first && photo ? <section className="inspector-section selected-layer-panel" ref={propertyPanel}>
+      <div className="section-heading"><h2>{single ? first.name : `已选择 ${layers.length} 个元素`}</h2><button type="button" className="danger-action" disabled={locked} onClick={onDelete}><Trash /> 删除</button></div>
+      <nav className="inspector-property-nav" ref={propertyNav} aria-label="水印属性快速定位">
+        <button type="button" aria-controls={`${propertyId}-content`} onClick={()=>jumpToProperty("content")}>{single ? "内容" : "选区"}</button>
+        <button type="button" aria-controls={`${propertyId}-layout`} onClick={()=>jumpToProperty("layout")}>排版</button>
+        <button type="button" aria-controls={`${propertyId}-style`} onClick={()=>jumpToProperty("style")}>样式</button>
+      </nav>
+      <h3 className="inspector-property-heading inspector-content-heading" id={`${propertyId}-content`} tabIndex={-1} ref={node=>{propertySections.current.content=node;}}>{single ? "内容与组合" : "选区与组合"}</h3>
       <div className={`group-controls${single&&!hasGroup?" single-action":""}`} role="group" aria-label="组合与锁定">
         {layers.length>=2 && !group && !editingGroupId && <button type="button" disabled={locked} onClick={onGroup}>组成组合</button>}
         {hasGroup && <button type="button" disabled={locked} onClick={onUngroup}>解除组合</button>}
@@ -121,6 +139,7 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
       {single && (isProfileSource(first.source) ? <div className="field"><span>{first.source === "signatureImage" ? "引用本机当前 PNG 签名" : resolveLayerText(first,photo)}</span><button className="button secondary" type="button" onClick={onOpenProfile}>管理个人署名</button><small className="field-hint">模板只保存引用，每位用户使用自己的署名。</small></div> : first.source === "custom" ? <label className="field"><span>文字内容</span><input className="text-input" maxLength={2000} value={first.customValue} onChange={event => patch({ customValue: event.currentTarget.value })} /></label> : <div className="field"><label><span>当前照片显示值</span><input className="text-input" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>{selectedSource && <small className="metadata-source">来源：{selectedSource.sourceLabel}</small>}<button className="restore-field" type="button" disabled={photo.overrides?.[first.source] === undefined} onClick={() => onOverride(first.source)}>恢复原值</button></div>)}
       {!single && <p className="selection-note">样式修改应用到全部所选元素；内容保留各自的值。</p>}
       {!single && !allImages && textLayers.length !== layers.length && <p className="selection-note">文字样式只修改文字元素，图片签名宽度保持不变。</p>}
+      <h3 className="inspector-property-heading" id={`${propertyId}-layout`} tabIndex={-1} ref={node=>{propertySections.current.layout=node;}}>排版与位置</h3>
       <label className="field"><span>所属区域</span><SelectControl aria-label="所属区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>
         {mixed("region") && <option value="" disabled>多个区域</option>}
         {(Object.keys(regionNames) as RegionId[]).map(id => <option key={id} value={id} disabled={!available(id)}>{regionNames[id]}{id !== "canvas" && !design.regions[id].enabled ? "（未启用）" : ""}</option>)}
@@ -144,6 +163,8 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
       </div>
       <p className="selection-note">{reference === "selection" ? "逐项对齐到所选元素的共同边界。" : "整体对齐到参照，保持元素间相对位置。"}{!canArrange ? "隐藏元素或关闭的区域不参与画布排版。" : ""}</p>
       {!single && <DistributionControls key={`${photo.id}:${[...selectedIds].sort().join(",")}`} document={design} photo={photo} ids={selectedIds} onRange={onRange} onClear={onClearRange} onStart={onStart} onEnd={onEnd} />}
+      {single && <><div className="coordinate-inputs"><label>X · 区域 %<NumericInput key={`${first.id}-x`} label="X 坐标" isValid={isValidCoordinate} value={Number((first.x * 100).toFixed(2))} step={0.1} onCommit={value => patch({ x: value / 100 })} /></label><label>Y · 区域 %<NumericInput key={`${first.id}-y`} label="Y 坐标" isValid={isValidCoordinate} value={Number((first.y * 100).toFixed(2))} step={0.1} onCommit={value => patch({ y: value / 100 })} /></label></div><div className="coordinate-readout"><span>X {(first.x * 100).toFixed(1)}%</span><span>Y {(first.y * 100).toFixed(1)}%</span></div>{(first.x < 0 || first.x > 1 || first.y < 0 || first.y > 1) && <p className="selection-note">元素已移出所属区域；仍随该区域布局，可对齐居中找回。</p>}</>}
+      <h3 className="inspector-property-heading" id={`${propertyId}-style`} tabIndex={-1} ref={node=>{propertySections.current.style=node;}}>{allImages ? "签名样式" : "文字样式"}</h3>
       {!allImages && <FontPicker value={mixed("fontFamily") ? "" : styleLayer.fontFamily} onChange={fontFamily => patch({ fontFamily })} />}
       {mixed("fontSize") && <p className="selection-note">{allImages ? "签名宽度" : "字号"}不同；输入或拖动可统一。</p>}
       <SliderRow label={allImages ? "签名宽度" : "字号"} suffix={allImages ? "% 照片短边" : undefined} value={styleLayer.fontSize} mixed={mixed("fontSize")} min={allImages ? 2 : 8} max={allImages ? 100 : 120} step={0.1} onStart={onStart} onEnd={onEnd} onChange={value => patch({ fontSize: value }, false)} />
@@ -152,7 +173,6 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
       {mixed("opacity") && <p className="selection-note">透明度不同；调整后统一。</p>}
       <SliderRow label="透明度" value={Number((first.opacity * 100).toFixed(6))} mixed={mixed("opacity")} min={0} max={100} step={0.1} suffix="%" onStart={onStart} onEnd={onEnd} onChange={value => patch({ opacity: value / 100 }, false)} />
       <Segmented label="文字方向" value={mixed("rotation") ? "" : String(first.rotation)} options={[{ value: "0", label: "横排" }, { value: "-90", label: "左转" }, { value: "90", label: "右转" }]} onChange={value => patch({ rotation: Number(value) as WatermarkLayer["rotation"] })} />
-      {single && <><div className="coordinate-inputs"><label>X · 区域 %<NumericInput key={`${first.id}-x`} label="X 坐标" isValid={isValidCoordinate} value={Number((first.x * 100).toFixed(2))} step={0.1} onCommit={value => patch({ x: value / 100 })} /></label><label>Y · 区域 %<NumericInput key={`${first.id}-y`} label="Y 坐标" isValid={isValidCoordinate} value={Number((first.y * 100).toFixed(2))} step={0.1} onCommit={value => patch({ y: value / 100 })} /></label></div><div className="coordinate-readout"><span>X {(first.x * 100).toFixed(1)}%</span><span>Y {(first.y * 100).toFixed(1)}%</span></div>{(first.x < 0 || first.x > 1 || first.y < 0 || first.y > 1) && <p className="selection-note">元素已移出所属区域；仍随该区域布局，可对齐居中找回。</p>}</>}
       </fieldset>
     </section> : <section className="inspector-section muted-section"><strong>选择画布中的文字</strong><p>Shift 点选多个元素，可整体拖动、对齐或等间距分布。拖动时按 Ctrl 或 Command 临时关闭吸附。</p></section>}
   </div>;

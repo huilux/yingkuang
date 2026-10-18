@@ -35,6 +35,7 @@
     await undo();await key('y',{ctrlKey:true});t.assert(stored().layers[0].fontSize===23.5,'Ctrl+Y after numeric confirmation failed');await undo();
     await edit('字号',44,'Escape');t.assert(document.activeElement===host.querySelector('[aria-label="字号"]')&&stored().layers[0].fontSize===21,'Cancelling numeric input lost focus or committed the draft');
     await select(1,true);
+    t.assert(input('字号').value===''&&input('字号').placeholder==='多种'&&input('透明度').value==='','Mixed styles are presented as one shared numeric value');
     const initial=JSON.stringify(stored());
     input('字号').focus();input('字号').blur();await t.frame();
     t.assert(JSON.stringify(stored())===initial&&host.querySelector('[aria-label="撤销"]').disabled,'Pristine mixed input changed the selection');
