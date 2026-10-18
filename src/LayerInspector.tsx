@@ -110,7 +110,7 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
     </section>
     {first && photo ? <section className="inspector-section selected-layer-panel">
       <div className="section-heading"><strong>{single ? first.name : `已选择 ${layers.length} 个元素`}</strong><button type="button" className="danger-action" disabled={locked} onClick={onDelete}><Trash /> 删除</button></div>
-      <div className={`group-controls${single&&!hasGroup?" single-action":""}`} aria-label="组合与锁定">
+      <div className={`group-controls${single&&!hasGroup?" single-action":""}`} role="group" aria-label="组合与锁定">
         {layers.length>=2 && !group && !editingGroupId && <button type="button" disabled={locked} onClick={onGroup}>组成组合</button>}
         {hasGroup && <button type="button" disabled={locked} onClick={onUngroup}>解除组合</button>}
         {(group || editingGroupId) && <button type="button" aria-pressed={!!editingGroupId} onClick={onEditGroup}>{editingGroupId ? "退出组内编辑" : "进入组内编辑"}</button>}
