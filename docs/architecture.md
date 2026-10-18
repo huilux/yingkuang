@@ -10,13 +10,16 @@
 | --- | --- |
 | `src/App.tsx`、`src/EditorWorkspace.tsx` | 照片批次、编辑状态和界面协调 |
 | `src/EditorCanvas.tsx`、`src/canvas-camera.ts`、`src/selection-model.ts` | 视口、坐标换算、选择和拖动 |
+| `src/layer-groups.ts` | 组合选择、组内编辑与锁定约束 |
 | `src/CropEditor.tsx`、`src/photo-crop.ts`、`src/photo-transform.ts` | 裁切、旋转及像素几何 |
 | `src/document-layout.ts`、`src/browser-layout.ts`、`src/template-layout.ts` | 等间距、对齐、分布范围及横竖布局切换 |
 | `src/template-library.ts`、`src/builtin-template-catalog.ts`、`src/official-templates.ts` | 模板校验、备份、官方基准与个人修改合并 |
 | `src/session-storage.ts`、`src/font-library.ts` | 会话恢复和字体加载、导入 |
+| `src/project-files.ts`、`src/ProjectDialog.tsx`、`src-tauri/src/projects.rs` | 项目文件、独立模板快照、切换保护和原子读写 |
+| `src/personal-profile.ts`、`src/signature-image.ts` | 本机署名、PNG 签名校验、重编码与尺寸 |
 | `src/font-glyphs.ts`、`src/text-segments.ts`、`src/watermark-text.ts` | 字形覆盖、混排分段及共用文字测量与绘制 |
-| `src/ResultPreview.tsx`、`src/use-preview-fullscreen.ts` | 只读成品预览与全屏状态恢复 |
-| `src/export-workflow.ts` | 导出快照、进度和重试范围 |
+| `src/ResultPreview.tsx`、`src/result-preview-model.ts`、`src/use-preview-fullscreen.ts` | 独立预览、连续看图、原图对比与全屏状态恢复 |
+| `src/export-workflow.ts`、`src/export-presets.ts`、`src/export-batch.ts` | 导出快照、预设、多规格队列、进度和重试范围 |
 | `src-tauri/src/lib.rs`、`src-tauri/src/fonts.rs` | 原生命令、照片检查、预览、字体存储与查找 |
 | `src-tauri/src/export.rs` | 图像变换、色彩转换、渲染、编码与队列 |
 | `src-tauri/src/templates.rs` | 模板 HTTPS 请求、签名验证、原子缓存与回退 |
@@ -25,17 +28,23 @@
 
 每张照片独立保存编辑文档、参数覆盖、裁切和旋转。模板复制样式，不复制照片或裁切；视口缩放和平移不属于文档。React 保存已提交状态，Konva 保存拖动过程中的临时位置，松手只提交一次撤销步骤。
 
+组合是扁平的选择关系，不引入新的几何计算。锁定阻止手动编辑，已有响应式规则仍按照片解析。文字与 PNG 混选时，字体、字号、颜色只作用于文字，图片签名保持自己的宽度。
+
 等间距、对齐和固定范围作为规则保存，按当前照片的文字尺寸解析，再将结果用于画布和导出。行只调整横向范围，列只调整纵向范围；操作只写回对应轴，区域空间不足时保留规则和原坐标。整组拖动保留内部间距，单独移动成员会解除受影响的关系。
 
 横竖布局切换以旋转前照片的几何与同一字体度量比较模板基准和当前文档，区分自动排版与真正的个人修改；浮点误差不算编辑。局部修改带入目标布局，切换与裁切合为一个撤销步骤。
 
 模板库保存官方基准、个人修改、修改时的原版和默认选择，兼容旧版数据。更新按 ID 合并，保留修改、个人模板和引用，不修改已导入照片的文档。会话丢失原图时保留排版并允许重定位；损坏数据先备份，阻止自动覆盖。模板备份不嵌入字体文件。
 
+项目以路径保存工作记录，不嵌入原图、字体、私人封面或署名库。模板快照及每张照片的引用独立于全局模板；裁切换向、撤销、重定位与导出命名均保留该引用。读取并检查完项目后才替换当前工作；未保存修改先由用户决定，项目写入使用同目录临时文件原子替换，禁止覆盖非项目文件。
+
 ## 预览与导出
 
 列表缩略图最长边为 720px，编辑图为 4096px，相框背景预览缓存为 1600px。原生高清解码串行执行，过期响应不覆盖当前照片。拖动或缩放复用缓存；可选 `vips` CLI 缺失时回退 Rust 解码。
 
 成品预览复用画布的照片、文字和排版，使用独立视口，不写入编辑状态。全屏退出时恢复原来的画布、选区和窗口状态。
+
+连续预览的照片索引不修改编辑器当前照片。原图对比只切换只读预览的文档与裁切，空格释放或失焦后撤销临时对比，不写入历史或导出文档。
 
 导出重新读取原图，顺序如下：
 
@@ -49,6 +58,8 @@
 预览与导出使用相同字体文件和回退顺序，不依赖系统字体。浏览器统一缩放测量与绘制，避免小字号宽度取整累计；文字按各段实际笔画居中，保留连笔和数字标点。模糊使用 linearRGB，阴影几何与字号换算保持一致。不同光栅引擎允许小幅抗锯齿差异，由真实像素对照检查。
 
 导出冻结照片和设置，等待字体加载并解析布局；重试沿用该快照。Rust 再校验文件、尺寸、参数与路径，顺序处理队列并复用字体缓存，禁止覆盖已有文件。取消停止后续任务，失败逐项报告。
+
+个人署名由本机资料解析，PNG 导入时重编码去除附加信息并限制尺寸。模板只保存引用，导出冻结实际文字与 PNG；Rust 独立校验并按预乘透明度缩放，图片签名不依赖字体。多个导出规格全部预检后顺序执行，用独立后缀区分文件；重试只包含失败规格的失败照片。
 
 ## 模板更新与安全边界
 

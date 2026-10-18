@@ -53,6 +53,7 @@ type BuildExportPlanInput = {
   settings: ExportSettings;
   templates?: Pick<TemplateRecord, "id" | "name">[];
   templateByPhoto?: Record<string, string>;
+  templateNamesByPhoto?: Record<string,string>;
   retryPaths?: Set<string>;
 };
 
@@ -123,7 +124,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
     overrides: { ...structuredClone(photo.overrides ?? {}), ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as Exclude<typeof layer.source,"custom">) ?? ""])) },
     ...(photo.crop ? { crop: structuredClone(photo.crop) } : {}),
     ...(input.settings.suffixMode === "template" ? {
-      outputSuffix: templateExportSuffix(input.templates?.find(template => template.id === input.templateByPhoto?.[photo.id])?.name ?? "相框"),
+      outputSuffix: templateExportSuffix(input.templateNamesByPhoto?.[photo.id] ?? input.templates?.find(template => template.id === input.templateByPhoto?.[photo.id])?.name ?? "相框"),
     } : {}),
   }));
   const issues = validate(input.settings, items.length);

@@ -14,6 +14,7 @@ use tauri_plugin_opener::OpenerExt;
 
 mod export;
 mod fonts;
+mod projects;
 mod templates;
 #[cfg(test)]
 mod test_fixtures;
@@ -583,6 +584,8 @@ pub fn run() {
             list_image_files,
             read_template_backup,
             write_template_backup,
+            projects::read_project_file,
+            projects::write_project_file,
             templates::read_official_templates,
             templates::check_template_update,
             templates::install_template_update,

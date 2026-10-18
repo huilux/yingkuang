@@ -1,6 +1,6 @@
-import { isValidEditorDocument } from "./builtin-template-catalog.ts";
+import { isValidEditorDocument, isValidTemplate } from "./builtin-template-catalog.ts";
 import { isValidPhotoCrop } from "./photo-crop.ts";
-import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop } from "./types";
+import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
 import {remapTemplateReference,templateReferenceEpoch,type TemplateReferenceMigration} from "./template-references.ts";
 
 export type SessionSnapshot = {
@@ -15,7 +15,11 @@ export type SessionSnapshot = {
   dimensionsByPath?: Record<string, { width: number; height: number }>;
   cropsByPath?: Record<string, PhotoCrop>;
   templateReferenceEpoch?:number;
+  templateSnapshots?: Record<string,TemplateRecord>;
+  templateSnapshotByPath?: Record<string,string>;
+  projectInfo?: ProjectInfo;
 };
+export type ProjectInfo = { id:string; name:string; path:string; savedDigest?:string };
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const string = (value: unknown): value is string => typeof value === "string";
@@ -28,7 +32,12 @@ export function parseSession(source: string | null): SessionSnapshot {
       (value.activePath !== undefined && !string(value.activePath)) ||
       (value.activeTemplate !== undefined && !string(value.activeTemplate))) throw new Error("工作记录格式不正确");
   if(value.templateReferenceEpoch!==undefined && (!Number.isSafeInteger(value.templateReferenceEpoch) || Number(value.templateReferenceEpoch)<0))throw new Error("模板引用版本无效");
-  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath"] as const) {
+  if(value.templateSnapshots!==undefined && (!record(value.templateSnapshots) || Object.entries(value.templateSnapshots).some(([key,template])=>!key || key.length>160 || ["__proto__","constructor","prototype"].includes(key) || !isValidTemplate(template))))throw new Error("项目模板快照无效");
+  const info=value.projectInfo;
+  if(info!==undefined && (!record(info) || !["id","name","path"].every(key=>string(info[key])) ||
+      !/^[a-zA-Z0-9_-]{1,100}$/.test(info.id as string) || !(info.name as string).trim() || (info.name as string).length>120 ||
+      (info.savedDigest!==undefined && (typeof info.savedDigest!=="string" || !/^[a-f0-9]{64}$/.test(info.savedDigest)))))throw new Error("项目关联记录无效");
+  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath", "templateSnapshotByPath"] as const) {
     const entries = value[key];
     if (entries === undefined) continue;
     if (!record(entries)) throw new Error("工作记录字段不完整");
@@ -37,6 +46,7 @@ export function parseSession(source: string | null): SessionSnapshot {
       if (key === "documentsByPath" && !isValidEditorDocument(entry)) throw new Error("工作记录中的编辑文档无效");
       if (key === "overridesByPath" && (!record(entry) || !Object.values(entry).every(string))) throw new Error("工作记录中的文字覆盖无效");
       if (key === "templateIdsByPath" && !string(entry)) throw new Error("工作记录中的模板关联无效");
+      if (key === "templateSnapshotByPath" && (!string(entry) || !record(value.templateSnapshots) || !Object.prototype.hasOwnProperty.call(value.templateSnapshots,entry))) throw new Error("工作记录引用了不存在的项目模板快照");
       if (key === "dimensionsByPath" && (!record(entry) || ![entry.width, entry.height].every(size => typeof size === "number" && Number.isInteger(size) && size > 0))) throw new Error("工作记录中的照片尺寸无效");
     }
   }
@@ -75,7 +85,7 @@ export function relocateSessionPath(session: SessionSnapshot, oldPath: string, n
   next.paths = next.paths.map(path => path === oldPath ? newPath : path);
   if (next.activePath === oldPath) next.activePath = newPath;
   if (next.checkedPaths) next.checkedPaths = next.checkedPaths.map(path => path === oldPath ? newPath : path);
-  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath"] as const) {
+  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath", "templateSnapshotByPath"] as const) {
     const entries = next[key];
     if (entries && Object.prototype.hasOwnProperty.call(entries, oldPath) && oldPath !== newPath) {
       Object.defineProperty(entries, newPath, { value: entries[oldPath], enumerable: true, writable: true, configurable: true });

@@ -835,3 +835,14 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .multi-export-summary p { display: grid; gap: 4px; padding-top: 8px; margin: 0; }
 .preview-navigation { display: inline-flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 1px solid var(--line); }
 .preview-navigation > span { white-space: nowrap; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.project-dialog { width: min(620px, calc(100vw - 48px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.project-dialog .compact-dialog-body { overflow: auto; }
+.project-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.project-file-path { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.project-file-path code { font-size: 12px; }
+.recent-projects { margin-top: 20px; }
+.recent-projects > div { display: grid; grid-template-columns: minmax(0,1fr) 32px; gap: 8px; border-top: 1px solid var(--line); }
+.recent-projects > div > button:first-child { display: grid; gap: 4px; min-width: 0; padding: 10px 0; border: 0; text-align: left; background: transparent; color: var(--text); cursor: pointer; }
+.recent-projects small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-tertiary); font-size: 11px; }
+.project-template-snapshots { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.project-template-snapshots h3 { margin: 0 0 8px; font-size: 12px; }
