@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { NumericInput } from "./NumericInput";
 
 export function SliderRow({
@@ -11,6 +11,7 @@ export function SliderRow({
   onChange,
   onStart,
   onEnd,
+  mixed = false,
 }: {
   label: string;
   value: number;
@@ -21,14 +22,17 @@ export function SliderRow({
   onChange: (value: number) => void;
   onStart?: () => void;
   onEnd?: () => void;
+  mixed?: boolean;
 }) {
   const rangeId = useId();
+  const range = useRef<HTMLInputElement>(null);
   return (
     <div className="field slider-field">
       <div className="field-heading">
         <label htmlFor={rangeId}>{label}</label>
         <span className="slider-value">
-          <NumericInput label={`${label}数值`} value={value} min={min} max={max} step={step}
+          <NumericInput label={`${label}数值`} value={value} min={min} max={max} step={step} mixed={mixed}
+            onExit={() => range.current?.focus({ preventScroll: true })}
             normalize={next => Math.min(max, Math.max(min, Number((min + Math.round((next - min) / step) * step).toFixed(10))))}
             onCommit={next => { onStart?.(); onChange(next); onEnd?.(); }} />
           {suffix && <span>{suffix}</span>}
@@ -36,7 +40,9 @@ export function SliderRow({
       </div>
       <input
         id={rangeId}
+        ref={range}
         aria-label={label}
+        aria-valuetext={mixed ? "多种数值，调整后统一" : undefined}
         type="range"
         min={min}
         max={max}
