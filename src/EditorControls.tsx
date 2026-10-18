@@ -1,3 +1,6 @@
+import { useId } from "react";
+import { NumericInput } from "./NumericInput";
+
 export function SliderRow({
   label,
   value,
@@ -19,10 +22,20 @@ export function SliderRow({
   onStart?: () => void;
   onEnd?: () => void;
 }) {
+  const rangeId = useId();
   return (
-    <label className="field slider-field">
-      <span className="field-heading"><span>{label}</span><output>{value}{suffix}</output></span>
+    <div className="field slider-field">
+      <div className="field-heading">
+        <label htmlFor={rangeId}>{label}</label>
+        <span className="slider-value">
+          <NumericInput label={`${label}数值`} value={value} min={min} max={max} step={step}
+            normalize={next => Math.min(max, Math.max(min, Number((min + Math.round((next - min) / step) * step).toFixed(10))))}
+            onCommit={next => { onStart?.(); onChange(next); onEnd?.(); }} />
+          {suffix && <span>{suffix}</span>}
+        </span>
+      </div>
       <input
+        id={rangeId}
         aria-label={label}
         type="range"
         min={min}
@@ -37,7 +50,7 @@ export function SliderRow({
         onKeyUp={onEnd}
         onChange={(event) => onChange(Number(event.currentTarget.value))}
       />
-    </label>
+    </div>
   );
 }
 

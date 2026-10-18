@@ -364,6 +364,10 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .select-option[aria-disabled="true"] { color: var(--text-tertiary); cursor: default; opacity: .6; }
 .select-option > svg { flex-shrink: 0; width: 14px; height: 14px; }
 .slider-field input[type="range"] { width: 100%; height: 18px; margin: 0; accent-color: var(--accent); }
+.slider-field .field-heading { gap: 10px; }
+.slider-field .field-heading > label { min-width: 0; }
+.slider-value { display: flex; align-items: center; gap: 5px; flex-shrink: 0; color: var(--text-secondary); font-size: 11px; }
+.slider-value .text-input { width: 76px; height: 28px; min-width: 0; padding: 3px 5px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .distribution-controls { margin: 16px 0; padding: 14px 12px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--bg-input); }
 .distribution-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 .distribution-heading strong { font-size: 12px; }
