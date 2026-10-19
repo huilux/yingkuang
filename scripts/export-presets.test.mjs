@@ -65,3 +65,13 @@ test('cancelling stops unopened variants, and one variant failure does not disca
   assert.equal(failed.summary.failed,1);assert.equal(failed.summary.succeeded,1);assert.equal(failed.retries.length,1);assert.equal(failed.retries[0].name,'社交分享');
   assert.equal(failed.summary.failures[0].path,photo.path);
 });
+
+test('preset application isolates optional JPEG limits and exact dimensions from the previous settings',()=>{
+ const current={...settings,size:'exact',width:800,height:1000,targetKb:64,minQuality:10},archive=defaultExportPresets()[1];
+ const applied=applyExportPreset(current,archive);for(const field of ['width','height','targetKb','minQuality'])assert.equal(applied[field],undefined,`${field} leaked from the previous configuration`);
+ assert.equal(applied.directory,current.directory);assert.equal(applied.range,current.range);
+ assert.equal(matchesExportPreset({...applied,targetKb:64,minQuality:10},archive),false,'An added JPEG limit must count as a modified preset');
+ const batch=buildPresetBatch({...input(),settings:current},defaultExportPresets(),['social','archive']);assert.equal(batch.issues.length,0);assert.ok(batch.jobs.every(job=>job.request.settings.targetKb===undefined&&job.request.settings.width===undefined));
+ const exact={id:'exact',name:'Exact',settings:{...archive.settings,size:'exact',width:1200,height:1500}};const result=applyExportPreset(current,exact);assert.equal(result.width,1200);assert.equal(result.height,1500);assert.equal(result.targetKb,undefined);assert.equal(matchesExportPreset(result,exact),true);
+ const targeted={...archive,settings:{...archive.settings,targetKb:500}};assert.equal(matchesExportPreset({...applyExportPreset(settings,targeted),minQuality:40},targeted),true);
+});
