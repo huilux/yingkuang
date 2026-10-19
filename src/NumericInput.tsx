@@ -43,7 +43,9 @@ export function NumericInput({ label, value, min, max, step = 1, onCommit, onPre
       if (onPreview && text.trim() && Number.isFinite(next) && next >= (min ?? -Infinity) && next <= (max ?? Infinity) && (!isValid || isValid(next))) onPreview(next);
     }} onBlur={commit}
     onKeyDown={event => {
-      if (event.nativeEvent.isComposing) return;
+      // Keep IME candidate keys native, but do not let them reach app shortcuts
+      // or the enclosing dialog's Escape handler.
+      if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
       if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); onExit?.(); }
       else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelled.current = true; event.currentTarget.blur(); onExit?.(); }
     }} />;

@@ -27,6 +27,7 @@ else:
     checks.append("inspector-layout-regression.js")
     checks.append("inspector-navigation-regression.js")
     checks.append("numeric-input-regression.js")
+    checks.append("ime-input-regression.js")
     checks.append("precise-sliders-regression.js")
     checks.append("precise-slider-boundaries-regression.js")
     checks.append("keyboard-help-regression.js")
