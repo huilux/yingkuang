@@ -55,11 +55,11 @@ npm run dev -- --host 127.0.0.1 --port 1422 --strictPort
 在另一终端运行；URL 后可追加 `scripts/` 中的回归脚本名，只执行相关场景：
 
 ```sh
-GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 scripts/run-webkit-regressions.py http://127.0.0.1:1422
+GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 scripts/run-webkit-regressions.py http://127.0.0.1:1422 --suite all
 GDK_BACKEND=x11 /usr/bin/python3 scripts/render-parity.py http://127.0.0.1:1422
 ```
 
-第一条检查实际界面交互，第二条将模板卡片、画布与真实 Rust 输出对照。修改几何、字体、模糊或阴影时应运行相关回归。测试期间保持服务器运行且源码不变；`GDK_BACKEND=x11` 避免测试窗口误用桌面的 Wayland 会话。
+第一条检查完整界面交互，第二条将模板卡片、画布与真实 Rust 输出对照。`--suite core` 运行保存、关闭、恢复、导入、导出及渲染等核心流程；`--suite extended` 运行其余专项。清单在 `scripts/ui-checks.json`，新增独立界面回归须加入其中，Node 测试会检查遗漏或重复。Linux CI 在最小窗口运行核心流程，并运行全部扩展回归。修改几何、字体、模糊或阴影时应运行相关回归。测试期间保持服务器运行且源码不变；`GDK_BACKEND=x11` 避免测试窗口误用桌面的 Wayland 会话。
 
 构建前端后检查生产 CSP：
 

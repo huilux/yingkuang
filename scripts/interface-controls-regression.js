@@ -134,7 +134,9 @@
     resolvePreflight({ready:false,total:1,warnings:[],errors:['测试预检失败']});await t.frame();
     button('取消').click();await t.frame();t.assert(!host.querySelector('.export-dialog'),'Cancel failed');
     host.querySelector('[aria-label="关闭窗口"]').click();await t.frame();
-    t.assert(calls.some(x=>x.command==='plugin:window|close'),'Close action missing');
+    await t.waitFor(()=>host.querySelector('.close-dialog'),'Close action bypassed project protection');
+    t.assert(!calls.some(x=>x.command==='plugin:window|destroy'),'Unsaved project closed without a decision');
+    button('不保存项目并退出').click();await t.waitFor(()=>calls.some(x=>x.command==='plugin:window|destroy'),'Explicit protected close action missing');
     return {alignedExportFields:true,compactHeader:true,noDeadEditButton:true,keyboardAndMouseSelection:true,pointerReleaseCommits:true,escapeKeepsModal:true,viewportMenu:true,disabledFieldset:true,windowControlsDuringModal:true,dragResizeAndClose:true,comboboxGuardsCanvas:true,caseInsensitivePhotoFilter:true};
   } finally {
     root.unmount();host.remove();clearMocks();
