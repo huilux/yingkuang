@@ -21,7 +21,8 @@
     "export-retry-regression.js",
     "photo-crop-regression.js",
     "photo-rotation-regression.js",
-    "ime-input-regression.js"
+    "ime-input-regression.js",
+    "interface-settings-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",

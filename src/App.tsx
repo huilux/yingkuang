@@ -1,3 +1,4 @@
+import { InterfaceSettingsButton, InterfaceSettingsDialog, useInterfaceSettings } from "./InterfaceSettings";
 import { EditHistory, type HistoryEntry } from "./edit-history";
 import { captureWorkspaceSnapshot } from "./workspace-snapshot";
 import { CloseDialog } from "./CloseDialog";
@@ -9,7 +10,7 @@ import { profileFields } from "./personal-profile";
 import { CropLoading } from "./CropLoading";
 import { WindowChrome } from "./WindowChrome";
 import { SelectControl } from "./SelectControl";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -182,6 +183,9 @@ function App() {
   const [history] = useState(() => new EditHistory<HistoryEntry>());
   const [historyRevision, setHistoryRevision] = useState(0);
   const personalProfile = usePersonalProfile();
+  const interfaceSettings = useInterfaceSettings();
+  const ui = interfaceSettings.value;
+  const interfaceStyle = {"--ui-text-scale":ui.textScale,"--library-width":ui.libraryWidth===264?undefined:`${ui.libraryWidth}px`,"--inspector-width":ui.inspectorWidth===332?undefined:`${ui.inspectorWidth}px`,"--library-column":ui.libraryVisible?undefined:"0px","--inspector-column":ui.inspectorVisible?undefined:"0px"} as CSSProperties;
   const profile = useMemo(() => profileFields(personalProfile.profile), [personalProfile.profile]);
   const [sourcePhotos, setPhotos] = useState<PhotoAsset[]>(isNative ? [] : [demoPhoto]);
   const [withProfile]=useState(createProfiledPhotos);
@@ -860,7 +864,7 @@ function App() {
   const dropBlockedReason = !sessionReady || loadState === "loading" ? "正在读取照片，请稍后再拖入"
     : projectBusy ? "正在处理项目，请稍后再拖入"
     : exportRunning || exportChecking ? "正在导出，请完成后再拖入"
-    : showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
+    : showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
   const photoDragging = usePhotoDrop({ native: isNative, blockedReason: dropBlockedReason,
     onPaths: paths => { void importNativePhotos(paths); },
     onFiles: files => { void importBrowserPhotos(files); }, onMessage: setMessage });
@@ -1373,7 +1377,7 @@ function App() {
         if (owner && owner !== appShell.current) return;
         if (target.closest("input, textarea, select, [role=combobox], [contenteditable=true]")) return;
       }
-      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
+      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
       event.preventDefault();
       if (help && !event.repeat) { commitTransaction(); setShowKeyboardHelp(true); return; }
       if (!event.repeat && activePhoto && activeDocument) {
@@ -1382,13 +1386,13 @@ function App() {
     };
     window.addEventListener("keydown", viewShortcut);
     return () => window.removeEventListener("keydown", viewShortcut);
-  }, [showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
+  }, [showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, interfaceSettings.open, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
 
   return (
-    <PersonalProfileContext.Provider value={profile}><div ref={appShell} className={`app-shell ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
+    <PersonalProfileContext.Provider value={profile}><div ref={appShell} style={interfaceStyle} className={`app-shell ${ui.libraryVisible ? "" : "hide-library"} ${ui.inspectorVisible ? "" : "hide-inspector"} ${ui.textScale > 1 ? "large-ui-text" : ""} ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
       if (event.defaultPrevented) return;
       const target = event.target as HTMLElement;
-      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
+      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
       if (editorRef.current?.isInteracting()) return;
       const command = event.ctrlKey || event.metaKey;
       if(isNative && command && event.key.toLowerCase()==="s") {event.preventDefault();target.blur();commitTransaction();void saveCurrentProject(projectInfo?.name ?? "未命名项目",event.shiftKey);return;}
@@ -1420,6 +1424,7 @@ function App() {
         <div className="project-title"><strong title={activePhoto?.fileName}>{projectInfo?`${projectInfo.name}${projectDirty?" *":""} · `:""}{activePhoto?.fileName ?? "未导入照片"}</strong></div>
         <div className="header-actions">
           <ThemeControl />
+          <InterfaceSettingsButton onClick={() => { commitTransaction(); interfaceSettings.setOpen(true); }} />
           <button className="icon-button" type="button" aria-label="项目管理" title="项目管理（Ctrl/Command+S 保存，Ctrl/Command+O 打开）" disabled={!isNative || !sessionReady || loadState==="loading" || sessionWriteBlocked.current} onClick={()=>{if(editorRef.current?.isInteracting())return;commitTransaction();setProjectError("");setProjectStatus("");setShowProjectDialog(true);}}><FolderOpen /></button>
           <button className="icon-button" type="button" aria-label="个人署名与签名库" title="个人署名与签名库" onClick={()=>setShowPersonalProfile(true)}><TextT /></button>
           <button className="icon-button" type="button" aria-label="撤销" disabled={!canUndo} onClick={undo}><ArrowCounterClockwise /></button>
@@ -1539,6 +1544,7 @@ function App() {
       {showTemplateManager && <TemplateManager templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onDefaultChange={setDefaultTemplateId} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
       {showProjectDialog && <ProjectDialog project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>{const next=recentProjectsRef.current.filter(item=>item.path!==path);recentProjectsRef.current=next;setRecentProjects(next);try{localStorage.setItem(recentProjectsKey,JSON.stringify(next));}catch{storageError("projects","最近项目列表未能保存，项目文件保持不变。");}}} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>setShowProjectDialog(false)} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
+      {interfaceSettings.open && <InterfaceSettingsDialog settings={interfaceSettings} />}
       {showPersonalProfile && <PersonalProfileDialog profile={personalProfile.profile} error={personalProfile.error} onSave={personalProfile.save} onReset={personalProfile.reset} onClose={()=>setShowPersonalProfile(false)} />}
       {showKeyboardHelp && <KeyboardHelp native={isNative} onClose={() => setShowKeyboardHelp(false)} />}
 
