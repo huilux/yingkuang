@@ -5,7 +5,7 @@ import { CopySimple, Minus, Square, X } from "@phosphor-icons/react";
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 const directions: ResizeDirection[] = ["North", "NorthEast", "East", "SouthEast", "South", "SouthWest", "West", "NorthWest"];
 
-export function WindowChrome({ enabled }: { enabled: boolean }) {
+export function WindowChrome({ enabled, onClose }: { enabled: boolean; onClose: () => Promise<void> }) {
   const [maximized, setMaximized] = useState(false);
   const [error, setError] = useState("");
   const chrome = useRef<HTMLDivElement>(null);
@@ -55,7 +55,7 @@ export function WindowChrome({ enabled }: { enabled: boolean }) {
     <div className="window-controls" onMouseDown={event => event.preventDefault()}>
       <button type="button" tabIndex={-1} aria-label="最小化窗口" title="最小化" onClick={() => void run(() => getCurrentWindow().minimize())}><Minus /></button>
       <button type="button" tabIndex={-1} aria-label={maximized ? "还原窗口" : "最大化窗口"} title={maximized ? "还原" : "最大化"} onClick={() => void run(toggleMaximize)}>{maximized ? <CopySimple /> : <Square />}</button>
-      <button className="window-close" type="button" tabIndex={-1} aria-label="关闭窗口" title="关闭" onClick={() => void run(() => getCurrentWindow().close())}><X /></button>
+      <button className="window-close" type="button" tabIndex={-1} aria-label="关闭窗口" title="关闭" onClick={() => void run(onClose)}><X /></button>
     </div>
     {!maximized && directions.map(direction => <div key={direction} className={`window-resize window-resize-${direction}`} aria-hidden="true"
       onMouseDown={event => { if (event.button === 0) { event.preventDefault(); void run(() => getCurrentWindow().startResizeDragging(direction)); } }} />)}

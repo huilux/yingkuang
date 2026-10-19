@@ -1,3 +1,5 @@
+import { CloseDialog } from "./CloseDialog";
+import { closeProtectedWindow, useWindowClose } from "./use-window-close";
 import { ThemeControl } from "./ThemeControl";
 import { PersonalProfileDialog } from "./PersonalProfileDialog";
 import { PersonalProfileContext, usePersonalProfile } from "./use-personal-profile";
@@ -210,6 +212,12 @@ function App() {
   const [templateSnapshotByPhoto,setTemplateSnapshotByPhoto] = useState<Record<string,string>>({});
   const [projectInfo,setProjectInfo] = useState<ProjectInfo>();
   const [projectDirty,setProjectDirty] = useState(false);
+  const [closeDialog, setCloseDialog] = useState<"dirty" | "busy" | "recovery">();
+  const [closeSaving, setCloseSaving] = useState(false);
+  const [closeAfterWork, setCloseAfterWork] = useState(false);
+  const [closeError, setCloseError] = useState("");
+  const closeOperation = useRef(false);
+  const sessionPersistError = useRef("");
   const [showProjectDialog,setShowProjectDialog] = useState(false);
   const [projectBusy,setProjectBusy] = useState(false);
   const [projectReading,setProjectReading] = useState(false);
@@ -489,8 +497,8 @@ function App() {
         }).catch(() => { if (epoch === sessionSaveEpoch.current) setProjectDirty(true); });
       }, 300);
       else setProjectDirty(snapshot.paths.length > 0);
-      try { localStorage.setItem(sessionKey, JSON.stringify(snapshot)); restoredSession.current = snapshot; storageError("session", ""); }
-      catch { storageError("session", "当前工作尚未自动保存，请检查可用存储空间；原有记录仍保留。"); }
+      try { localStorage.setItem(sessionKey, JSON.stringify(snapshot)); restoredSession.current = snapshot; sessionPersistError.current = ""; storageError("session", ""); }
+      catch { sessionPersistError.current = "当前工作尚未自动保存，请检查可用存储空间；原有记录仍保留。"; storageError("session", sessionPersistError.current); }
     };
     // Slider frames only update the active document. Serialize once at gesture
     // completion (or after input has been idle), rather than once per frame.
@@ -894,7 +902,7 @@ function App() {
   const dropBlockedReason = !sessionReady || loadState === "loading" ? "正在读取照片，请稍后再拖入"
     : projectBusy ? "正在处理项目，请稍后再拖入"
     : exportRunning || exportChecking ? "正在导出，请完成后再拖入"
-    : showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
+    : showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
   const photoDragging = usePhotoDrop({ native: isNative, blockedReason: dropBlockedReason,
     onPaths: paths => { void importNativePhotos(paths); },
     onFiles: files => { void importBrowserPhotos(files); }, onMessage: setMessage });
@@ -1123,7 +1131,7 @@ function App() {
 
   async function saveCurrentProject(name: string, asNew=false): Promise<boolean> {
     if(!isNative || importBusy.current || exportBusy.current || loadState==="loading" || sessionWriteBlocked.current)return false;
-    importBusy.current=true;setProjectBusy(true);if(!pendingProjectSwitch)setShowProjectDialog(true);setProjectError("");setProjectStatus("正在准备项目文件…");
+    importBusy.current=true;setProjectBusy(true);if(!pendingProjectSwitch && !closeDialog)setShowProjectDialog(true);setProjectError("");setProjectStatus("正在准备项目文件…");
     try {
       commitTransaction();
       const project=createPhotoProject(captureSession(),templates,name,asNew?undefined:projectInfo?.id);
@@ -1157,6 +1165,45 @@ function App() {
     if(projectInfo?.path && projectInfo.savedDigest)return await projectDigest(session)!==projectInfo.savedDigest;
     return session.paths.length>0;
   }
+
+  async function requestWindowClose() {
+    if (!isNative || closeOperation.current) return;
+    closeOperation.current = true; setCloseSaving(true);
+    try {
+      commitTransaction();
+      flushSessionSave();
+      setCloseError("");
+      if (importBusy.current || exportBusy.current || loadState === "loading" || projectBusy || editorRef.current?.isInteracting()) {
+        setCloseDialog("busy"); return;
+      }
+      if (sessionWriteBlocked.current || sessionPersistError.current) {
+        setCloseError(sessionPersistError.current || "工作记录需要先备份恢复。"); setCloseDialog("recovery"); return;
+      }
+      setCloseDialog("busy");
+      if (await projectNeedsSave()) { setCloseDialog("dirty"); return; }
+      setCloseDialog(undefined);
+      await closeProtectedWindow();
+    } catch (error) { setCloseError(String(error)); setCloseDialog("recovery"); }
+    finally { closeOperation.current = false; setCloseSaving(false); }
+  }
+
+  async function finishWindowClose(saveFirst: boolean) {
+    if (closeOperation.current) return;
+    closeOperation.current = true; setCloseSaving(true); setCloseError("");
+    try {
+      if (saveFirst && !await saveCurrentProject(projectInfo?.name ?? "未命名项目")) return;
+      flushSessionSave();
+      await closeProtectedWindow();
+    } catch (error) { setCloseError(`无法退出：${String(error)}`); }
+    finally { closeOperation.current = false; setCloseSaving(false); }
+  }
+
+  useWindowClose(isNative, requestWindowClose, message => storageError("windowClose", message));
+  useEffect(() => {
+    if (closeAfterWork && !exportRunning && !exportChecking && !projectBusy && loadState !== "loading" && !importBusy.current && !exportBusy.current) {
+      setCloseAfterWork(false); setCloseDialog(undefined); void requestWindowClose();
+    }
+  }, [closeAfterWork, exportRunning, exportChecking, projectBusy, loadState]);
 
   async function preparePhotoProject(path: string, cancelled = () => false): Promise<PreparedProject | undefined> {
     const project=parsePhotoProject(await invoke<string>("read_project_file",{path}));
@@ -1368,7 +1415,7 @@ function App() {
         if (owner && owner !== appShell.current) return;
         if (target.closest("input, textarea, select, [role=combobox], [contenteditable=true]")) return;
       }
-      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
+      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
       event.preventDefault();
       if (help && !event.repeat) { commitTransaction(); setShowKeyboardHelp(true); return; }
       if (!event.repeat && activePhoto && activeDocument) {
@@ -1377,13 +1424,13 @@ function App() {
     };
     window.addEventListener("keydown", viewShortcut);
     return () => window.removeEventListener("keydown", viewShortcut);
-  }, [showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
+  }, [showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
 
   return (
     <PersonalProfileContext.Provider value={profile}><div ref={appShell} className={`app-shell ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
       if (event.defaultPrevented) return;
       const target = event.target as HTMLElement;
-      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
+      if (showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
       if (editorRef.current?.isInteracting()) return;
       const command = event.ctrlKey || event.metaKey;
       if(isNative && command && event.key.toLowerCase()==="s") {event.preventDefault();target.blur();commitTransaction();void saveCurrentProject(projectInfo?.name ?? "未命名项目",event.shiftKey);return;}
@@ -1407,7 +1454,7 @@ function App() {
       }
     }}>
       {photoDragging && <div className="photo-drop-overlay" role="status"><div><ImageSquare aria-hidden="true" /><strong>{dropBlockedReason || "松开鼠标，导入照片"}</strong><span>{isNative ? "支持 JPEG / PNG，也可拖入文件夹" : "支持 JPEG / PNG，可一次拖入多张"}</span></div></div>}
-      <WindowChrome enabled={isNative} />
+      <WindowChrome enabled={isNative} onClose={requestWindowClose} />
       <header className="app-header" data-window-drag={isNative ? "" : undefined}>
         <input ref={fileInput} className="visually-hidden" type="file" aria-label="选择照片文件" accept="image/jpeg,image/png" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importBrowserPhotos(files); }} />
         <input ref={(node) => { folderInput.current = node; node?.setAttribute("webkitdirectory", ""); }} className="visually-hidden" type="file" aria-label="选择照片文件夹" accept="image/jpeg,image/png" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importBrowserPhotos(files); }} />
@@ -1474,7 +1521,7 @@ function App() {
         <section className="editor-panel">
           <EditorWorkspace key={workspaceEpoch} photo={activePhoto} document={activeDocument} loading={loadState === "loading"} onImport={() => handleImport()} onCrop={() => { commitTransaction(); setShowCrop(true); }} onToggleSnap={() => setSnapEnabled(value => !value)} editorRef={editorRef} editingGroupId={editingGroupId} selectedLayerIds={selectedLayerIds} snapEnabled={snapEnabled} onSelectionChange={(ids) => { setSelectedLayerIds(ids); if (ids.length) setInspectorTab("watermark"); }} onLayersCommit={updateLayers} onArrangeCommit={arrangeLayers} />
 
-          <div className={`status-bar ${loadState === "error" ? "error" : ""}`}><span>{message || (selectedLayers.length ? `已选：${selectedLayers.length === 1 ? selectedLayers[0].name : `${selectedLayers.length} 个元素`}` : activePhoto ? `${activePhoto.fileName}  ${activePhoto.megapixels.toFixed(1)} MP` : "准备就绪")}</span><div className="status-actions"><span>{activePhoto ? `${formatPixels(activePhoto)}  sRGB  预览` : "完全本地处理"}</span><button type="button" aria-label="快捷键帮助" title="快捷键帮助（?）" onClick={() => { if (editorRef.current?.isInteracting()) return; commitTransaction(); setShowKeyboardHelp(true); }}><Keyboard aria-hidden="true" /><span>快捷键</span></button></div></div>
+          <div className={`status-bar ${loadState === "error" ? "error" : ""}`}><span>{message || (selectedLayers.length ? `已选：${selectedLayers.length === 1 ? selectedLayers[0].name : `${selectedLayers.length} 个元素`}` : activePhoto ? `${activePhoto.fileName}  ${activePhoto.megapixels.toFixed(1)} MP` : "准备就绪")}</span><div className="status-actions">{isNative && photos.length > 0 && <span className="save-status" title={projectInfo?.path}>{sessionPersistError.current ? "自动保存失败" : transactionStart.current ? "正在编辑" : projectInfo ? projectDirty ? "会话已保留 · 项目有修改" : "项目已保存" : "会话已保留 · 未保存项目"}</span>}<span>{activePhoto ? `${formatPixels(activePhoto)}  sRGB  预览` : "完全本地处理"}</span><button type="button" aria-label="快捷键帮助" title="快捷键帮助（?）" onClick={() => { if (editorRef.current?.isInteracting()) return; commitTransaction(); setShowKeyboardHelp(true); }}><Keyboard aria-hidden="true" /><span>快捷键</span></button></div></div>
         </section>
 
         <aside className="inspector-panel" aria-label="编辑参数">
@@ -1629,7 +1676,9 @@ function App() {
       {showPreview && activePhoto && activeDocument && <ResultPreview photo={activePhoto} document={activeDocument} photos={photos} documents={documents} startFullscreen={startPreviewFullscreen} onClose={() => setShowPreview(false)} onFullscreenChange={setPreviewFullscreen} />}
       {showCrop && activePhoto && <Suspense fallback={<CropLoading photo={activePhoto} onCancel={() => setShowCrop(false)} />}><CropEditor photo={activePhoto} onApply={applyCrop} onCancel={() => setShowCrop(false)} /></Suspense>}
 
-      {!exportRunning && exportResult && (
+      {closeDialog && <CloseDialog kind={closeDialog} busy={closeSaving} waiting={closeAfterWork} exporting={exportRunning} canSave={!sessionWriteBlocked.current} error={closeError || projectError} onCancel={() => { setCloseAfterWork(false); setCloseDialog(undefined); setCloseError(""); }} onDiscard={() => { void finishWindowClose(false); }} onSave={() => { void finishWindowClose(true); }} onWait={stop => { setCloseAfterWork(true); if (stop) void cancelExport(); }} />}
+
+      {!closeDialog && !exportRunning && exportResult && (
         <Modal onClose={() => setExportResult(null)}>
           <section className="result-dialog" role="dialog" aria-modal="true" aria-labelledby="result-title">
             <div className="result-dialog-header"><div><span>{exportResult.cancelled ? "任务已取消" : "批量导出"}</span><h2 id="result-title">{exportResult.cancelled ? "已停止后续导出" : exportResult.failed ? "导出完成，部分照片需要处理" : "导出完成"}</h2></div><button className="icon-button" type="button" aria-label="关闭" onClick={() => setExportResult(null)}><X /></button></div>
