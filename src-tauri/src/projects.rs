@@ -97,7 +97,14 @@ fn portable_project(parent: &Path, content: &str) -> Result<String, String> {
         if !["jpg", "jpeg", "png"].contains(&extension.as_str()) || !original.is_file() {
             return Err(format!("原图不可用：{source}"));
         }
-        let relative = format!("photos/{:05}.{extension}", index + 1);
+        let basename = original
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("原图文件名无效")?;
+        let child_directory = format!("photos/{:05}", index + 1);
+        std::fs::create_dir(folder.path().join(&child_directory))
+            .map_err(|e| format!("无法创建原图目录：{e}"))?;
+        let relative = format!("{child_directory}/{basename}");
         std::fs::copy(original, folder.path().join(&relative))
             .map_err(|e| format!("复制原图失败：{e}"))?;
         let session = &mut value["session"];
@@ -182,16 +189,22 @@ mod tests {
         let file = portable_project(root.path(), &value.to_string()).unwrap();
         let copied: serde_json::Value =
             serde_json::from_str(&read_project(Path::new(&file)).unwrap()).unwrap();
-        assert_eq!(copied["session"]["paths"][0], "photos/00001.jpg");
-        assert_eq!(copied["session"]["activePath"], "photos/00001.jpg");
-        assert_eq!(copied["session"]["checkedPaths"][0], "photos/00001.jpg");
+        assert_eq!(copied["session"]["paths"][0], "photos/00001/a.jpg");
+        assert_eq!(copied["session"]["activePath"], "photos/00001/a.jpg");
+        assert_eq!(copied["session"]["checkedPaths"][0], "photos/00001/a.jpg");
         assert_eq!(
-            copied["session"]["documentsByPath"]["photos/00001.jpg"]["frame"],
+            copied["session"]["documentsByPath"]["photos/00001/a.jpg"]["frame"],
             1
         );
         assert_eq!(copied["session"]["exportSettings"]["directory"], "");
         assert_eq!(
-            std::fs::read(Path::new(&file).parent().unwrap().join("photos/00001.jpg")).unwrap(),
+            std::fs::read(
+                Path::new(&file)
+                    .parent()
+                    .unwrap()
+                    .join("photos/00001/a.jpg")
+            )
+            .unwrap(),
             b"original"
         );
         value["session"]["paths"] = serde_json::json!([source, "missing.jpg"]);
@@ -199,6 +212,46 @@ mod tests {
         assert!(portable_project(root.path(), &value.to_string()).is_err());
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), count);
         assert_eq!(std::fs::read(original).unwrap(), b"original");
+    }
+
+    #[test]
+    fn portable_copy_preserves_duplicate_basenames_and_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut paths = Vec::new();
+        for (folder, bytes) in [
+            ("first", b"first photo".as_slice()),
+            ("second", b"second photo".as_slice()),
+        ] {
+            let directory = root.path().join(folder);
+            std::fs::create_dir(&directory).unwrap();
+            let file = directory.join("Original.JPG");
+            std::fs::write(&file, bytes).unwrap();
+            paths.push(file.to_string_lossy().to_string());
+        }
+        let mut value: serde_json::Value = serde_json::from_str(&project()).unwrap();
+        value["session"]["paths"] = serde_json::json!(paths);
+        let file = portable_project(root.path(), &value.to_string()).unwrap();
+        let copied: serde_json::Value =
+            serde_json::from_str(&read_project(Path::new(&file)).unwrap()).unwrap();
+        let destinations: Vec<_> = copied["session"]["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|path| {
+                Path::new(&file)
+                    .parent()
+                    .unwrap()
+                    .join(path.as_str().unwrap())
+            })
+            .collect();
+        assert_ne!(destinations[0], destinations[1]);
+        for (index, destination) in destinations.iter().enumerate() {
+            assert_eq!(destination.file_name().unwrap(), "Original.JPG");
+            assert_eq!(
+                std::fs::read(destination).unwrap(),
+                std::fs::read(&paths[index]).unwrap()
+            );
+        }
     }
 
     #[test]

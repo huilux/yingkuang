@@ -40,3 +40,10 @@ test('directory suffix matching scales to ten thousand originals without pairwis
  const missing=Array.from({length:10000},(_,i)=>`/old/trip/${i}.jpg`),candidates=missing.map(path=>path.replace('/old/','/new/'));const started=performance.now();
  const result=matchRelocationPaths(missing,candidates);assert.equal(result.matches.length,10000);assert.equal(result.unresolved.length,0);assert.ok(performance.now()-started<3000,'Ten-thousand-file matching exceeded its generous CPU budget');
 });
+
+test('portable nested folders keep the original filename for text variables',async()=>{
+ const {resolveLayerText}=await import('../src/editor-model.ts');const path='photos/00001/Original.JPG';
+ const project=createPhotoProject({paths:[path],documentsByPath:{[path]:createDefaultDocument()}},[],'Names','names');
+ const moved=resolveProjectLocations(project,'/moved/project.yingkuang.json');const photo={width:600,height:400,fileName:moved.session.paths[0].split('/').at(-1),metadata:{}};
+ assert.equal(photo.fileName,'Original.JPG');assert.equal(resolveLayerText({...createDefaultDocument().layers[0],source:'fileName'},photo),'Original.JPG');
+});
