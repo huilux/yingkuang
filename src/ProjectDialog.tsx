@@ -23,7 +23,7 @@ export function ProjectDialog({project,dirty,busy,reading,status,error,recent,on
       <p>项目保存照片路径、裁切、排版和模板快照，不复制原图、字体或个人署名库。打开项目不会替换本机模板库。移动原图后可重新定位。</p>
       {status && <p role="status">{status}</p>}{error && <p role="alert" className="field-message">{error}</p>}
       {reading && <button className="button secondary" type="button" onClick={onCancelRead}>停止读取项目</button>}
-      {!!recent.length && <section className="recent-projects" aria-label="最近项目"><h3>最近项目</h3>{recent.map(item=><div key={item.path}><button type="button" disabled={busy} aria-label={`打开最近项目 ${item.name}`} onClick={()=>onOpen(item.path)}><strong>{item.name}</strong><small title={item.path}>{item.path}</small></button><button className="icon-button" type="button" disabled={busy} aria-label={`移除最近项目记录 ${item.name}`} onClick={()=>onRemoveRecent(item.path)}><X /></button></div>)}</section>}
+      {!!recent.length && <section className="recent-projects" aria-label="最近项目"><h3>最近项目</h3>{recent.map(item=><div key={item.path}><button type="button" disabled={busy} aria-label={`打开最近项目 ${item.name}`} onClick={()=>onOpen(item.path)}><strong title={item.name}>{item.name}</strong><small title={item.path}>{item.path}</small></button><button className="icon-button" type="button" disabled={busy} aria-label={`移除最近项目记录 ${item.name}`} onClick={()=>onRemoveRecent(item.path)}><X /></button></div>)}</section>}
     </div>
     <footer><button className="button secondary" type="button" disabled={busy} onClick={onClose}>返回编辑</button></footer>
   </section></Modal>;

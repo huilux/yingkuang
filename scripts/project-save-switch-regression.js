@@ -21,10 +21,15 @@
   localStorage.setItem(keys[0],JSON.stringify({paths:[a],activePath:a,checkedPaths:[a],documentsByPath:{[a]:design},templateIdsByPath:{[a]:template.id},overridesByPath:{[a]:{camera:'My camera'}},cropsByPath:{[a]:crop},exportSettings:settings}));
   localStorage.removeItem(keys[1]);localStorage.setItem(keys[2],template.id);localStorage.removeItem(keys[3]);
   let openPath,savePath=fileA,failWrite=false,unreadablePath,failReadAfterSave=false,exported;
+  let holdSaveChooser=false,finishSaveChooser;
   const writes=[];
   mockIPC((command,args)=>{
     if(command==='plugin:dialog|open')return openPath;
-    if(command==='plugin:dialog|save')return savePath;
+    if(command==='plugin:dialog|save'){
+      const chosen=savePath;
+      if(holdSaveChooser)return new Promise(resolve=>{finishSaveChooser=()=>resolve(chosen);});
+      return chosen;
+    }
     if(command==='read_project_file'){
       if(args.path===unreadablePath)throw new Error('Target read failed');
       if(!disk.has(args.path))throw new Error('Missing project');
@@ -83,7 +88,12 @@
     await manager();t.change(host.querySelector('[aria-label="项目名称"]'),'C');await t.frame();button('新建空白项目').click();await finishSwitch();
     openPath=a;button('添加照片').click();await t.waitFor(()=>session().paths.includes(a)&&host.querySelector('.design-canvas'),'Unsaved project import failed');
     const unsaved=await digest(),unsavedSource=session(),targetBefore=disk.get(fileB);
-    await openProject(fileB);await t.waitFor(decision,'Unsaved switch guard missing');savePath=null;button('保存后切换').click();
+    await openProject(fileB);await t.waitFor(decision,'Unsaved switch guard missing');savePath=null;holdSaveChooser=true;button('保存后切换').click();
+    // Observe the pending native chooser first; a stale aria-busy=false directly
+    // after click must not be mistaken for a completed cancellation.
+    await t.waitFor(()=>finishSaveChooser&&decision()?.closest('[role="dialog"]').getAttribute('aria-busy')==='true','Save chooser did not enter its pending state');
+    t.assert(button('保存后切换').disabled&&await digest()===unsaved,'Pending save chooser changed current work or permits a second save');
+    finishSaveChooser();holdSaveChooser=false;finishSaveChooser=undefined;
     await t.waitFor(()=>decision()?.closest('[role="dialog"]').getAttribute('aria-busy')==='false','Cancelled save dialog did not finish');
     t.assert(decision()&&await digest()===unsaved&&disk.get(fileB)===targetBefore,'Cancelling the save chooser discarded work');
     // The user explicitly chooses the pending target as the save destination.
