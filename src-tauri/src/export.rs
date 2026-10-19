@@ -1897,6 +1897,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn missing_metadata_and_empty_overrides_paint_no_placeholder_pixels() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("no-exif.png");
+        RgbaImage::from_pixel(80, 60, Rgba([120, 80, 40, 255]))
+            .save(&input)
+            .unwrap();
+        let mut item = ExportItem {
+            path: input.to_string_lossy().into_owned(),
+            document: test_document(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let settings = ExportSettings {
+            size: "original".into(),
+            ..test_settings(root.path())
+        };
+        let blank = render_item(&item, &settings).unwrap().0;
+        item.document.layers = vec![test_layer("lens"), test_layer("iso")];
+        assert_eq!(render_item(&item, &settings).unwrap().0, blank);
+        item.overrides.insert("iso".into(), "   ".into());
+        assert_eq!(render_item(&item, &settings).unwrap().0, blank);
+    }
+
+    #[test]
     fn queue_continues_after_failure_and_reports_exact_progress() {
         let root = tempfile::tempdir().unwrap();
         let input = root.path().join("good.png");

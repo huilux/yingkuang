@@ -74,6 +74,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   const selectedLayers = readOnly ? [] : design.layers.filter(layer => selectedLayerIds.includes(layer.id) && isVisible(layer, design.regions));
   const selectedRegions = [...new Set(selectedLayers.map(layer => layer.region))].filter(region => region !== "canvas");
   const visibleLayers = design.layers.filter(layer => isVisible(layer, design.regions));
+  const missingLayers = visibleLayers.filter(layer => layer.source !== "custom" && !resolveLayerText(layer, photo).trim());
   // Font readiness changes text measurement even if the document is unchanged.
   const [fontRevision, setFontRevision] = useState(0);
   const [fontError, setFontError] = useState("");
@@ -376,6 +377,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
         </Group>
       </Layer>
     </Stage>
+    {!readOnly && missingLayers.length > 0 && <div className="canvas-metadata-status" role="status">缺少 {missingLayers.map(layer => layer.name).join("、")}；成品中不显示，可在水印面板补充。</div>}
     {fontError && <div className="canvas-preview-status" role="alert">字体加载失败：{fontError}</div>}
     {!image && <div className="canvas-preview-status" role="status">{error ? "相框预览生成失败，请重新选择照片" : "正在生成相框预览…"}</div>}
     {image && error && <div className="canvas-preview-status" role="status">相框预览更新失败，请重新选择照片</div>}
@@ -401,7 +403,7 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
   const drawText = useCallback((context: Konva.Context) => {
     if (layer.source === "signatureImage") {
       if (signature?.source === text) context.drawImage(signature.image,0,0,layout.width,layout.height);
-      else if (!signatureDimensions(text)) paintWatermarkText(context,layoutWatermarkText({...layer,source:"custom",fontSize:16},"请设置个人签名"),layer.color);
+
       return;
     }
     paintWatermarkText(context, layout, layer.color);
@@ -424,6 +426,6 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     <Rect ref={hitRef} fill="rgba(0,0,0,0)" />
     <Text key={fontRevision} ref={textRef} text={layer.source === "signatureImage" ? "" : text} fontFamily={previewFontFamily(layer.fontFamily)} fontSize={layer.fontSize} fontStyle={String(layer.fontWeight)}
       width={layout.width} height={layout.height} sceneFunc={drawText}
-      fill={layer.color} opacity={layer.opacity * (text.startsWith("未读取到") ? 0.55 : 1)} listening={false} />
+      fill={layer.color} opacity={layer.opacity} listening={false} />
   </Group>;
 }

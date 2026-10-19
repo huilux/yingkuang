@@ -944,3 +944,5 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .recent-projects small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-tertiary); font-size: 11px; }
 .project-template-snapshots { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
 .project-template-snapshots h3 { margin: 0 0 8px; font-size: 12px; }
+
+.canvas-metadata-status { position: absolute; top: 12px; left: 12px; max-width: calc(100% - 24px); padding: 6px 10px; border-radius: 6px; background: var(--bg-panel); color: var(--text-secondary); font-size: 12px; pointer-events: none; }

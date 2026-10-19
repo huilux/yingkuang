@@ -54,6 +54,7 @@ function inkBaseline(font: string, text: string, metrics: TextMetrics, scale: nu
 
 /** Center actual glyph ink in each line, independently of a fallback face's ascent. */
 export function layoutWatermarkText(layer: Pick<WatermarkLayer, "fontFamily" | "fontSize" | "fontWeight"> & Partial<Pick<WatermarkLayer,"source">>, text: string): WatermarkTextLayout {
+  if (!text.trim()) return { width: 0, height: 0, runs: [] };
   if (layer.source === "signatureImage") return signatureLayout(layer.fontSize, text);
   context ??= document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("无法测量水印文字");

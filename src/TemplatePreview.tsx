@@ -56,7 +56,7 @@ async function previewImage(template: TemplateRecord, activePhoto: PhotoAsset | 
     const signature = layer.source === "signatureImage" && signatureDimensions(label) ? await loadSignatureImage(label) : null;
     if (signal.aborted) { context.restore(); context.restore(); return null; }
     context.translate(-layout.width / 2, -layout.height / 2);
-    context.globalAlpha = layer.opacity * (label.startsWith("未读取到") ? 0.55 : 1);
+    context.globalAlpha = layer.opacity;
     if (signature) context.drawImage(signature,0,0,layout.width,layout.height);
     else if (layer.source !== "signatureImage") paintWatermarkText(context, layout, layer.color);
     context.restore();
