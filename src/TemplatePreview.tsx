@@ -10,6 +10,9 @@ import { layoutWatermarkText, paintWatermarkText } from "./watermark-text";
 import { loadSignatureImage } from "./signature-image";
 import { signatureDimensions } from "./personal-profile";
 
+export const templatePreviewRetryEvent = "yingkuang-template-preview-retry";
+export const retryTemplatePreviews = () => window.dispatchEvent(new Event(templatePreviewRetryEvent));
+
 const sampleMetadata = {
   make: "CAMERA", model: "X", camera: "CAMERA X", lens: "50mm F1.8", focalLength: "50mm", aperture: "f/2.8",
   shutter: "1/250s", iso: "ISO100", capturedAt: "2026:08:22",
@@ -68,21 +71,23 @@ async function previewImage(template: TemplateRecord, activePhoto: PhotoAsset | 
 export function TemplatePreview({ template, photo, className = "" }: { template: TemplateRecord; photo?: PhotoAsset; className?: string }) {
   const profile = useContext(PersonalProfileContext);
   const [image, setImage] = useState("");
+  const [error, setError] = useState("");
   const [fontRevision, setFontRevision] = useState(0);
   useEffect(() => {
     const changed = () => setFontRevision(value => value + 1);
     window.addEventListener(fontsChangedEvent, changed);
-    return () => window.removeEventListener(fontsChangedEvent, changed);
+    window.addEventListener(templatePreviewRetryEvent, changed);
+    return () => { window.removeEventListener(fontsChangedEvent, changed); window.removeEventListener(templatePreviewRetryEvent, changed); };
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    setImage("");
+    setImage(""); setError("");
     void previewImage(template, photo, controller.signal, profile).then((result) => {
-      if (result && !controller.signal.aborted) setImage(result);
-    }).catch(() => {});
+      if (!controller.signal.aborted) { if (result) setImage(result); else setError("无法生成模板预览，请重试"); }
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause)); });
     return () => controller.abort();
   }, [template, photo, fontRevision, profile]);
   return <span className={`template-preview ${className}`}>
-    {image ? <img src={image} alt="" /> : <span className="template-preview-loading" aria-hidden="true" />}
+    {image ? <img src={image} alt="" /> : error ? <span className="template-preview-error" role="img" aria-label={`${template.name}预览失败：${error}`} title={error}><strong>预览未完成</strong><small>{error}</small><small>可重新加载预览；缺少字体时请先导入字体。</small></span> : <span className="template-preview-loading" role="img" aria-label={`${template.name}预览正在生成`} />}
   </span>;
 }

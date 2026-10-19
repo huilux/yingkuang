@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Check, Copy, DownloadSimple, FloppyDisk, PencilSimple, Trash, UploadSimple, X } from "@phosphor-icons/react";
 import { Modal } from "./Modal";
-import { TemplatePreview } from "./TemplatePreview";
+import { TemplatePreview, retryTemplatePreviews } from "./TemplatePreview";
 import { builtInTemplateChanges, serializeBuiltInCatalog, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import type { TemplateUpdates } from "./use-template-updates";
 import type { OverrideBases } from "./template-library";
@@ -156,7 +156,7 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
       <div className="template-manager-header"><div><span>可复用的相框与水印布局</span><h2 id="manager-title">模板库</h2></div><button className="icon-button" type="button" aria-label="关闭模板库" onClick={onClose}><X /></button></div>
       <div className="template-manager-toolbar">
         <div><strong>{templates.length} 个模板</strong><span>新照片将使用设为默认的模板；已导入照片不会随模板更新而改变。</span></div>
-        <div className="template-manager-toolbar-actions"><button className="button secondary" type="button" onClick={() => void openBackup()}><UploadSimple /> 导入备份</button><button className="button secondary" type="button" onClick={() => void exportBackup()}><DownloadSimple /> 导出完整备份</button><button className="button secondary" type="button" onClick={() => void exportBuiltIns()}><DownloadSimple /> 导出内置文件</button></div>
+        <div className="template-manager-toolbar-actions"><button className="button secondary" type="button" onClick={retryTemplatePreviews}>重新加载预览</button><button className="button secondary" type="button" onClick={() => void openBackup()}><UploadSimple /> 导入备份</button><button className="button secondary" type="button" onClick={() => void exportBackup()}><DownloadSimple /> 导出完整备份</button><button className="button secondary" type="button" onClick={() => void exportBuiltIns()}><DownloadSimple /> 导出内置文件</button></div>
       </div>
       <input ref={fileInput} className="visually-hidden" type="file" aria-label="导入模板备份文件" tabIndex={-1} accept=".json,application/json" onChange={(event) => void readBrowserFile(event)} />
       <div className="template-update-panel" aria-label="官方模板更新">

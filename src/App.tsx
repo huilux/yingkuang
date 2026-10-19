@@ -49,7 +49,7 @@ import { emptyPhotoFilter, filterPhotos, selectVisiblePhotos, type PhotoDirectio
 import { ExportElapsed } from "./ExportElapsed";
 import { StorageRecoveryDialog, type StorageRecovery } from "./StorageRecoveryDialog";
 import { TemplateManager } from "./TemplateManager";
-import { TemplatePreview } from "./TemplatePreview";
+import { TemplatePreview, retryTemplatePreviews } from "./TemplatePreview";
 import { builtInDefaultTemplateId, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import {useTemplateUpdates} from "./use-template-updates";
 import type { EditorCanvasHandle } from "./EditorCanvas";
@@ -1551,7 +1551,7 @@ function App() {
           {inspectorTab === "template" ? (
             <div className="inspector-scroll" id="panel-template" role="tabpanel" aria-labelledby="tab-template">
               <section className="inspector-section template-section">
-                <div className="section-heading"><strong>选择模板</strong><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
+                <div className="section-heading"><strong>选择模板</strong><button className="template-manage-link" type="button" aria-label="重新加载模板预览" onClick={retryTemplatePreviews}>重试预览</button><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
                 <p className="section-help">{activePhoto ? "选择后套用到当前照片。新照片默认模板在左侧设置。" : "点击模板可设置新照片的默认样式。"}</p>
                 <div className="template-list">{templates.map((template) => <button className={`template-card ${activeTemplate === template.id && !activeTemplateSnapshot ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong>{template.name}</strong><small>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id && !activeTemplateSnapshot ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
                 {!!Object.keys(templateSnapshots).length && <section className="project-template-snapshots" aria-label="项目模板快照"><h3>项目模板快照</h3><p className="selection-note">独立于本机模板库；更新项目模板后保存项目文件即可保留。</p><div className="template-list">{Object.entries(templateSnapshots).map(([key,template])=><button key={key} type="button" data-project-template={key} className={`template-card ${activeSnapshotKey===key?"active":""}`} disabled={!activeId} onClick={()=>applyProjectTemplate(key,[activeId])}><TemplatePreview template={template} photo={activePhoto}/><span className="template-card-copy"><strong>{template.name}</strong><small>项目快照 · {template.description}</small></span><span className="template-card-state">{activeSnapshotKey===key?"当前使用":"套用"}</span></button>)}</div></section>}

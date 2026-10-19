@@ -949,3 +949,7 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 
 .canvas-photo-status:has(button) { pointer-events: auto; }
 .import-progress { display: grid; gap: 6px; margin: 0 12px 12px; color: var(--text-secondary); font-size: 12px; }
+
+.template-preview-error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 100%; padding: 12px; color: var(--text-secondary); background: var(--bg-raised); font-size: 12px; line-height: 1.5; overflow: hidden; }
+.template-preview-error strong { color: var(--danger); font-size: 12px; }
+.template-preview-error small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; }
