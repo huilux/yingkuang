@@ -110,6 +110,7 @@
     if (widthError > 4 || heightError > 4 || centerError > 3) throw Error(JSON.stringify({ ...result, widthError, heightError, centerError }));
     return result;
   }
+  const multiline=[];for(const rotation of [-90,0,90])multiline.push(await textBounds(`multiline_${rotation}`,rotation,'Space Mono',400,'Camera A\n名字 50mm\nISO100',32));
   const text = await textBounds('text', 0);
   const textRotated = await textBounds('text_rotated', 90);
   const retiredSans = await textBounds('retired_sans', 0, 'DejaVu Sans, sans-serif');
@@ -149,5 +150,5 @@
   for(const [name,family] of [['cinzel_alternating','Cinzel'],['allura_alternating','Allura'],['spacemono_alternating','Space Mono']])edgeCases.push(await textBounds(name,0,family,400,'A1'.repeat(12),32));
   edgeCases.push(await textBounds('allura_faint',0,'Allura',400,'.',8,600,0));
   edgeCases.push(await textBounds('longcang_long',0,'Long Cang',400,'名字'+'123'.repeat(100),80,9000));
-  return { pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText };
+  return { multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText };
 })();

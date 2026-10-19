@@ -1,3 +1,4 @@
+import { freezeExportText } from "./browser-export-text";
 import { BatchSyncDialog } from "./BatchSyncDialog";
 import { synchronizeDocument, type BatchSyncOptions } from "./batch-sync";
 import { InterfaceSettingsButton, InterfaceSettingsDialog, useInterfaceSettings } from "./InterfaceSettings";
@@ -1302,11 +1303,15 @@ function App() {
     try {
       if (!retry) {
         const items=jobs.flatMap(job=>job.request.items);
-        await ensureFontsLoaded(items.flatMap(item=>hasLayoutRules(item.document)?item.document.layers.filter(layer=>layer.source!=="signatureImage" && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily):[]));
+        await ensureFontsLoaded(items.flatMap(item=>item.document.layers.filter(layer=>layer.source!=="signatureImage" && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
         const byPath=new Map(photos.map(photo=>[photo.path,photo]));
         for (const item of items) {
           const photo=byPath.get(item.path);
-          if(photo && hasLayoutRules(item.document)) item.document=resolveBrowserLayout(item.document,{...photo,overrides:item.overrides,crop:item.crop});
+          if(photo) {
+            const frozenPhoto={...photo,overrides:item.overrides,crop:item.crop};
+            if(hasLayoutRules(item.document)) item.document=resolveBrowserLayout(item.document,frozenPhoto);
+            item.document=freezeExportText(item.document,frozenPhoto);
+          }
         }
       }
       for (const job of jobs) {

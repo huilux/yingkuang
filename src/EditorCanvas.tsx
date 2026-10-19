@@ -3,7 +3,7 @@ import { layoutWatermarkText, paintWatermarkText } from "./watermark-text";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import Konva from "konva";
 import { Group, Image as CanvasImage, Layer, Line, Rect, Stage, Text } from "react-konva";
-import { calculateGeometry, layerPosition, resolveLayerText } from "./editor-model";
+import { calculateGeometry, layerPosition, resolveLayerText, resolveLayerContent } from "./editor-model";
 import { baseScale, clampZoom, fitCamera, isVisible, previewMaximumZoom, regionNames, safeRect, snapSelection, zoomAt, type Camera, type Guide, type Point } from "./canvas-camera";
 import { usePreviewBackdrop } from "./use-preview-backdrop";
 import { useEditorPhoto } from "./use-editor-photo";
@@ -74,6 +74,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   const selectedLayers = readOnly ? [] : design.layers.filter(layer => selectedLayerIds.includes(layer.id) && isVisible(layer, design.regions));
   const selectedRegions = [...new Set(selectedLayers.map(layer => layer.region))].filter(region => region !== "canvas");
   const visibleLayers = design.layers.filter(layer => isVisible(layer, design.regions));
+  const contentIssues = visibleLayers.flatMap(layer => resolveLayerContent(layer,photo).issues.map(issue => `${layer.name}：${issue}`));
   const missingLayers = visibleLayers.filter(layer => layer.source !== "custom" && !resolveLayerText(layer, photo).trim());
   // Font readiness changes text measurement even if the document is unchanged.
   const [fontRevision, setFontRevision] = useState(0);
@@ -377,7 +378,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
         </Group>
       </Layer>
     </Stage>
-    {!readOnly && missingLayers.length > 0 && <div className="canvas-metadata-status" role="status">缺少 {missingLayers.map(layer => layer.name).join("、")}；成品中不显示，可在水印面板补充。</div>}
+    {!readOnly && (contentIssues.length > 0 || missingLayers.length > 0) && <div className="canvas-metadata-status" role="status">{contentIssues.length ? contentIssues.join("；") : `缺少 ${missingLayers.map(layer => layer.name).join("、")}；成品中不显示，可在水印面板补充。`}</div>}
     {fontError && <div className="canvas-preview-status" role="alert">字体加载失败：{fontError}</div>}
     {!image && <div className="canvas-preview-status" role="status">{error ? "相框预览生成失败，请重新选择照片" : "正在生成相框预览…"}</div>}
     {image && error && <div className="canvas-preview-status" role="status">相框预览更新失败，请重新选择照片</div>}
@@ -399,7 +400,7 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     if (layer.source === "signatureImage" && signatureDimensions(text)) void loadSignatureImage(text).then(image=>{if(alive)setSignature({source:text,image});}).catch(()=>{if(alive)setSignature(null);});
     return ()=>{alive=false;};
   },[layer.source,text]);
-  const layout = useMemo(() => layoutWatermarkText(layer, text), [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, fontRevision]);
+  const layout = useMemo(() => layoutWatermarkText(layer, text), [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, layer.textOptions, fontRevision]);
   const drawText = useCallback((context: Konva.Context) => {
     if (layer.source === "signatureImage") {
       if (signature?.source === text) context.drawImage(signature.image,0,0,layout.width,layout.height);
@@ -415,7 +416,7 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     node.fontFamily(previewFontFamily(layer.fontFamily));
     node.offset({ x: node.width() / 2, y: node.height() / 2 });
     hitRef.current?.setAttrs({ x: -node.width() / 2 - 8, y: -node.height() / 2 - 6, width: node.width() + 16, height: node.height() + 12 });
-  }, [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, fontRevision]);
+  }, [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, layer.textOptions, fontRevision]);
   return <Group ref={groupRef} id={layer.id} name="watermark-layer" {...position} rotation={layer.rotation} draggable={!readOnly && !layer.locked} listening={!readOnly} dragDistance={4}
     onMouseDown={event => { if (event.evt.button === 0) { onSelect(event.evt.shiftKey); if (event.evt.shiftKey) groupRef.current?.stopDrag(); } }} onTouchStart={() => onSelect(false)}
     onMouseEnter={event => { event.target.getStage()!.container().style.cursor = "grab"; }}

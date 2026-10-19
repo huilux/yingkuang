@@ -4,7 +4,7 @@ import type Konva from "konva";
 import { signatureLayout } from "./personal-profile";
 
 export type WatermarkTextRun = { text: string; font: string; scale: number; x: number; baseline: number };
-export type WatermarkTextLayout = { width: number; height: number; runs: WatermarkTextRun[] };
+export type WatermarkTextLayout = { width: number; height: number; runs: WatermarkTextRun[]; text: string; fontSize: number; overflow: boolean };
 let context: CanvasRenderingContext2D | null;
 let probe: HTMLCanvasElement | undefined;
 let probeContext: CanvasRenderingContext2D | null;
@@ -53,32 +53,45 @@ function inkBaseline(font: string, text: string, metrics: TextMetrics, scale: nu
 }
 
 /** Center actual glyph ink in each line, independently of a fallback face's ascent. */
-export function layoutWatermarkText(layer: Pick<WatermarkLayer, "fontFamily" | "fontSize" | "fontWeight"> & Partial<Pick<WatermarkLayer,"source">>, text: string): WatermarkTextLayout {
-  if (!text.trim()) return { width: 0, height: 0, runs: [] };
-  if (layer.source === "signatureImage") return signatureLayout(layer.fontSize, text);
+export function layoutWatermarkText(layer: Pick<WatermarkLayer, "fontFamily" | "fontSize" | "fontWeight"> & Partial<Pick<WatermarkLayer,"source" | "textOptions">>, original: string): WatermarkTextLayout {
+  const text=original.replace(/\r\n?/g,"\n");
+  if (!text.trim()) return { width: 0, height: 0, runs: [], text:"",fontSize:layer.fontSize,overflow:false };
+  if (layer.source === "signatureImage") return {...signatureLayout(layer.fontSize,text),text,fontSize:layer.fontSize,overflow:false};
   context ??= document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("无法测量水印文字");
-  context.textBaseline = "alphabetic";
-  context.textAlign = "left";
-  const runs: WatermarkTextRun[] = [];
-  // WebKit/Pango rounds small-font advances to pixels. Shape at a size above
-  // its hinting range, then transform back in both measurement and painting.
-  // Scratch canvases still use the real output dimensions, not enlarged ones.
-  const scale = Math.max(1, 1024 / layer.fontSize);
-  let width = 0;
-  const lines = text.split("\n");
-  lines.forEach((line, index) => {
-    let x = 0;
-    for (const run of previewFontRuns(layer.fontFamily, line)) {
-      const font = `${layer.fontWeight} ${layer.fontSize * scale}px ${previewFontFamily(run.family)}`;
-      context!.font = font;
-      const metrics = context!.measureText(run.text);
-      runs.push({ text: run.text, font, scale, x, baseline: (index + .5) * layer.fontSize + inkBaseline(font, run.text, metrics, scale) });
-      x += metrics.width / scale;
+  context.textBaseline="alphabetic";context.textAlign="left";
+  const measure=(line:string,size:number)=>previewFontRuns(layer.fontFamily,line).reduce((width,run)=>{
+    const scale=Math.max(1,1024/size);context!.font=`${layer.fontWeight} ${size*scale}px ${previewFontFamily(run.family)}`;
+    return width+context!.measureText(run.text).width/scale;
+  },0);
+  let fontSize=layer.fontSize,lines=text.split("\n");
+  const maximum=(layer.textOptions?.maxWidth??0)*10;
+  if(maximum>0 && layer.textOptions?.wrap) {
+    const Segmenter=(Intl as unknown as {Segmenter?:new(locale:undefined,options:{granularity:"grapheme"})=>{segment:(value:string)=>Iterable<{segment:string}>}}).Segmenter;
+    const segmenter=Segmenter?new Segmenter(undefined,{granularity:"grapheme"}):undefined;
+    lines=lines.flatMap(line=>{
+      const result:string[]=[];let current="";
+      const characters=segmenter?[...segmenter.segment(line)].map(item=>item.segment):[...line];
+      for(const character of characters){if(current&&measure(current+character,fontSize)>maximum){result.push(current);current=character;}else current+=character;}
+      result.push(current);return result;
+    });
+  }else if(maximum>0){
+    const width=Math.max(...lines.map(line=>measure(line,fontSize)));
+    if(width>maximum)fontSize=Math.max(Math.min(layer.fontSize,layer.textOptions?.minFontSize??8),layer.fontSize*maximum/width);
+  }
+  const runs:WatermarkTextRun[]=[];
+  const scale=Math.max(1,1024/fontSize);let width=0;
+  lines.forEach((line,index)=>{
+    let x=0;
+    for(const run of previewFontRuns(layer.fontFamily,line)){
+      const font=`${layer.fontWeight} ${fontSize*scale}px ${previewFontFamily(run.family)}`;
+      context!.font=font;const metrics=context!.measureText(run.text);
+      runs.push({text:run.text,font,scale,x,baseline:(index+.5)*fontSize+inkBaseline(font,run.text,metrics,scale)});
+      x+=metrics.width/scale;
     }
-    width = Math.max(width, x);
+    width=Math.max(width,x);
   });
-  return { width, height: lines.length * layer.fontSize, runs };
+  return {width,height:lines.length*fontSize,runs,text:lines.join("\n"),fontSize,overflow:lines.length>40 || maximum>0&&width>maximum+.05};
 }
 
 export function paintWatermarkText(context: Konva.Context | CanvasRenderingContext2D, layout: WatermarkTextLayout, color: string) {

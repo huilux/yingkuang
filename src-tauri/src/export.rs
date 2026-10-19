@@ -674,6 +674,15 @@ fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
             let checked = load_font(&layer.font_family, layer.font_weight, &mut checked_fonts)
                 .and_then(|font| {
                     if let Some(text) = resolve_text(layer, &exif, &item.overrides) {
+                        if text
+                            .replace("\r\n", "\n")
+                            .replace('\r', "\n")
+                            .split('\n')
+                            .count()
+                            > 40
+                        {
+                            return Err("文字最多支持 40 行".into());
+                        }
                         font_runs(&text, font, layer.font_weight, &mut checked_fonts).map(|_| ())
                     } else {
                         Ok(())
@@ -1227,23 +1236,30 @@ fn draw_layers(
         let font = load_font(&layer.font_family, layer.font_weight, fonts)
             .map_err(|error| format!("{}：{error}", layer.name))?;
         let font_scale = css_font_scale(&font, (layer.font_size * scale).max(1.0));
-        let (faces, runs) = font_runs(&text, font.clone(), layer.font_weight, fonts)
-            .map_err(|error| format!("{}：{error}", layer.name))?;
-        let run_sizes: Vec<_> = runs
-            .iter()
-            .map(|(text, index)| {
-                let face = &faces[*index];
-                let scale = css_font_scale(face, (layer.font_size * scale).max(1.0));
-                (scale, text_advance(face, scale, text))
-            })
-            .collect();
-        let text_width = (run_sizes
-            .iter()
-            .map(|(_, width)| *width)
-            .sum::<f32>()
-            .ceil() as u32)
-            .saturating_add(1);
-        let text_height = (layer.font_size * scale).max(1.0).ceil() as u32;
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let lines: Vec<_> = text.split('\n').collect();
+        if lines.len() > 40 {
+            return Err(format!("文字图层“{}”最多支持 40 行", layer.name));
+        }
+        let mut line_runs = Vec::new();
+        let mut maximum_width = 0.0_f32;
+        for line in lines {
+            let (faces, runs) = font_runs(line, font.clone(), layer.font_weight, fonts)
+                .map_err(|error| format!("{}：{error}", layer.name))?;
+            let sizes: Vec<_> = runs
+                .iter()
+                .map(|(text, index)| {
+                    let face = &faces[*index];
+                    let run_scale = css_font_scale(face, (layer.font_size * scale).max(1.0));
+                    (run_scale, text_advance(face, run_scale, text))
+                })
+                .collect();
+            maximum_width = maximum_width.max(sizes.iter().map(|(_, width)| *width).sum());
+            line_runs.push((faces, runs, sizes));
+        }
+        let text_width = (maximum_width.ceil() as u32).saturating_add(1);
+        let line_height = (layer.font_size * scale).max(1.0);
+        let text_height = (line_height * line_runs.len() as f32).ceil() as u32;
         let padding = (font_scale.y * 0.35).ceil() as u32 + 4;
         let width = text_width.checked_add(padding.saturating_mul(2));
         let height = text_height.checked_add(padding.saturating_mul(2));
@@ -1261,35 +1277,41 @@ fn draw_layers(
         }
         let mut text_image = RgbaImage::new(width, height);
         let color = parse_color(&layer.color, 255);
-        let mut cursor = padding as f32;
-        for ((text, index), (run_scale, width)) in runs.iter().zip(run_sizes) {
-            let face = &faces[*index];
-            let mut run_image = RgbaImage::new(width.ceil() as u32 + 1 + padding * 2, height);
-            draw_text_mut(
-                &mut run_image,
-                color,
-                padding as i32,
-                padding as i32,
-                run_scale,
-                face,
-                text,
-            );
-            if let Some(middle) = text_ink_middle(&run_image) {
-                let top = (padding as f32 + text_height as f32 / 2.0 - middle).round() as i64;
-                let opacity = layer.opacity.clamp(0.0, 1.0);
-                if opacity < 1.0 {
-                    for pixel in run_image.pixels_mut() {
-                        pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
-                    }
-                }
-                imageops::overlay(
-                    &mut text_image,
-                    &run_image,
-                    cursor.round() as i64 - padding as i64,
-                    top,
+        for (line_index, (faces, runs, sizes)) in line_runs.into_iter().enumerate() {
+            let mut cursor = padding as f32;
+            for ((text, index), (run_scale, advance)) in runs.iter().zip(sizes) {
+                let face = &faces[*index];
+                let mut run_image = RgbaImage::new(
+                    advance.ceil() as u32 + 1 + padding * 2,
+                    line_height.ceil() as u32 + padding * 2,
                 );
+                draw_text_mut(
+                    &mut run_image,
+                    color,
+                    padding as i32,
+                    padding as i32,
+                    run_scale,
+                    face,
+                    text,
+                );
+                if let Some(middle) = text_ink_middle(&run_image) {
+                    let top = (padding as f32 + (line_index as f32 + 0.5) * line_height - middle)
+                        .round() as i64;
+                    let opacity = layer.opacity.clamp(0.0, 1.0);
+                    if opacity < 1.0 {
+                        for pixel in run_image.pixels_mut() {
+                            pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
+                        }
+                    }
+                    imageops::overlay(
+                        &mut text_image,
+                        &run_image,
+                        cursor.round() as i64 - padding as i64,
+                        top,
+                    );
+                }
+                cursor += advance;
             }
-            cursor += width;
         }
         let text_image = match layer.rotation {
             90 => imageops::rotate90(&text_image),
@@ -2116,6 +2138,45 @@ mod tests {
     }
 
     #[test]
+    fn multiline_normalizes_line_endings_and_rejects_excessive_lines() {
+        let render = |text: &str| {
+            let mut document = test_document();
+            let mut layer = test_layer("custom");
+            layer.custom_value = text.into();
+            layer.region = "canvas".into();
+            document.layers = vec![layer];
+            let geometry = calculate_geometry(600, 400, &document);
+            let item = ExportItem {
+                path: String::new(),
+                document,
+                overrides: HashMap::new(),
+                output_suffix: None,
+                crop: None,
+            };
+            let mut image =
+                RgbaImage::new(geometry.width.ceil() as u32, geometry.height.ceil() as u32);
+            draw_layers(
+                &mut image,
+                &item,
+                &ExifSnapshot::default(),
+                &geometry,
+                1.0,
+                &mut HashMap::new(),
+            )
+            .map(|_| image)
+        };
+        let lf = render("Camera A\nISO100").unwrap();
+        assert!(lf == render("Camera A\r\nISO100").unwrap());
+        assert!(lf == render("Camera A\rISO100").unwrap());
+        assert!(lf != render("Camera A ISO100").unwrap());
+        assert!(
+            render(&vec!["A"; 41].join("\n"))
+                .unwrap_err()
+                .contains("40 行")
+        );
+    }
+
+    #[test]
     fn rendering_rejects_pixel_budget_without_relying_on_preflight() {
         let root = tempfile::tempdir().unwrap();
         let input = root.path().join("square.png");
@@ -2573,6 +2634,28 @@ mod tests {
         )
         .unwrap();
         text_canvas.save(root.join("text.png")).unwrap();
+        for rotation in [-90, 0, 90] {
+            let mut item = text_item.clone();
+            let layer = &mut item.document.layers[0];
+            layer.custom_value = "Camera A\n名字 50mm\nISO100".into();
+            layer.font_family = "Space Mono".into();
+            layer.font_size = 32.0;
+            layer.rotation = rotation;
+            let mut canvas = RgbaImage::new(600, 400);
+            draw_layers(
+                &mut canvas,
+                &item,
+                &ExifSnapshot::default(),
+                &text_geometry,
+                1.0,
+                &mut HashMap::new(),
+            )
+            .unwrap();
+            canvas
+                .save(root.join(format!("multiline_{rotation}.png")))
+                .unwrap();
+        }
+
         for (name, family, weight) in [
             ("retired_sans", "DejaVu Sans, sans-serif", 400),
             ("system_mono", "monospace", 400),

@@ -1,3 +1,4 @@
+import { isValidTextOptions } from "./text-options.ts";
 import catalogSource from "./data/builtin-templates.json" with { type: "json" };
 import { diffTemplates, type TemplateChange } from "./template-diff.ts";
 import { arrangementAxis } from "./selection-model.ts";
@@ -82,6 +83,7 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
   }
   return value.layers.every((layer) => record(layer) && text(layer.id, 100) && !!layer.id.trim() && text(layer.name, 120) &&
     validLayerSource(layer.source) &&
+    (layer.textOptions === undefined || isValidTextOptions(layer.textOptions) && layer.source !== "signatureImage" && (!layer.textOptions.variables || layer.source === "custom")) &&
     text(layer.customValue, 2000) &&
     ["canvas", "top", "bottom", "left", "right"].includes(layer.region as string) &&
     [layer.x, layer.y].every(value => finite(value) && Number.isFinite(Math.fround(value))) &&

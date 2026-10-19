@@ -74,7 +74,10 @@ export interface RegionSettings {
   direction: 0 | 90 | -90;
 }
 
+export type TextOptions = {variables?:boolean;missing?:"hide"|"fallback"|"error";fallback?:string;maxWidth?:number;minFontSize?:number;wrap?:boolean};
+
 export interface WatermarkLayer {
+  textOptions?: TextOptions;
   id: string;
   /** Selection membership only; layout rules continue to determine geometry. */
   groupId?: string;

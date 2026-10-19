@@ -29,7 +29,7 @@ export function synchronizeDocument(source: EditorDocument, target: EditorDocume
     }
     mapped.set(origin.id,destination.id);matched++;
     const copy=(fields:(keyof WatermarkLayer)[])=>{for(const key of fields)Object.assign(destination!,{[key]:structuredClone(origin[key])});};
-    if(options.content)copy(['source','customValue','name']);
+    if(options.content)copy(['source','customValue','name','textOptions']);
     if(options.style)copy(destination.source==='signatureImage'?['fontSize','opacity']:['fontFamily','fontSize','fontWeight','color','opacity']);
     if(options.position){copy(['region','x','y','rotation']);positioned.add(destination.id);}
     if(options.visibility)copy(['visible']);

@@ -973,3 +973,9 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 
 .batch-sync-dialog, .interface-settings-dialog { display: flex; flex-direction: column; }
 .batch-sync-dialog > header, .batch-sync-dialog > .compact-dialog-header, .batch-sync-dialog > footer, .interface-settings-dialog > .compact-dialog-header, .interface-settings-dialog > footer { flex-shrink: 0; }
+
+textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-height: 1.5; padding-block: 8px; }
+.smart-text-controls { display: grid; gap: 10px; margin: 10px 0 16px; color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale, 1)); }
+.smart-text-controls > summary { cursor: pointer; margin-bottom: 8px; }
+.smart-text-controls > .field, .smart-text-controls > .check-field { margin: 8px 0; }
+.smart-text-controls .field-hint { overflow-wrap: anywhere; white-space: pre-wrap; }

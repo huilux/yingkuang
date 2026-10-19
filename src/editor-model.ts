@@ -1,3 +1,4 @@
+import { expandTextPattern } from "./text-options.ts";
 import type {
   CanvasGeometry,
   EditorDocument,
@@ -134,12 +135,22 @@ export function photoOrientation(photo: PhotoAsset): "landscape" | "portrait" {
   return crop.width >= crop.height ? "landscape" : "portrait";
 }
 
+export function resolveLayerContent(layer: WatermarkLayer, photo: PhotoAsset) {
+  const valueFor = (key: string) => {
+    if (!metadataOptions.some(option => option.source === key && key !== "custom" && key !== "signatureImage") && !/^exif:[^{}|\r\n]{1,120}$/.test(key)) throw new Error(`未知文字参数：${key}`);
+    const source=key as MetadataKey;
+    return (isProfileSource(source)?undefined:photo.overrides?.[source]) ?? metadataValue(photo,source);
+  };
+  if(layer.source === "custom" && layer.textOptions?.variables) return expandTextPattern(layer.customValue,valueFor,layer.textOptions);
+  const override = isProfileSource(layer.source) ? undefined : layer.source === "custom" ? undefined : photo.overrides?.[layer.source];
+  const value = layer.source === "custom" ? layer.customValue : override ?? metadataValue(photo, layer.source);
+  if (!value?.trim()) return {text:layer.textOptions?.missing==='fallback'?layer.textOptions.fallback??'':'',issues:layer.textOptions?.missing==='error'?[`缺少参数：${layer.name}`]:[],missing:[layer.source]};
+  const text=layer.source === "capturedAt" ? formatCapturedAt(value) : value;
+  return {text,issues:text.replace(/\r\n?/g,"\n").split("\n").length>40?["文字最多支持 40 行"]:[],missing:[] as string[]};
+}
+
 export function resolveLayerText(layer: WatermarkLayer, photo: PhotoAsset): string {
-  if (layer.source === "custom") return layer.customValue;
-  const override = isProfileSource(layer.source) ? undefined : photo.overrides?.[layer.source];
-  const value = override ?? metadataValue(photo, layer.source);
-  if (!value?.trim()) return "";
-  return layer.source === "capturedAt" ? formatCapturedAt(value) : value;
+  return resolveLayerContent(layer,photo).text;
 }
 
 export function calculateGeometry(photo: PhotoAsset, document: EditorDocument): CanvasGeometry {
