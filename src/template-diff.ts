@@ -10,7 +10,7 @@ export type TemplateChange = {
 const frameFields = [
   ["type", "背景类型"], ["color", "背景颜色"], ["blur", "模糊强度"],
   ["brightness", "背景亮度"], ["paddingX", "左右留白"], ["paddingY", "上下留白"],
-  ["radius", "圆角"], ["shadow", "阴影"],
+  ["radius", "圆角"], ["shadow", "阴影"], ["canvasRatio", "画布宽高比"],
 ] as const satisfies ReadonlyArray<readonly [keyof FrameSettings, string]>;
 
 const regionFields = [

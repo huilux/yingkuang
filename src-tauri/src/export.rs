@@ -194,6 +194,10 @@ struct ExportSettings {
     size: String,
     long_edge: u32,
     #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
     no_upscale: bool,
     metadata: String,
     include_gps: bool,
@@ -228,6 +232,8 @@ struct FrameSettings {
     padding_y: f32,
     radius: f32,
     shadow: f32,
+    #[serde(default)]
+    canvas_ratio: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -369,11 +375,19 @@ fn calculate_geometry(width: u32, height: u32, document: &EditorDocument) -> Geo
     } else {
         0.0
     };
-    let canvas_width = photo_width + horizontal * 2.0 + left_extra + right_extra;
-    let canvas_height = photo_height + vertical * 2.0 + top_extra + bottom_extra;
+    let base_width = photo_width + horizontal * 2.0 + left_extra + right_extra;
+    let base_height = photo_height + vertical * 2.0 + top_extra + bottom_extra;
+    let canvas_width = document
+        .frame
+        .canvas_ratio
+        .map_or(base_width, |ratio| base_width.max(base_height * ratio));
+    let canvas_height = document
+        .frame
+        .canvas_ratio
+        .map_or(base_height, |ratio| base_height.max(base_width / ratio));
     let photo = Rect {
-        x: horizontal + left_extra,
-        y: vertical + top_extra,
+        x: horizontal + left_extra + (canvas_width - base_width) / 2.0,
+        y: vertical + top_extra + (canvas_height - base_height) / 2.0,
         width: photo_width,
         height: photo_height,
     };
@@ -431,8 +445,26 @@ fn calculate_geometry(width: u32, height: u32, document: &EditorDocument) -> Geo
     }
 }
 
+fn output_geometry(
+    width: u32,
+    height: u32,
+    document: &EditorDocument,
+    settings: &ExportSettings,
+) -> Geometry {
+    if settings.size == "exact"
+        && let (Some(target_width), Some(target_height)) = (settings.width, settings.height)
+    {
+        let mut document = document.clone();
+        document.frame.canvas_ratio = Some(target_width as f32 / target_height.max(1) as f32);
+        return calculate_geometry(width, height, &document);
+    }
+    calculate_geometry(width, height, document)
+}
 fn output_scale(source_width: u32, geometry: &Geometry, settings: &ExportSettings) -> f32 {
     let original = source_width as f32 / geometry.photo.width;
+    if settings.size == "exact" {
+        return settings.width.unwrap_or(1) as f32 / geometry.width;
+    }
     if settings.size != "long-edge" {
         return original;
     }
@@ -450,7 +482,10 @@ fn output_dimensions(
     document: &EditorDocument,
     settings: &ExportSettings,
 ) -> (u32, u32) {
-    let geometry = calculate_geometry(width, height, document);
+    let geometry = output_geometry(width, height, document, settings);
+    if settings.size == "exact" {
+        return (settings.width.unwrap_or(0), settings.height.unwrap_or(0));
+    }
     let scale = output_scale(width, &geometry, settings);
     (
         (geometry.width * scale).round().max(1.0) as u32,
@@ -463,8 +498,17 @@ fn validate_export_settings(settings: &ExportSettings) -> Vec<String> {
     if !matches!(settings.format.as_str(), "jpeg" | "png") {
         errors.push("不支持的导出格式".to_owned());
     }
-    if !matches!(settings.size.as_str(), "original" | "long-edge") {
+    if !matches!(settings.size.as_str(), "original" | "long-edge" | "exact") {
         errors.push("不支持的成品尺寸模式".to_owned());
+    }
+    if settings.size == "exact"
+        && !settings.width.zip(settings.height).is_some_and(|(w, h)| {
+            (16..=30000).contains(&w)
+                && (16..=30000).contains(&h)
+                && (0.1..=10.0).contains(&(w as f64 / h as f64))
+        })
+    {
+        errors.push("精确宽高须为 16–30000 的整数，宽高比须在 1:10 至 10:1 之间".into());
     }
     if settings.size == "long-edge" && !(800..=30_000).contains(&settings.long_edge) {
         errors.push("成品长边须为 800–30000 之间的整数".to_owned());
@@ -533,6 +577,9 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
         || !bounded(frame.padding_y, 100.0)
         || !bounded(frame.radius, 100.0)
         || !bounded(frame.shadow, 100.0)
+        || frame
+            .canvas_ratio
+            .is_some_and(|ratio| !ratio.is_finite() || !(0.1..=10.0).contains(&ratio))
     {
         return Err("边框参数超出支持范围，请检查模板".into());
     }
@@ -1493,7 +1540,7 @@ fn render_item_with_renderer(
     exif.dimensions = Some(format!("{source_width} × {source_height}"));
     let source = transform_photo(source, item.crop.as_ref())?;
     let (source_width, source_height) = source.dimensions();
-    let geometry = calculate_geometry(source_width, source_height, &item.document);
+    let geometry = output_geometry(source_width, source_height, &item.document, settings);
     let scale = output_scale(source_width, &geometry, settings);
     let canvas_width = (geometry.width * scale).round().max(1.0) as u32;
     let canvas_height = (geometry.height * scale).round().max(1.0) as u32;
@@ -1934,6 +1981,7 @@ mod tests {
         .unwrap();
         for case in cases.as_array().unwrap() {
             let mut document = catalog["templates"][0]["layouts"]["landscape"].clone();
+            document["frame"]["canvasRatio"] = serde_json::json!(1);
             let mut value = case["value"].clone();
             if let Some(count) = case["repeat"].as_u64() {
                 value = value.as_str().unwrap().repeat(count as usize).into();
@@ -2513,6 +2561,24 @@ mod tests {
             }
         });
         source.save(root.join("source.png")).unwrap();
+        let fixed_item = ExportItem {
+            path: root.join("source.png").to_string_lossy().into_owned(),
+            document: test_document(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let fixed_settings = ExportSettings {
+            size: "exact".into(),
+            width: Some(448),
+            height: Some(560),
+            ..test_settings(&root)
+        };
+        render_item(&fixed_item, &fixed_settings)
+            .unwrap()
+            .0
+            .save(root.join("fixed_canvas.png"))
+            .unwrap();
         make_blurred_background(&source, 680, 580, 32.0, 75.0, Rgba([255, 255, 255, 255]))
             .save(root.join("background.png"))
             .unwrap();
@@ -2822,6 +2888,8 @@ mod tests {
                 quality: 92,
                 size: "long-edge".into(),
                 long_edge: 1580,
+                width: None,
+                height: None,
                 no_upscale: false,
                 metadata: "none".into(),
                 include_gps: false,
@@ -3081,6 +3149,7 @@ mod tests {
                 padding_y: 4.0,
                 radius: 0.0,
                 shadow: 0.0,
+                canvas_ratio: None,
             },
             regions: Regions {
                 top: RegionSettings {
@@ -3242,6 +3311,8 @@ mod tests {
             quality: 92,
             size: "long-edge".to_owned(),
             long_edge: 1200,
+            width: None,
+            height: None,
             no_upscale: false,
             metadata: "none".to_owned(),
             include_gps: false,
@@ -3249,6 +3320,88 @@ mod tests {
             collision: "number".to_owned(),
             png_compression: "standard".to_owned(),
         }
+    }
+
+    #[test]
+    fn shared_fixed_canvas_geometry_preserves_photo_aspect() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!(
+            "../../scripts/fixtures/fixed-canvas-geometry.json"
+        ))
+        .unwrap();
+        for case in cases.as_array().unwrap() {
+            let mut document = test_document();
+            document.frame.canvas_ratio = Some(case["ratio"].as_f64().unwrap() as f32);
+            let geometry = calculate_geometry(
+                case["sourceWidth"].as_u64().unwrap() as u32,
+                case["sourceHeight"].as_u64().unwrap() as u32,
+                &document,
+            );
+            for (field, value) in [
+                ("width", geometry.width),
+                ("height", geometry.height),
+                ("photoX", geometry.photo.x),
+                ("photoY", geometry.photo.y),
+            ] {
+                assert!(
+                    (value - case[field].as_f64().unwrap() as f32).abs() < 0.01,
+                    "{field}: {value}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn exact_output_matches_preflight_and_encoded_pixels_without_stretching() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source.png");
+        RgbaImage::from_pixel(600, 400, Rgba([255, 0, 0, 255]))
+            .save(&source)
+            .unwrap();
+        for (width, height) in [(320, 400), (401, 301), (16, 160), (300, 300)] {
+            let settings = ExportSettings {
+                format: "png".into(),
+                size: "exact".into(),
+                width: Some(width),
+                height: Some(height),
+                no_upscale: true,
+                ..test_settings(root.path())
+            };
+            let item = ExportItem {
+                path: source.to_string_lossy().into_owned(),
+                document: test_document(),
+                overrides: HashMap::new(),
+                output_suffix: None,
+                crop: None,
+            };
+            let report = preflight_export_sync(&ExportRequest {
+                items: vec![item.clone()],
+                settings: settings.clone(),
+            });
+            assert!(report.ready, "{:?}", report.errors);
+            assert_eq!(
+                (report.largest_width, report.largest_height),
+                (width, height)
+            );
+            let output = export_one(&item, &settings).unwrap().unwrap().0;
+            let image = image::open(output).unwrap().to_rgba8();
+            assert_eq!(image.dimensions(), (width, height));
+            let mut bounds = (width, height, 0, 0);
+            for (x, y, pixel) in image.enumerate_pixels() {
+                if pixel[0] > 240 && pixel[1] < 20 && pixel[2] < 20 {
+                    bounds.0 = bounds.0.min(x);
+                    bounds.1 = bounds.1.min(y);
+                    bounds.2 = bounds.2.max(x);
+                    bounds.3 = bounds.3.max(y);
+                }
+            }
+            let actual_width = bounds.2 - bounds.0 + 1;
+            let actual_height = bounds.3 - bounds.1 + 1;
+            assert!((actual_width as f32 - actual_height as f32 * 1.5).abs() <= 2.0);
+        }
+        let mut invalid = test_settings(root.path());
+        invalid.size = "exact".into();
+        invalid.width = Some(16);
+        invalid.height = Some(1000);
+        assert!(!validate_export_settings(&invalid).is_empty());
     }
 
     #[test]
@@ -3777,6 +3930,8 @@ mod tests {
             quality: 92,
             size: "long-edge".to_owned(),
             long_edge: 240,
+            width: None,
+            height: None,
             no_upscale: false,
             metadata: "none".to_owned(),
             include_gps: false,
@@ -4481,6 +4636,8 @@ mod tests {
             quality: 90,
             size: "long-edge".to_owned(),
             long_edge: 1200,
+            width: None,
+            height: None,
             no_upscale: false,
             metadata: "basic".to_owned(),
             include_gps: false,

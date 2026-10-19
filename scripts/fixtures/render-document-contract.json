@@ -14,5 +14,8 @@
   {"name":"invalid region","path":"/layers/0/region","value":"unknown","valid":false},
   {"name":"caption uses UTF16 length","path":"/layers/0/customValue","value":"😀","repeat":1001,"valid":false},
   {"name":"family length","path":"/layers/0/fontFamily","value":"x","repeat":201,"valid":false},
-  {"name":"name length","path":"/layers/0/name","value":"x","repeat":121,"valid":false}
+  {"name":"name length","path":"/layers/0/name","value":"x","repeat":121,"valid":false},
+  {"name":"fixed canvas ratio","path":"/frame/canvasRatio","value":0.8,"valid":true},
+  {"name":"zero canvas ratio","path":"/frame/canvasRatio","value":0,"valid":false},
+  {"name":"extreme canvas ratio","path":"/frame/canvasRatio","value":10.1,"valid":false}
 ]

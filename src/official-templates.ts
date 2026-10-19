@@ -12,7 +12,7 @@ const pick=<T extends object,K extends keyof T>(value:T,keys:readonly K[]):Pick<
 export function prepareOfficialCatalog(templates:TemplateRecord[],defaultTemplateId:string,contentVersion:string,revision:number) {
   const document=(source:EditorDocument):EditorDocument=>({
     version:1,
-    frame:pick(source.frame,["type","color","blur","brightness","paddingX","paddingY","radius","shadow"]),
+    frame:pick(source.frame,["type","color","blur","brightness","paddingX","paddingY","radius","shadow","canvasRatio"]),
     regions:Object.fromEntries((["top","bottom","left","right"] as const).map(region=>[region,pick(source.regions[region],["enabled","extra","safePadding","direction"])])) as EditorDocument["regions"],
     layers:source.layers.map(layer=>({...pick(layer,["id","name","source","customValue","region","x","y","fontFamily","fontSize","fontWeight","color","opacity","rotation","visible","groupId","locked"]),
       ...(isProfileSource(layer.source)?{customValue:""}:{}),

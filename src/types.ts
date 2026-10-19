@@ -54,6 +54,7 @@ export interface PhotoCrop {
 }
 
 export interface FrameSettings {
+  canvasRatio?: number;
   type: FrameType;
   color: string;
   blur: number;
@@ -147,7 +148,9 @@ export interface ExportSettings {
   directory: string;
   format: "jpeg" | "png";
   quality: number;
-  size: "original" | "long-edge";
+  size: "original" | "long-edge" | "exact";
+  width?:number;
+  height?:number;
   longEdge: number;
   noUpscale: boolean;
   metadata: "none" | "basic" | "supported";

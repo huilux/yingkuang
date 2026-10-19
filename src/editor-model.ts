@@ -164,11 +164,14 @@ export function calculateGeometry(photo: PhotoAsset, document: EditorDocument): 
   const rightExtra = document.regions.right.enabled ? document.regions.right.extra * 10 : 0;
   const topExtra = document.regions.top.enabled ? document.regions.top.extra * 10 : 0;
   const bottomExtra = document.regions.bottom.enabled ? document.regions.bottom.extra * 10 : 0;
-  const width = photoWidth + horizontal * 2 + leftExtra + rightExtra;
-  const height = photoHeight + vertical * 2 + topExtra + bottomExtra;
+  const baseWidth = photoWidth + horizontal * 2 + leftExtra + rightExtra;
+  const baseHeight = photoHeight + vertical * 2 + topExtra + bottomExtra;
+  const target=document.frame.canvasRatio;
+  const width=target?Math.max(baseWidth,baseHeight*target):baseWidth;
+  const height=target?Math.max(baseHeight,baseWidth/target):baseHeight;
   const photoRect: Rect = {
-    x: horizontal + leftExtra,
-    y: vertical + topExtra,
+    x: horizontal + leftExtra + (width-baseWidth)/2,
+    y: vertical + topExtra + (height-baseHeight)/2,
     width: photoWidth,
     height: photoHeight,
   };

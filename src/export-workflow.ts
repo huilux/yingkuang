@@ -1,7 +1,7 @@
 import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
 import { cropPixels } from "./photo-crop.ts";
 import { isProfileSource, signatureDimensions } from "./personal-profile.ts";
-import { metadataValue, resolveLayerContent, resolveLayerText } from "./editor-model.ts";
+import { calculateGeometry, metadataValue, resolveLayerContent, resolveLayerText } from "./editor-model.ts";
 import { isVisible } from "./canvas-camera.ts";
 
 export type ExportIssueField = "range" | "directory" | "longEdge" | "suffix" | "quality" | "preflight";
@@ -63,28 +63,15 @@ export function templateExportSuffix(name: string): string {
   return `-${[...(safeName || "相框")].slice(0, 79).join("")}`;
 }
 
-function outputDimensions(photo: PhotoAsset, document: EditorDocument, settings: ExportSettings) {
-  const crop = cropPixels(photo);
-  const ratio = crop.width / crop.height;
-  const photoWidth = ratio >= 1 ? ratio * 1000 : 1000;
-  const photoHeight = ratio >= 1 ? 1000 : 1000 / ratio;
-  const horizontal = document.frame.paddingX * 10;
-  const vertical = document.frame.paddingY * 10;
-  const width = photoWidth + horizontal * 2
-    + (document.regions.left.enabled ? document.regions.left.extra * 10 : 0)
-    + (document.regions.right.enabled ? document.regions.right.extra * 10 : 0);
-  const height = photoHeight + vertical * 2
-    + (document.regions.top.enabled ? document.regions.top.extra * 10 : 0)
-    + (document.regions.bottom.enabled ? document.regions.bottom.extra * 10 : 0);
-  const originalScale = crop.width / photoWidth;
-  const requestedScale = settings.size === "long-edge"
-    ? settings.longEdge / Math.max(width, height)
-    : originalScale;
-  const scale = settings.size === "long-edge" && settings.noUpscale ? Math.min(requestedScale, originalScale) : requestedScale;
-  return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
-  };
+export function exportDocument(document:EditorDocument,settings:ExportSettings):EditorDocument {
+  return settings.size==='exact'&&settings.width&&settings.height?{...document,frame:{...document.frame,canvasRatio:settings.width/settings.height}}:document;
+}
+export function outputDimensions(photo:PhotoAsset,document:EditorDocument,settings:ExportSettings){
+  if(settings.size==='exact')return {width:settings.width??0,height:settings.height??0};
+  const crop=cropPixels(photo),geometry=calculateGeometry(photo,document);
+  const original=crop.width/geometry.photo.width,requested=settings.size==='long-edge'?settings.longEdge/Math.max(geometry.width,geometry.height):original;
+  const scale=settings.size==='long-edge'&&settings.noUpscale?Math.min(original,requested):requested;
+  return {width:Math.max(1,Math.round(geometry.width*scale)),height:Math.max(1,Math.round(geometry.height*scale))};
 }
 
 function selectedIds(input: BuildExportPlanInput) {
@@ -100,6 +87,7 @@ function validate(settings: ExportSettings, itemCount: number): ExportIssue[] {
   if (settings.size === "long-edge" && (!Number.isInteger(settings.longEdge) || settings.longEdge < 800 || settings.longEdge > 30000)) {
     issues.push({ field: "longEdge", message: "成品长边须为 800–30000 之间的整数" });
   }
+  if(settings.size==='exact'&&(!Number.isInteger(settings.width)||!Number.isInteger(settings.height)||(settings.width??0)<16||(settings.height??0)<16||(settings.width??0)>30000||(settings.height??0)>30000||(settings.width??0)/(settings.height??1)<.1||(settings.width??0)/(settings.height??1)>10))issues.push({field:'longEdge',message:'精确宽高须为 16–30000 的整数，宽高比须在 1:10 至 10:1 之间'});
   if (settings.suffixMode !== "template" && ([...settings.suffix].length > 80 || /[<>:"/\\|?*\u0000-\u001f]/u.test(settings.suffix))) {
     issues.push({ field: "suffix", message: "文件名后缀不能包含路径或系统保留字符，且最多 80 个字符" });
   }
@@ -120,7 +108,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
   });
   const items = selectedPhotos.map(({ photo, document }) => ({
     path: photo.path,
-    document: structuredClone(document),
+    document: structuredClone(exportDocument(document,input.settings)),
     overrides: { ...structuredClone(photo.overrides ?? {}), ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as Exclude<typeof layer.source,"custom">) ?? ""])) },
     ...(photo.crop ? { crop: structuredClone(photo.crop) } : {}),
     ...(input.settings.suffixMode === "template" ? {

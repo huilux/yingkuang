@@ -33,6 +33,7 @@ const validLayerSource = (value: unknown): value is string => typeof value === "
 export function isValidEditorDocument(value: unknown): value is EditorDocument {
   if (!record(value) || value.version !== 1 || !record(value.frame) || !record(value.regions) || !Array.isArray(value.layers)) return false;
   const frame = value.frame;
+  if(frame.canvasRatio!==undefined&&(!finite(frame.canvasRatio)||frame.canvasRatio<.1||frame.canvasRatio>10))return false;
   if ((frame.type !== "blur" && frame.type !== "solid") || !color(frame.color) ||
       !bounded(frame.blur, 200) || !bounded(frame.brightness, 200) || !bounded(frame.paddingX, 100) ||
       !bounded(frame.paddingY, 100) || !bounded(frame.radius, 100) || !bounded(frame.shadow, 100)) return false;
