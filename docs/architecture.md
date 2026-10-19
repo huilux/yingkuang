@@ -9,6 +9,7 @@
 | 模块 | 职责 |
 | --- | --- |
 | `src/App.tsx`、`src/EditorWorkspace.tsx` | 照片批次、编辑状态和界面协调 |
+| `src/workspace-snapshot.ts`、`src/edit-history.ts` | 工作集快照、缺失原图保留、项目快照裁剪及有界撤销重做 |
 | `src/EditorCanvas.tsx`、`src/canvas-camera.ts`、`src/selection-model.ts` | 视口、坐标换算、选择和拖动 |
 | `src/layer-groups.ts` | 组合选择、组内编辑与锁定约束 |
 | `src/CropEditor.tsx`、`src/photo-crop.ts`、`src/photo-transform.ts` | 裁切、旋转及像素几何 |
@@ -68,3 +69,7 @@
 Rust 验证 Ed25519 签名、SHA-256、最低应用版本、固定路径、大小及字体和字段约束，再原子替换缓存并保留上一版；前端再次校验文档。发布步骤见 [构建与发布](release.md#发布内置模板)。
 
 生产 WebView 使用 CSP 限制脚本和网络来源；开发环境单独放行本机 Vite。图像和文字像素数量受资源限制；基础 EXIF 使用白名单复制，方向与尺寸按成品重写，无法安全迁移的元数据会省略。打开导出目录由 Rust 校验，不授予前端通用文件或 URL 打开权限。
+
+## 文档兼容性验证
+
+`scripts/fixtures/render-document-contract.json` 由 Node 与 Rust 测试共同读取，核对渲染文档版本、核心尺寸、文字样式和 UTF-16 长度约束；它覆盖渲染输入的共同约束，不代替前端对组合、布局规则和项目引用的完整校验。原生导出继续独立拒绝不支持的文档版本和渲染参数。

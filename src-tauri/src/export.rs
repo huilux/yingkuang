@@ -210,6 +210,7 @@ fn default_png_compression() -> String {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EditorDocument {
+    version: u8,
     frame: FrameSettings,
     regions: Regions,
     layers: Vec<WatermarkLayer>,
@@ -514,6 +515,9 @@ fn validate_output_dimensions(width: u32, height: u32) -> Result<(), String> {
 }
 
 fn validate_document(document: &EditorDocument) -> Result<(), String> {
+    if document.version != 1 {
+        return Err("不支持的编辑文档版本".into());
+    }
     let frame = &document.frame;
     let bounded = |value: f32, maximum: f32| value.is_finite() && (0.0..=maximum).contains(&value);
     let color = |value: &str| {
@@ -553,8 +557,10 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
             || !(1.0..=1000.0).contains(&layer.font_size)
             || !bounded(layer.opacity, 1.0)
             || !color(&layer.color)
-            || layer.custom_value.chars().count() > 2000
-            || layer.font_family.len() > 800
+            || layer.custom_value.encode_utf16().count() > 2000
+            || layer.font_family.encode_utf16().count() > 200
+            || layer.name.encode_utf16().count() > 120
+            || !matches!(layer.font_weight, 400 | 500 | 600 | 700)
             || !matches!(layer.rotation, -90 | 0 | 90)
             || !matches!(
                 layer.region.as_str(),
@@ -1897,6 +1903,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_render_contract_matches_frontend_acceptance_cases() {
+        let catalog: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/data/builtin-templates.json")).unwrap();
+        let cases: serde_json::Value = serde_json::from_str(include_str!(
+            "../../scripts/fixtures/render-document-contract.json"
+        ))
+        .unwrap();
+        for case in cases.as_array().unwrap() {
+            let mut document = catalog["templates"][0]["layouts"]["landscape"].clone();
+            let mut value = case["value"].clone();
+            if let Some(count) = case["repeat"].as_u64() {
+                value = value.as_str().unwrap().repeat(count as usize).into();
+            }
+            *document
+                .pointer_mut(case["path"].as_str().unwrap())
+                .unwrap() = value;
+            assert_eq!(
+                validate_template_document(&document).is_ok(),
+                case["valid"].as_bool().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
     fn missing_metadata_and_empty_overrides_paint_no_placeholder_pixels() {
         let root = tempfile::tempdir().unwrap();
         let input = root.path().join("no-exif.png");
@@ -2956,6 +2988,7 @@ mod tests {
 
     fn test_document() -> EditorDocument {
         EditorDocument {
+            version: 1,
             frame: FrameSettings {
                 frame_type: "solid".to_owned(),
                 color: "#ffffff".to_owned(),

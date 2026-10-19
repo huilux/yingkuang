@@ -1,3 +1,5 @@
+import { EditHistory, type HistoryEntry } from "./edit-history";
+import { captureWorkspaceSnapshot } from "./workspace-snapshot";
 import { CloseDialog } from "./CloseDialog";
 import { closeProtectedWindow, useWindowClose } from "./use-window-close";
 import { ThemeControl } from "./ThemeControl";
@@ -141,13 +143,6 @@ const defaultExport: ExportSettings = {
 type LoadState = "idle" | "loading" | "error";
 type InspectorTab = "template" | "frame" | "watermark";
 type Orientation = "landscape" | "portrait";
-type HistoryEntry = {
-  documents: Record<string, EditorDocument>;
-  overrides: Record<string, PhotoAsset["overrides"]>;
-  templates: Record<string, string | undefined>;
-  crops: Record<string, PhotoCrop | undefined>;
-  snapshotRefs: Record<string,string | undefined>;
-};
 type PreparedProject = {project:PhotoProject;path:string;photos:PhotoAsset[];failures:InspectReport["failures"]};
 type ProjectSwitch = {kind:"open";prepared:PreparedProject} | {kind:"new";name:string};
 
@@ -184,8 +179,7 @@ function App() {
   const folderInput = useRef<HTMLInputElement>(null);
   const transactionStart = useRef<HistoryEntry | null>(null);
   const currentDocument = useRef<EditorDocument | undefined>(undefined);
-  const undoStack = useRef<HistoryEntry[]>([]);
-  const redoStack = useRef<HistoryEntry[]>([]);
+  const [history] = useState(() => new EditHistory<HistoryEntry>());
   const [historyRevision, setHistoryRevision] = useState(0);
   const personalProfile = usePersonalProfile();
   const profile = useMemo(() => profileFields(personalProfile.profile), [personalProfile.profile]);
@@ -294,7 +288,7 @@ function App() {
     if(Object.keys(result.idMap).length) {
       restoredSession.current=migrateSessionTemplateReferences(restoredSession.current,references);
       setTemplateByPhoto(current=>Object.fromEntries(Object.entries(current).map(([id,template])=>[id,result.idMap[template]??template])));
-      for(const entry of [...undoStack.current,...redoStack.current]) for(const [id,template] of Object.entries(entry.templates)) if(template && result.idMap[template])entry.templates[id]=result.idMap[template];
+      history.updateEntries(entry => { for(const [id,template] of Object.entries(entry.templates)) if(template && result.idMap[template])entry.templates[id]=result.idMap[template]; });
     }
   }
 
@@ -325,8 +319,8 @@ function App() {
   const visibleSelectedCount = visiblePhotos.filter(photo => checkedSet.has(photo.id)).length;
   const hiddenSelectedCount = selectedCount - visibleSelectedCount;
   const pendingHiddenCount = pendingRemoval?.ids.filter(id => !visiblePhotoIds.has(id)).length ?? 0;
-  const canUndo = undoStack.current.length > 0 && historyRevision >= 0;
-  const canRedo = redoStack.current.length > 0 && historyRevision >= 0;
+  const canUndo = history.canUndo && historyRevision >= 0;
+  const canRedo = history.canRedo && historyRevision >= 0;
 
   useEffect(() => {
     if (templateWriteBlocked.current) { storageError("templates", initialLibrary.issue); return; }
@@ -435,50 +429,9 @@ function App() {
   }, []);
 
   function captureSession(): SessionSnapshot {
-    const checked = new Set(checkedIds);
-    const documentsByPath: Record<string, EditorDocument> = {};
-    const overridesByPath: Record<string, PhotoAsset["overrides"]> = {};
-    const templateIdsByPath: Record<string, string> = {};
-    const dimensionsByPath: NonNullable<SessionSnapshot["dimensionsByPath"]> = {};
-    const cropsByPath: NonNullable<SessionSnapshot["cropsByPath"]> = {};
-    const templateSnapshotByPath: Record<string,string> = {};
-    const saved = restoredSession.current;
-    const unavailable = missingPhotos.filter(item => !photos.some(photo => photo.path === item.path));
-    for (const { path } of unavailable) {
-      if (saved.documentsByPath?.[path]) documentsByPath[path] = saved.documentsByPath[path];
-      if (saved.overridesByPath?.[path]) overridesByPath[path] = saved.overridesByPath[path];
-      if (saved.templateIdsByPath?.[path]) templateIdsByPath[path] = saved.templateIdsByPath[path];
-      if (saved.dimensionsByPath?.[path]) dimensionsByPath[path] = saved.dimensionsByPath[path];
-      if (saved.cropsByPath?.[path]) cropsByPath[path] = saved.cropsByPath[path];
-      if (saved.templateSnapshotByPath?.[path])templateSnapshotByPath[path]=saved.templateSnapshotByPath[path];
-    }
-    for (const photo of photos) {
-      if (!photo.path) continue;
-      if (documents[photo.id]) documentsByPath[photo.path] = photo.id===activeId ? currentDocument.current ?? documents[photo.id] : documents[photo.id];
-      if (photo.overrides) overridesByPath[photo.path] = photo.overrides;
-      if (templateByPhoto[photo.id]) templateIdsByPath[photo.path] = templateByPhoto[photo.id];
-      dimensionsByPath[photo.path] = { width: photo.width, height: photo.height };
-      if (photo.crop) cropsByPath[photo.path] = photo.crop;
-      if(templateSnapshotByPhoto[photo.id])templateSnapshotByPath[photo.path]=templateSnapshotByPhoto[photo.id];
-    }
-    const order = new Map(saved.paths.map((path, index) => [path, index]));
-    const paths = [...new Set([...photos.map(photo => photo.path).filter(Boolean), ...unavailable.map(item => item.path)])]
-      .sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
-    const snapshot: SessionSnapshot = {
-      paths,
-      activePath: activePhoto?.path ?? "",
-      checkedPaths: [...photos.filter(photo => checked.has(photo.id)).map(photo => photo.path), ...unavailable.filter(item => saved.checkedPaths?.includes(item.path)).map(item => item.path)],
-      documentsByPath,
-      overridesByPath,
-      templateIdsByPath,
-      dimensionsByPath,
-      cropsByPath,
-      exportSettings,
-      templateReferenceEpoch:templateReferenceEpoch(templateReferences.current),
-      ...(Object.keys(templateSnapshotByPath).length?{templateSnapshotByPath,templateSnapshots:Object.fromEntries(Object.entries(templateSnapshots).filter(([key])=>Object.values(templateSnapshotByPath).includes(key)))}:{}),
-      ...(projectInfo?{projectInfo}:{}),
-    };
-    return snapshot;
+    return captureWorkspaceSnapshot({photos,checkedIds,documents,activeId,activePath:activePhoto?.path ?? "",
+      activeDocument:currentDocument.current,saved:restoredSession.current,missingPhotos,templateByPhoto,
+      templateSnapshotByPhoto,templateSnapshots,exportSettings,referenceEpoch:templateReferenceEpoch(templateReferences.current),projectInfo});
   }
 
   function flushSessionSave() {
@@ -599,8 +552,7 @@ function App() {
   }
 
   function clearHistory() {
-    undoStack.current = [];
-    redoStack.current = [];
+    history.clear();
     transactionStart.current = null;
     setHistoryRevision((value) => value + 1);
   }
@@ -622,9 +574,7 @@ function App() {
 
   function pushHistory(entry: HistoryEntry) {
     if (!Object.keys(entry.documents).length) return;
-    undoStack.current.push(entry);
-    if (undoStack.current.length > 80) undoStack.current.shift();
-    redoStack.current = [];
+    history.record(entry);
     setHistoryRevision(value => value + 1);
   }
 
@@ -674,9 +624,8 @@ function App() {
   }
 
   function undo() {
-    const previous = undoStack.current.pop();
+    const previous = history.undo(entry => captureHistory(Object.keys(entry.documents)));
     if (!previous) return;
-    redoStack.current.push(captureHistory(Object.keys(previous.documents)));
     restoreHistory(previous);
   }
 
@@ -699,9 +648,8 @@ function App() {
   }
 
   function redo() {
-    const next = redoStack.current.pop();
+    const next = history.redo(entry => captureHistory(Object.keys(entry.documents)));
     if (!next) return;
-    undoStack.current.push(captureHistory(Object.keys(next.documents)));
     restoreHistory(next);
   }
 
@@ -1158,7 +1106,7 @@ function App() {
       for(const photo of photos) {
         const key=project.session.templateSnapshotByPath?.[photo.path];
         if(!key || templateSnapshotByPhoto[photo.id])continue;
-        for(const entry of [...undoStack.current,...redoStack.current])if(entry.templates[photo.id]===templateByPhoto[photo.id] && !entry.snapshotRefs[photo.id])entry.snapshotRefs[photo.id]=key;
+        history.updateEntries(entry => { if(entry.templates[photo.id]===templateByPhoto[photo.id] && !entry.snapshotRefs[photo.id])entry.snapshotRefs[photo.id]=key; });
       }
       const info={id:project.id,name:project.name,path:destination,savedDigest:digest};
       setTemplateSnapshots(current=>({...current,...project.session.templateSnapshots}));
