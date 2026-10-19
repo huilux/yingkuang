@@ -19,7 +19,7 @@
   const point=t.screen(ctx,node);t.mouse(ctx.content,'mousedown',point);t.mouse(window,'mouseup',point,0);await t.frame();
   const selected=host.querySelectorAll('.layer-row.selected').length;t.assert(selected>0,'Select a visible watermark before opening picker');
   const trigger=[...host.querySelectorAll('button')].find(button=>button.textContent.includes('添加参数'));
-  const open=async()=>{trigger.click();await t.waitFor(()=>host.querySelector('.layer-add-menu'),'Picker did not open');await t.frame();return host.querySelector('[aria-label="搜索元数据参数"]');};
+  const open=async()=>{trigger.click();await t.waitFor(()=>host.querySelector('.layer-add-menu'),'Picker did not open');await t.frame();return host.querySelector('[aria-label="搜索水印元素"]');};
   let input=await open();t.assert(document.activeElement===input,'Search did not receive focus');
   key(input,'Escape');await t.frame();
   t.assert(!host.querySelector('.layer-add-menu') && document.activeElement===trigger && trigger.getAttribute('aria-expanded')==='false','Escape did not close and restore focus');
@@ -29,11 +29,11 @@
   input=await open();const outside=host.querySelector('#tab-template');outside.focus();await t.frame();
   t.assert(!host.querySelector('.layer-add-menu') && document.activeElement===outside,'Leaving picker did not close it or stole outside focus');
   input=await open();t.change(input,'NOT-A-PARAMETER');await t.frame();
-  t.assert(host.querySelector('.parameter-picker-empty') && !host.querySelector('.layer-add-options button'),'Empty search is not explained');
+  t.assert(host.querySelector('.parameter-picker-empty') && !host.querySelector('.layer-add-options [data-parameter-source]'),'Empty search is not explained');
   [...host.querySelectorAll('.layer-add-menu button')].find(b=>b.textContent==='清除搜索').click();await t.frame();
   t.assert(input.value==='' && document.activeElement===input,'Clearing search did not recover focus and options');
   key(input,'ArrowDown');await t.frame();
-  let options=[...host.querySelectorAll('.layer-add-options button')];
+  let options=[...host.querySelectorAll('.layer-add-options [data-parameter-source]')];
   t.assert(document.activeElement===options[0],'Search ArrowDown did not reach first option');
   const menu=host.querySelector('.layer-add-menu'),panel=host.querySelector('.inspector-panel');
   t.assert(menu.getBoundingClientRect().left>=panel.getBoundingClientRect().left && menu.getBoundingClientRect().right<=panel.getBoundingClientRect().right,'Picker is clipped by inspector');
@@ -44,7 +44,7 @@
   t.assert(rect.top>=list.top-1 && rect.bottom<=list.bottom+1,'Focused last option is obscured');
   key(document.activeElement,'Home');await t.frame();t.assert(document.activeElement===options[0],'Home did not return to first option');
   key(document.activeElement,'ArrowUp');await t.frame();t.assert(document.activeElement===input,'ArrowUp did not return to search');
-  t.change(input,'自定义文字');await t.frame();options=[...host.querySelectorAll('.layer-add-options button')];
+  t.change(input,'自定义文字');await t.frame();options=[...host.querySelectorAll('.layer-add-options [data-parameter-source]')];
   t.assert(options.length===1,'Custom text search has wrong results');
   const before=host.querySelectorAll('.layer-row').length;
   key(input,'ArrowDown');await t.frame();document.activeElement.click();await t.frame();
