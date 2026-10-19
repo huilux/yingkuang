@@ -26,6 +26,7 @@ else:
     checks.append("layer-groups-regression.js")
     checks.append("inspector-layout-regression.js")
     checks.append("control-sizing-regression.js")
+    checks.append("button-alignment-regression.js")
     checks.append("parameter-categories-regression.js")
     checks.append("inspector-navigation-regression.js")
     checks.append("numeric-input-regression.js")
