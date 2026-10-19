@@ -22,7 +22,8 @@
     "photo-crop-regression.js",
     "photo-rotation-regression.js",
     "ime-input-regression.js",
-    "interface-settings-regression.js"
+    "interface-settings-regression.js",
+    "batch-sync-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",
