@@ -1,3 +1,4 @@
+import { PhotoFilterFields } from "./PhotoFilters";
 import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
 import { freezeExportText } from "./browser-export-text";
 import { BatchSyncDialog } from "./BatchSyncDialog";
@@ -52,7 +53,7 @@ import { migrateSessionTemplateReferences, parseSession, relocateSessionPath, ty
 import {appendTemplateReferenceMigration,templateReferenceEpoch} from "./template-references";
 import { Modal } from "./Modal";
 import { ResultPreview } from "./ResultPreview";
-import { emptyPhotoFilter, filterPhotos, selectVisiblePhotos, type PhotoDirection, type PhotoFilter } from "./photo-filter";
+import { emptyPhotoFilter, filterPhotos, photoFilterActive, selectPhotoRange, selectVisiblePhotos, type PhotoFilter } from "./photo-filter";
 import { ExportElapsed } from "./ExportElapsed";
 import { StorageRecoveryDialog, type StorageRecovery } from "./StorageRecoveryDialog";
 import { TemplateManager } from "./TemplateManager";
@@ -195,6 +196,7 @@ function App() {
   const [withProfile]=useState(createProfiledPhotos);
   const photos = useMemo(() => withProfile(sourcePhotos,profile), [sourcePhotos,profile,withProfile]);
   const [showPersonalProfile,setShowPersonalProfile] = useState(false);
+  const selectionAnchor=useRef<string|undefined>(undefined);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>(emptyPhotoFilter);
   const [activeId, setActiveId] = useState(isNative ? "" : demoPhoto.id);
   const [checkedIds, setCheckedIds] = useState<string[]>(isNative ? [] : [demoPhoto.id]);
@@ -326,7 +328,8 @@ function App() {
   const visiblePhotos = useMemo(() => filterPhotos(photos, photoFilter), [photos, photoFilter]);
   const visiblePhotoIds = new Set(visiblePhotos.map(photo => photo.id));
   const visiblePhotoPaths = new Set(visiblePhotos.map(photo => photo.path));
-  const filtersActive = !!photoFilter.query.trim() || photoFilter.direction !== "all";
+  const filtersActive = photoFilterActive(photoFilter);
+  useEffect(()=>{selectionAnchor.current=undefined;},[photoFilter]);
   const visibleSelectedCount = visiblePhotos.filter(photo => checkedSet.has(photo.id)).length;
   const hiddenSelectedCount = selectedCount - visibleSelectedCount;
   const pendingHiddenCount = pendingRemoval?.ids.filter(id => !visiblePhotoIds.has(id)).length ?? 0;
@@ -906,8 +909,10 @@ function App() {
     setSelectedLayerIds([]);
   }
 
-  function toggleChecked(id: string) {
-    setCheckedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  function toggleChecked(id: string,range=false) {
+    const anchor=selectionAnchor.current;
+    setCheckedIds(current=>selectPhotoRange(current,visiblePhotos.map(photo=>photo.id),range?anchor:undefined,id,!current.includes(id)));
+    if(!range||!anchor)selectionAnchor.current=id;
   }
 
   function removePhotos(ids: string[], missingPaths: string[]) {
@@ -1505,10 +1510,7 @@ function App() {
             <label className="library-template-select"><span>新照片使用模板</span><SelectControl aria-label="新照片使用模板" value={defaultTemplateId} onChange={(event) => setDefaultTemplateId(event.currentTarget.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</SelectControl><small>仅影响之后导入的照片</small></label>
             {!!photos.length && <details className="photo-filters">
               <summary>查找与筛选{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}</summary>
-              <div className="photo-filter-fields">
-                <label>文件名<input type="search" aria-label="搜索照片文件名" placeholder="输入文件名" value={photoFilter.query} onChange={event => { const query = event.currentTarget.value; setPhotoFilter(current => ({ ...current, query })); }} /></label>
-                <label>方向<SelectControl aria-label="筛选照片方向" value={photoFilter.direction} onChange={event => { const direction = event.currentTarget.value as PhotoDirection; setPhotoFilter(current => ({ ...current, direction })); }}><option value="all">全部方向</option><option value="landscape">横图</option><option value="portrait">竖图</option><option value="square">方图</option></SelectControl></label>
-              </div>
+              <PhotoFilterFields value={photoFilter} onChange={setPhotoFilter} />
             </details>}
             {filtersActive && <div className="photo-filter-status"><p role="status">显示 {visiblePhotos.length} / {photos.length} 张{activePhoto && !visiblePhotoIds.has(activePhoto.id) ? "，当前编辑照片在筛选外" : ""}</p><button type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>}
             <div className="photo-selection-summary"><strong>已勾选 {selectedCount} / {photos.length}</strong><span>{hiddenSelectedCount ? `含筛选外 ${hiddenSelectedCount} 张` : "用于批量应用与导出"}</span></div>
@@ -1526,7 +1528,7 @@ function App() {
               <button className="library-empty" type="button" onClick={() => handleImport()}><ImageSquare /><strong>还没有照片</strong><span>添加照片或导入整个文件夹</span></button>
             ) : <div className="photo-filter-empty"><strong>没有匹配的照片</strong><p>试试缩短文件名，或清除方向筛选。</p></div>} renderPhoto={photo=>(
               <div key={photo.id} className={`photo-row ${photo.id === activePhoto?.id ? "active" : ""} ${checkedSet.has(photo.id) ? "checked" : ""}`}>
-                <button type="button" className="photo-check-button" aria-label={`${checkedSet.has(photo.id) ? "取消勾选" : "勾选"} ${photo.fileName}`} aria-pressed={checkedSet.has(photo.id)} onClick={() => toggleChecked(photo.id)}><span className="check-control">{checkedSet.has(photo.id) && <Check weight="bold" />}</span></button>
+                <button type="button" className="photo-check-button" aria-label={`${checkedSet.has(photo.id) ? "取消勾选" : "勾选"} ${photo.fileName}`} aria-pressed={checkedSet.has(photo.id)} onClick={event => toggleChecked(photo.id,event.shiftKey)}><span className="check-control">{checkedSet.has(photo.id) && <Check weight="bold" />}</span></button>
                 <button type="button" className="photo-open-button" aria-label={`预览 ${photo.fileName}`} aria-current={photo.id === activePhoto?.id ? "true" : undefined} onClick={() => activatePhoto(photo.id)}><img src={photo.thumbnailDataUrl} alt="" loading="lazy" decoding="async" /><span className="photo-row-copy"><strong title={photo.fileName}>{photo.fileName}</strong><small>{formatPixels(photo)}</small></span></button>
               </div>
             )}/>
