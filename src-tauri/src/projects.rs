@@ -72,6 +72,81 @@ pub async fn write_project_file(path: String, content: String) -> Result<(), Str
         .map_err(|error| format!("保存项目任务异常结束：{error}"))?
 }
 
+// Build in a new directory: failures drop only our temporary copy, never originals.
+fn portable_project(parent: &Path, content: &str) -> Result<String, String> {
+    validate_project(content)?;
+    let mut value: serde_json::Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
+    let paths: Vec<String> = value["session"]["paths"]
+        .as_array()
+        .ok_or("照片清单无效")?
+        .iter()
+        .map(|path| path.as_str().unwrap().to_string())
+        .collect();
+    let folder = tempfile::Builder::new()
+        .prefix("Yingkuang-project-")
+        .tempdir_in(parent)
+        .map_err(|e| format!("无法创建便携项目：{e}"))?;
+    std::fs::create_dir(folder.path().join("photos")).map_err(|e| e.to_string())?;
+    for (index, source) in paths.iter().enumerate() {
+        let original = Path::new(source);
+        let extension = original
+            .extension()
+            .and_then(|part| part.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if !["jpg", "jpeg", "png"].contains(&extension.as_str()) || !original.is_file() {
+            return Err(format!("原图不可用：{source}"));
+        }
+        let relative = format!("photos/{:05}.{extension}", index + 1);
+        std::fs::copy(original, folder.path().join(&relative))
+            .map_err(|e| format!("复制原图失败：{e}"))?;
+        let session = &mut value["session"];
+        session["paths"][index] = relative.clone().into();
+        if session["activePath"] == *source {
+            session["activePath"] = relative.clone().into();
+        }
+        if let Some(checked) = session["checkedPaths"].as_array_mut() {
+            for path in checked {
+                if path == source {
+                    *path = relative.clone().into();
+                }
+            }
+        }
+        for key in [
+            "documentsByPath",
+            "overridesByPath",
+            "templateIdsByPath",
+            "dimensionsByPath",
+            "cropsByPath",
+            "templateSnapshotByPath",
+        ] {
+            if let Some(map) = session[key].as_object_mut()
+                && let Some(entry) = map.remove(source)
+            {
+                map.insert(relative.clone(), entry);
+            }
+        }
+    }
+    // Output settings refer to the old machine. Ask for a directory after moving.
+    if let Some(settings) = value["session"]["exportSettings"].as_object_mut() {
+        settings.insert("directory".into(), "".into());
+    }
+    let file = folder.path().join("project.yingkuang.json");
+    write_project(
+        &file,
+        &serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
+    )?;
+    let result = file.to_string_lossy().into_owned();
+    let _ = folder.keep();
+    Ok(result)
+}
+#[tauri::command]
+pub async fn write_portable_project(directory: String, content: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || portable_project(Path::new(&directory), &content))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +169,36 @@ mod tests {
         assert_eq!(std::fs::read(&photo).unwrap(), b"original");
         assert!(write_project(&root.path().join("absent/test.yingkuang.json"), &source).is_err());
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn portable_copy_rewrites_all_references_and_cleans_failures() {
+        let root = tempfile::tempdir().unwrap();
+        let original = root.path().join("a.jpg");
+        std::fs::write(&original, b"original").unwrap();
+        let source = original.to_string_lossy().to_string();
+        let mut value: serde_json::Value = serde_json::from_str(&project()).unwrap();
+        value["session"] = serde_json::json!({"paths":[source],"activePath":source,"checkedPaths":[source],"documentsByPath":{source.clone():{"frame":1}},"exportSettings":{"directory":"old"}});
+        let file = portable_project(root.path(), &value.to_string()).unwrap();
+        let copied: serde_json::Value =
+            serde_json::from_str(&read_project(Path::new(&file)).unwrap()).unwrap();
+        assert_eq!(copied["session"]["paths"][0], "photos/00001.jpg");
+        assert_eq!(copied["session"]["activePath"], "photos/00001.jpg");
+        assert_eq!(copied["session"]["checkedPaths"][0], "photos/00001.jpg");
+        assert_eq!(
+            copied["session"]["documentsByPath"]["photos/00001.jpg"]["frame"],
+            1
+        );
+        assert_eq!(copied["session"]["exportSettings"]["directory"], "");
+        assert_eq!(
+            std::fs::read(Path::new(&file).parent().unwrap().join("photos/00001.jpg")).unwrap(),
+            b"original"
+        );
+        value["session"]["paths"] = serde_json::json!([source, "missing.jpg"]);
+        let count = std::fs::read_dir(root.path()).unwrap().count();
+        assert!(portable_project(root.path(), &value.to_string()).is_err());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), count);
+        assert_eq!(std::fs::read(original).unwrap(), b"original");
     }
 
     #[test]

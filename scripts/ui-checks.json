@@ -24,7 +24,8 @@
     "ime-input-regression.js",
     "interface-settings-regression.js",
     "batch-sync-regression.js",
-    "smart-text-regression.js"
+    "smart-text-regression.js",
+    "project-migration-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",

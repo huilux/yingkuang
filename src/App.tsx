@@ -1,3 +1,4 @@
+import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
 import { freezeExportText } from "./browser-export-text";
 import { BatchSyncDialog } from "./BatchSyncDialog";
 import { synchronizeDocument, type BatchSyncOptions } from "./batch-sync";
@@ -13,7 +14,7 @@ import { profileFields } from "./personal-profile";
 import { CropLoading } from "./CropLoading";
 import { WindowChrome } from "./WindowChrome";
 import { SelectControl } from "./SelectControl";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -65,7 +66,7 @@ import { moveSelection, type AlignReference, type ArrangeAction, type LayerPatch
 import { groupLayers, groupMembers, pruneLayerGroups, selectGroupedLayer, selectedGroup, selectionLocked, ungroupLayers } from "./layer-groups";
 import { commitArrangement, hasLayoutRules, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
 import { reorientBrowserTemplateDocument, resolveBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
-import { ensureFontsLoaded } from "./font-library";
+import { ensureFontsLoaded, fontSnapshot, subscribeFonts } from "./font-library";
 import { isVisible } from "./canvas-camera";
 import { retainBrowserPhoto, releaseBrowserPhoto, releaseBrowserPhotos } from "./use-editor-photo";
 import {
@@ -223,6 +224,8 @@ function App() {
   const [projectBusy,setProjectBusy] = useState(false);
   const [projectReading,setProjectReading] = useState(false);
   const [workspaceEpoch,setWorkspaceEpoch] = useState(0);
+  const projectFonts=useSyncExternalStore(subscribeFonts,fontSnapshot);
+  const [directoryRelink,setDirectoryRelink]=useState<{pairs:{oldPath:string;photo:PhotoAsset}[];unresolved:number}>();
   const [projectStatus,setProjectStatus] = useState("");
   const projectCancelRequested=useRef(false);
   const [projectError,setProjectError] = useState("");
@@ -528,35 +531,58 @@ function App() {
     }
   }
 
-  function confirmReplacementPhoto() {
-    if (!pendingRelink) return;
-    const { oldPath, photo: inspected } = pendingRelink;
-    try {
-      if (photos.some(photo => photo.path === inspected.path || photo.id === inspected.id)) throw new Error("所选照片已在当前批次中");
-      const saved = relocateSessionPath(restoredSession.current, oldPath, inspected.path);
-      const photo = { ...inspected, overrides: saved.overridesByPath?.[inspected.path], crop: saved.cropsByPath?.[inspected.path] };
-      const templateId = saved.templateIdsByPath?.[photo.path] ?? defaultTemplateId;
-      const snapshotKey=saved.templateSnapshotByPath?.[photo.path];
-      const template = (snapshotKey?saved.templateSnapshots?.[snapshotKey]:undefined) ?? templates.find(template => template.id === templateId) ?? templates[0];
-      const document = saved.documentsByPath?.[photo.path] ?? (template ? documentFromTemplate(template, photo) : createDefaultDocument());
-      commitTransaction();
-      restoredSession.current = saved;
-      setDocuments(current => ({ ...current, [photo.id]: cloneDocument(document) }));
-      setTemplateByPhoto(current => ({ ...current, [photo.id]: snapshotKey?templateId:template?.id ?? defaultTemplateId }));
-      if(snapshotKey)setTemplateSnapshotByPhoto(current=>({...current,[photo.id]:snapshotKey}));
-      const order = new Map(saved.paths.map((path, index) => [path, index]));
-      setPhotos(current => [...current, photo].sort((a, b) => (order.get(a.path) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.path) ?? Number.MAX_SAFE_INTEGER)));
-      if (saved.checkedPaths?.includes(photo.path)) setCheckedIds(current => [...new Set([...current, photo.id])]);
-      setMissingPhotos(current => current.filter(item => item.path !== oldPath));
-      setActiveId(photo.id);
-      setPhotoFilter(emptyPhotoFilter);
-      setSelectedLayerIds([]);
-      setPendingRelink(null);
-      setMessage(`已重新定位 ${photo.fileName}，原排版和手动文字已恢复，请检查画面`);
-    } catch (error) {
-      setPendingRelink(null);
-      setRelinkError({ path: oldPath, message: `重新定位失败：${String(error)}` });
+  function restoreRelocatedPhotos(pairs:{oldPath:string;photo:PhotoAsset}[]) {
+    if(!pairs.length)return;
+    let saved=captureSession();const ids=new Set(photos.map(photo=>photo.id));
+    for(const pair of pairs){if(ids.has(pair.photo.id))throw new Error("所选照片已在当前批次中");ids.add(pair.photo.id);saved=relocateSessionPath(saved,pair.oldPath,pair.photo.path);}
+    const additions=pairs.map(({photo})=>({...photo,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]}));
+    const nextDocuments={...documents},nextTemplates={...templateByPhoto},nextRefs={...templateSnapshotByPhoto};
+    for(const photo of additions){
+      const templateId=saved.templateIdsByPath?.[photo.path]??defaultTemplateId,key=saved.templateSnapshotByPath?.[photo.path];
+      const template=(key?saved.templateSnapshots?.[key]:undefined)??templates.find(template=>template.id===templateId)??templates[0];
+      nextDocuments[photo.id]=cloneDocument(saved.documentsByPath?.[photo.path]??(template?documentFromTemplate(template,photo):createDefaultDocument()));
+      nextTemplates[photo.id]=templateId;if(key)nextRefs[photo.id]=key;
     }
+    commitTransaction();clearHistory();restoredSession.current=saved;
+    setDocuments(nextDocuments);setTemplateByPhoto(nextTemplates);setTemplateSnapshotByPhoto(nextRefs);
+    const order=new Map(saved.paths.map((path,index)=>[path,index]));
+    setPhotos(current=>[...current,...additions].sort((a,b)=>(order.get(a.path)??Infinity)-(order.get(b.path)??Infinity)));
+    setCheckedIds(current=>[...new Set([...current,...additions.filter(photo=>saved.checkedPaths?.includes(photo.path)).map(photo=>photo.id)])]);
+    setMissingPhotos(current=>current.filter(item=>!pairs.some(pair=>pair.oldPath===item.path)));
+    setActiveId(additions[0].id);setPhotoFilter(emptyPhotoFilter);setSelectedLayerIds([]);
+    setMessage(`已重新定位 ${pairs.length} 张照片，原排版、裁切和文字已恢复，请检查画面`);
+  }
+  function confirmReplacementPhoto() {
+    if(!pendingRelink)return;
+    try{restoreRelocatedPhotos([{oldPath:pendingRelink.oldPath,photo:pendingRelink.photo}]);}
+    catch(error){setRelinkError({path:pendingRelink.oldPath,message:`重新定位失败：${String(error)}`});}
+    setPendingRelink(null);
+  }
+  async function locateProjectDirectory(){
+    if(importBusy.current||exportBusy.current)return;
+    importBusy.current=true;setProjectBusy(true);setProjectReading(true);setProjectError("");setDirectoryRelink(undefined);projectCancelRequested.current=false;
+    try{
+      const directory=await open({directory:true,multiple:false,title:"选择移动后的原图目录"});if(typeof directory!=="string")return;
+      setProjectStatus("正在匹配目录中的原图…");
+      const paths=await invoke<string[]>("list_image_files",{directory});
+      const match=matchRelocationPaths(missingPhotos.map(photo=>photo.path),paths,photos.map(photo=>photo.path));
+      const report=await inspectPhotoPaths(match.matches.map(pair=>pair.newPath),path=>invoke<InspectReport>("inspect_images_resilient",{paths:[path]}),{cancelled:()=>projectCancelRequested.current,onProgress:(done,total)=>setProjectStatus(`正在核对原图 ${done}/${total}…`)});
+      if(!report||projectCancelRequested.current)return;
+      const pairs=validateRelocationDimensions(captureSession(),match.matches.flatMap(pair=>{const photo=report.items.find(photo=>photo.path===pair.newPath);return photo?[{oldPath:pair.oldPath,photo}]:[];}));
+      setDirectoryRelink({pairs,unresolved:missingPhotos.length-pairs.length});setProjectStatus("");
+    }catch(error){setProjectError(String(error));}finally{importBusy.current=false;setProjectBusy(false);setProjectReading(false);if(projectCancelRequested.current)setProjectStatus("已停止匹配，当前工作保持不变");}
+  }
+  async function savePortableProject(name:string){
+    if(importBusy.current||exportBusy.current)return;
+    importBusy.current=true;setProjectBusy(true);setProjectError("");
+    try{
+      const directory=await open({directory:true,multiple:false,title:"选择便携项目的保存目录"});if(typeof directory!=="string")return;
+      const project=createPhotoProject(captureSession(),templates,name,projectInfo?.id);
+      setProjectStatus("正在复制原图，请保持窗口开启…");
+      const path=await invoke<string>("write_portable_project",{directory,content:JSON.stringify(project)});
+      setProjectStatus(`便携项目已保存：${path}`);
+    }catch(error){setProjectError(`便携项目保存失败：${String(error)}`);setProjectStatus("");}
+    finally{importBusy.current=false;setProjectBusy(false);}
   }
 
   function clearHistory() {
@@ -1191,7 +1217,7 @@ function App() {
   }, [closeAfterWork, exportRunning, exportChecking, projectBusy, loadState]);
 
   async function preparePhotoProject(path: string, cancelled = () => false): Promise<PreparedProject | undefined> {
-    const project=parsePhotoProject(await invoke<string>("read_project_file",{path}));
+    const project=resolveProjectLocations(parsePhotoProject(await invoke<string>("read_project_file",{path})),path);
     if(cancelled())return;
     setProjectStatus(`正在检查原图 0/${project.session.paths.length}…`);
     const report=await inspectPhotoPaths(project.session.paths,sourcePath=>invoke<InspectReport>("inspect_images_resilient",{paths:[sourcePath]}),{
@@ -1570,7 +1596,7 @@ function App() {
       </main>
 
       {showTemplateManager && <TemplateManager templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onDefaultChange={setDefaultTemplateId} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
-      {showProjectDialog && <ProjectDialog project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>{const next=recentProjectsRef.current.filter(item=>item.path!==path);recentProjectsRef.current=next;setRecentProjects(next);try{localStorage.setItem(recentProjectsKey,JSON.stringify(next));}catch{storageError("projects","最近项目列表未能保存，项目文件保持不变。");}}} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>setShowProjectDialog(false)} />}
+      {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];}),...Object.values(templateSnapshots).flatMap(template=>Object.values(template.layouts))],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length)} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>{const next=recentProjectsRef.current.filter(item=>item.path!==path);recentProjectsRef.current=next;setRecentProjects(next);try{localStorage.setItem(recentProjectsKey,JSON.stringify(next));}catch{storageError("projects","最近项目列表未能保存，项目文件保持不变。");}}} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>setShowProjectDialog(false)} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
       {showBatchSync && <BatchSyncDialog count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onClose={()=>setShowBatchSync(false)} />}
       {interfaceSettings.open && <InterfaceSettingsDialog settings={interfaceSettings} />}

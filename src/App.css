@@ -979,3 +979,7 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .smart-text-controls > summary { cursor: pointer; margin-bottom: 8px; }
 .smart-text-controls > .field, .smart-text-controls > .check-field { margin: 8px 0; }
 .smart-text-controls .field-hint { overflow-wrap: anywhere; white-space: pre-wrap; }
+.project-dependencies { border-top:1px solid var(--border); margin-top:16px; padding-top:12px; }
+.dependency-path { overflow-wrap:anywhere; }
+.directory-relink { border:1px solid var(--border); padding:10px; margin-top:12px; }
+.directory-relink button { margin:4px; }
