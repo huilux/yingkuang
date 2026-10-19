@@ -92,6 +92,7 @@ const CropEditor = lazy(() => import("./CropEditor"));
 
 const isNative = "__TAURI_INTERNALS__" in window;
 const sessionKey = "yingkuang-session-v2";
+const emptyExportBatch: ReturnType<typeof buildPresetBatch> = {jobs:[],issues:[],plan:{items:[],issues:[],sampleFileName:"",sampleDimensions:"",estimatedPixels:0}};
 // GTK file filters use case-sensitive globs; camera extensions often arrive uppercase.
 const imageExtensions = ["jpg", "jpeg", "png"].flatMap(extension =>
   Array.from({ length: 2 ** extension.length }, (_, mask) =>
@@ -257,6 +258,10 @@ function App() {
   const exportBusy = useRef(false);
   const restoredSession = useRef<SessionSnapshot>({ paths: [] });
   const sessionWriteBlocked = useRef(false);
+  const pendingSessionSave = useRef<(() => void) | null>(null);
+  const sessionSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sessionDigestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sessionSaveEpoch = useRef(0);
   const [missingPhotos, setMissingPhotos] = useState<Array<{ path: string; reason: string }>>([]);
   const [pendingRelink, setPendingRelink] = useState<{ oldPath: string; photo: PhotoAsset } | null>(null);
   const [relinkError, setRelinkError] = useState<{ path: string; message: string } | null>(null);
@@ -465,16 +470,42 @@ function App() {
     return snapshot;
   }
 
+  function flushSessionSave() {
+    clearTimeout(sessionSaveTimer.current);
+    const persist = pendingSessionSave.current;
+    pendingSessionSave.current = null;
+    persist?.();
+  }
+
   useEffect(() => {
     if (!isNative || !sessionReady || loadState === "loading" || sessionWriteBlocked.current) return;
-    const snapshot = captureSession();
-    let alive=true;
-    const dirtyTimer=projectInfo?.savedDigest?setTimeout(()=>{void projectDigest(snapshot).then(digest=>{if(alive)setProjectDirty(digest!==projectInfo.savedDigest);}).catch(()=>{if(alive)setProjectDirty(true);});},300):undefined;
-    if(!projectInfo?.savedDigest)setProjectDirty(snapshot.paths.length>0);
-    try { localStorage.setItem(sessionKey, JSON.stringify(snapshot)); restoredSession.current = snapshot; storageError("session", ""); }
-    catch { storageError("session", "当前工作尚未自动保存，请检查可用存储空间；原有记录仍保留。"); }
-    return ()=>{alive=false;clearTimeout(dirtyTimer);};
+    pendingSessionSave.current = () => {
+      const snapshot = captureSession();
+      const epoch = ++sessionSaveEpoch.current;
+      clearTimeout(sessionDigestTimer.current);
+      if (projectInfo?.savedDigest) sessionDigestTimer.current = setTimeout(() => {
+        void projectDigest(snapshot).then(digest => {
+          if (epoch === sessionSaveEpoch.current) setProjectDirty(digest !== projectInfo.savedDigest);
+        }).catch(() => { if (epoch === sessionSaveEpoch.current) setProjectDirty(true); });
+      }, 300);
+      else setProjectDirty(snapshot.paths.length > 0);
+      try { localStorage.setItem(sessionKey, JSON.stringify(snapshot)); restoredSession.current = snapshot; storageError("session", ""); }
+      catch { storageError("session", "当前工作尚未自动保存，请检查可用存储空间；原有记录仍保留。"); }
+    };
+    // Slider frames only update the active document. Serialize once at gesture
+    // completion (or after input has been idle), rather than once per frame.
+    if (transactionStart.current) {
+      clearTimeout(sessionSaveTimer.current);
+      sessionSaveTimer.current = setTimeout(flushSessionSave, 400);
+    } else flushSessionSave();
+    return () => clearTimeout(sessionSaveTimer.current);
   }, [activePhoto?.path, checkedIds, documents, exportSettings, photos, sessionReady, loadState, templateByPhoto, missingPhotos,templateSnapshots,templateSnapshotByPhoto,projectInfo]);
+
+  useEffect(() => () => {
+    flushSessionSave();
+    clearTimeout(sessionDigestTimer.current);
+    sessionSaveEpoch.current++;
+  }, []);
 
   function retryDefaultTemplateSave() {
     try { localStorage.setItem(defaultTemplateKey, defaultTemplateId); storageError("defaultTemplate", ""); }
@@ -628,6 +659,7 @@ function App() {
     if (!before) return;
     if (JSON.stringify(before) !== JSON.stringify(captureHistory(Object.keys(before.documents)))) pushHistory(before);
     transactionStart.current = null;
+    flushSessionSave();
   }
 
   function undo() {
@@ -1306,7 +1338,7 @@ function App() {
     setShowExport(true);
   }
 
-  const exportBatchPlan = useMemo(() => buildPresetBatch({
+  const exportBatchPlan = useMemo(() => showExport ? buildPresetBatch({
     photos,
     documents,
     activeId,
@@ -1315,7 +1347,7 @@ function App() {
     templates,
     templateByPhoto,
     templateNamesByPhoto,
-  },exportPresets.presets,selectedExportPresets,false), [activeId, checkedIds, documents, exportSettings, photos, templates, templateByPhoto,templateNamesByPhoto,exportPresets.presets,selectedExportPresets]);
+  },exportPresets.presets,selectedExportPresets,false) : emptyExportBatch, [showExport, activeId, checkedIds, documents, exportSettings, photos, templates, templateByPhoto,templateNamesByPhoto,exportPresets.presets,selectedExportPresets]);
   const exportPlan=exportBatchPlan.plan;
   const hiddenExportCount = filtersActive ? exportPlan.items.filter(item => !visiblePhotoPaths.has(item.path)).length : 0;
   const visibleExportIssues = [
