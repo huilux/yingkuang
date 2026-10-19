@@ -80,7 +80,7 @@
       const expected=doc('range-b.jpg');button('导出当前').click();
       await t.waitFor(()=>host.querySelector('.export-dialog'),'Export dialog missing');
       [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();
-      await t.waitFor(()=>exported,'Export did not receive document');
+      await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export did not receive document');
       const output=exported.items[0].document;
       t.near(output.distributions.find(rule=>rule.axis===axis).range.ratio,.65,'Export lost fixed span',1e-9);
       expected.layers.forEach(layer=>{const actual=output.layers.find(item=>item.id===layer.id);t.near(actual.x,layer.x,'Export x differs from preview',1e-9);t.near(actual.y,layer.y,'Export y differs from preview',1e-9);});

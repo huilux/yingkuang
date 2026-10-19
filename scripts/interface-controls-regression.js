@@ -104,6 +104,8 @@
     t.assert(nativeValue('格式')==='png'&&!host.querySelector('.select-menu'),'Pointer release did not commit the native menu option');
     combo('格式').click();await t.frame();host.querySelector('.select-menu [data-index="0"]').click();await t.frame();
     combo('成品尺寸').focus();await keypress(combo('成品尺寸'),'ArrowDown');await keypress(combo('成品尺寸'),'End');await keypress(combo('成品尺寸'),'Enter');
+    t.assert(nativeValue('成品尺寸')==='exact'&&host.querySelector('[aria-label="精确成品宽度"]')&&host.querySelector('[aria-label="精确成品高度"]'),'End did not select exact dimensions');assertAligned();
+    combo('成品尺寸').focus();await keypress(combo('成品尺寸'),'ArrowDown');await keypress(combo('成品尺寸'),'Home');await keypress(combo('成品尺寸'),'ArrowDown');await keypress(combo('成品尺寸'),'Enter');
     t.assert(nativeValue('成品尺寸')==='long-edge'&&host.querySelector('.export-dialog input[type="number"]'),'Size selection did not reveal long edge');assertAligned();
     const suffix=[...host.querySelectorAll('label')].find(x=>x.textContent.startsWith('文件名后缀')).querySelector('input');
     t.change(suffix,'/');await t.frame();assertAligned();

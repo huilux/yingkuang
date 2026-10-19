@@ -80,7 +80,7 @@
     const settings = snapshot().exportSettings;
     const expected = buildExportPlan({ photos: photos.map(photo => ({ ...photo, crop: snapshot().cropsByPath[photo.path] })), documents: { a: snapshot().documentsByPath['/a.png'], b: snapshot().documentsByPath['/b.png'] }, settings, activeId: 'a', checkedIds: ['a', 'b'] });
     t.assert(host.querySelector('.export-dialog').textContent.includes(expected.sampleDimensions), 'Export preview ignored crop');
-    button('预检并开始导出').click(); await t.waitFor(() => exported, 'Export request missing');
+    button('预检并开始导出').click(); await t.waitFor(() => exported && host.querySelector('.result-dialog'), 'Export request missing');
     t.assert(exported.items[0].crop.width === .25 && exported.items[1].crop.width === .5, 'Export did not freeze each photo crop');
     host.querySelector('.result-dialog [aria-label="关闭"]').click(); await t.frame();
     root.unmount(); root = createRoot(host); root.render(React.createElement(App));

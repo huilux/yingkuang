@@ -58,7 +58,7 @@
       check(card.querySelector('span').textContent===longName&&JSON.stringify(profile)===profileBefore,'Signature display changed stored data');
       const recent=[{name:longName,path:'/projects/'+longName+'.yingkuang.json',updatedAt:1}];
       let opened;
-      await render(React.createElement(ProjectDialog,{dirty:false,busy:false,reading:false,status:'',error:'',recent,onSave:noop,onOpen:path=>{opened=path;},onNew:noop,onRemoveRecent:noop,onCancelRead:noop,onClose:noop}));
+      await render(React.createElement(ProjectDialog,{dependencies:{missingOriginals:0,customFonts:[],personalFields:[]},onLocate:noop,onApplyRelink:noop,onCancelRelink:noop,onPortable:noop,dirty:false,busy:false,reading:false,status:'',error:'',recent,onSave:noop,onOpen:path=>{opened=path;},onNew:noop,onRemoveRecent:noop,onCancelRead:noop,onClose:noop}));
       const recentTitle=host.querySelector('.recent-projects h3'),recentButton=host.querySelector('.recent-projects button'),name=recentButton.querySelector('strong');
       font(recentTitle,12,'Recent projects heading');font(recentButton,12,'Recent project action');
       check(host.querySelector('.compact-dialog-body').scrollWidth<=host.querySelector('.compact-dialog-body').clientWidth+1,'Long project name creates horizontal scrolling');

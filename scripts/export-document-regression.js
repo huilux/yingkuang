@@ -47,7 +47,7 @@
     [...host.querySelectorAll('button')].find(button => button.textContent.includes('导出当前')).click();
     await t.waitFor(() => host.querySelector('[role="dialog"]'), 'Export dialog did not open');
     [...host.querySelectorAll('[role="dialog"] button')].find(button => button.textContent.includes('开始导出')).click();
-    await t.waitFor(() => exported, 'Export IPC was not called');
+    await t.waitFor(() => exported && host.querySelector('.result-dialog'), 'Export IPC was not called');
     const output = exported.items[0].document.layers.find(layer => layer.id === 'brand');
     t.assert(output.customValue === 'LATEST CANVAS' && output.x === 0.42 && output.fontSize === 47,
       `Export received stale document: ${JSON.stringify(output)}`);

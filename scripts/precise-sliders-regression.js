@@ -52,7 +52,7 @@
     t.assert(JSON.stringify(stored())===final&&input('左右基础留白').value==='5.3','Returning to the photo lost the precise edits');
     button('导出当前').click();await t.waitFor(()=>input('JPEG 质量'),'Quality number field missing');await edit('JPEG 质量',85.6);
     t.assert(input('JPEG 质量').value==='86'&&JSON.stringify(stored())===final,'Export quality accepts fractions or changes the background document');
-    button('预检并开始导出').click();await t.waitFor(()=>exported,'Precise document export missing');
+    button('预检并开始导出').click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Precise document export missing');
     t.assert(exported.settings.quality===86&&JSON.stringify(exported.items[0].document)===final,'Export snapshot differs from the precise canvas document');
     return {importedPrecisionPreserved:true,oneUndoPerCommit:true,redo:true,cancelAndBlankSafe:true,boundedInput:true,multiSelection:true,lockGuard:true,frameTenths:true,independentPhotos:true,integerQuality:true,exportSnapshotMatches:true};
   }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}

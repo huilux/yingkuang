@@ -78,7 +78,7 @@
     [...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();
     await t.waitFor(()=>host.querySelector('[role="dialog"]'),'Group export dialog missing');
     [...host.querySelectorAll('[role="dialog"] button')].find(item=>item.textContent.includes('开始导出')).click();
-    await t.waitFor(()=>exported,'Group export did not start');
+    await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Group export did not start');
     for(const layer of exported.items[0].document.layers){const point=layerPosition(layer,geometry),node=ctx.world.findOne(`#${layer.id}`);t.near(point.x,node.x(),'Group export x',.001);t.near(point.y,node.y(),'Group export y',.001);}
     t.assert(host.scrollWidth<=host.clientWidth,'Group controls overflow the window');
     return {groupSelection:true,insideEditing:true,keyboardAndPointerMove:true,lockGuards:true,partialLockCanvasGuard:true,undoRedo:true,restart:true,pixelsUnchanged:true,exportCoordinates:true};

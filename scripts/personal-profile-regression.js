@@ -58,7 +58,7 @@
     root.unmount();root=createRoot(host);root.render(React.createElement(App));await t.waitFor(()=>host.querySelector('.design-canvas'),'Profile restart missing');
     const restored=await t.context(host);await t.waitFor(()=>restored.world.findOne('#profileName').findOne('Text').text()==='Ada 123','Profile did not survive restart');
     await openExport();[...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();
-    await t.waitFor(()=>exported,'Profile export missing');
+    await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Profile export missing');
     t.assert(exported.items[0].overrides.profileName==='Ada 123','Exported name differs from canvas');
     t.assert(exported.items[0].overrides.signatureImage===stored.signatures[0].dataUrl,'Exported PNG differs from canvas');
     t.assert(host.scrollWidth<=host.clientWidth,'Profile controls overflow window');

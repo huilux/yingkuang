@@ -9,7 +9,7 @@
   const {builtInTemplates}=await import('/src/builtin-template-catalog.ts');
   const {ensureFontsLoaded}=await import('/src/font-library.ts');
   const {resolveBrowserLayout,reorientBrowserTemplateDocument}=await import('/src/browser-layout.ts');
-  const {calculateGeometry,layerPosition}=await import('/src/editor-model.ts');
+  const {calculateGeometry,layerPosition,resolveLayerText}=await import('/src/editor-model.ts');
   const templates=builtInTemplates(),template=templates.find(item=>item.id==='wide-float');
   await ensureFontsLoaded([...new Set(templates.flatMap(item=>Object.values(item.layouts).flatMap(doc=>doc.layers.map(layer=>layer.fontFamily))))]);
   const sample=document.createElement('canvas');sample.width=640;sample.height=480;
@@ -46,6 +46,17 @@
   // A saved layout can be resolved again on undo/restart. Ignore differences
   // far below a screen pixel, while comparing every layout/style/rule field.
   const comparable=doc=>JSON.stringify(doc,(_key,value)=>typeof value==='number'?Math.round(value*1e9)/1e9:value);
+  // Export freezes visible EXIF labels into literals. Verify their actual text
+  // independently, then compare every geometry/style/rule field with the author document.
+  const exportComparable=(actual,author,p)=>{
+    const result=structuredClone(actual);
+    for(const layer of result.layers){const expected=author.layers.find(item=>item.id===layer.id);t.assert(expected,'Export added an unexpected layer');
+      if(expected.visible&&(expected.region==='canvas'||author.regions[expected.region].enabled)&&expected.source!=='signatureImage'){
+        t.assert(layer.source==='custom'&&layer.customValue===resolveLayerText(expected,p).replace(/\r\n?/g,'\n'),'Export changed the frozen metadata text');
+        layer.source=expected.source;layer.customValue=expected.customValue;
+      }
+    }return comparable(result);
+  };
   const button=(label,scope=host)=>scope.querySelector(`button[aria-label="${label}"]`);
   const textButton=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
   const card=()=>[...host.querySelectorAll('.template-card')].find(item=>item.querySelector('strong')?.textContent===template.name);
@@ -91,8 +102,8 @@
     button('关闭成品预览').click();await t.frame();
     textButton('导出当前').click();await t.frame();
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();
-    await t.waitFor(()=>exported,'Export missing');
-    t.assert(comparable(exported.items[0].document)===comparable(automatic),'Export does not use automatic portrait layout');
+    await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export missing');
+    t.assert(exportComparable(exported.items[0].document,automatic,rotatedPhoto)===comparable(automatic),'Export does not use automatic portrait layout');
     t.assert(exported.items[0].crop.rotation===90,'Export lost the rotation');
     assertNodes(editor,exported.items[0].document,rotatedPhoto,'Export positions');
     button('关闭',host.querySelector('.result-dialog')).click();await t.frame();
@@ -126,8 +137,8 @@
     button('打开成品预览').click();await t.waitFor(()=>host.querySelector('.result-preview-dialog'),'Ungrouped preview missing');
     assertNodes(await t.context(host.querySelector('.result-preview-dialog')),ungrouped,photo,'Ungrouped preview');button('关闭成品预览').click();await t.frame();
     exported=undefined;textButton('导出当前').click();await t.frame();
-    [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported,'Ungrouped export missing');
-    t.assert(comparable(exported.items[0].document)===comparable(ungrouped),'Export restored groups or changed the ungrouped layout');
+    [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Ungrouped export missing');
+    t.assert(exportComparable(exported.items[0].document,ungrouped,photo)===comparable(ungrouped),'Export restored groups or changed the ungrouped layout');
     assertNodes(ungroupedEditor,exported.items[0].document,photo,'Ungrouped export positions');
     return{measuredCases,landscapeToPortrait:true,portraitToLandscape:true,reapplyUnchanged:true,sourceDocumentsPreserved:true,undoRedoTogether:true,mainPreviewAndExport:true,restart:true,ungroupAcrossOrientations:true,ungroupUndoRedo:true,ungroupMainPreviewAndExport:true};
   }finally{root.unmount();host.remove();clearMocks();for(const[key,value]of saved)value===null?localStorage.removeItem(key):localStorage.setItem(key,value);}

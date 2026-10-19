@@ -103,7 +103,7 @@
         await t.waitFor(()=>host.querySelector('.design-canvas'),'Restored line editor missing');await selectAll();ctx=await t.context(host);assertLine(ctx);
         [...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();
         await t.waitFor(()=>host.querySelector('[role="dialog"]'),'Line export dialog missing');
-        [...host.querySelectorAll('[role="dialog"] button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported,'Aligned document was not exported');
+        [...host.querySelectorAll('[role="dialog"] button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Aligned document was not exported');
         const output=exported.items[0].document, outputGeometry=calculateGeometry(photos[1],output);
         const scene=positions(ctx);
         ids.forEach((id,i)=>{const point=layerPosition(output.layers.find(layer=>layer.id===id),outputGeometry);t.near(point.x,scene[i].x,'Export x differs from canvas',.001);t.near(point.y,scene[i].y,'Export y differs from canvas',.001);});

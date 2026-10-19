@@ -77,7 +77,7 @@
   }
   async function assertExportMatchesEditor(editor,photo){
     exported=undefined;[...host.querySelectorAll('.header-actions button')].find(item=>item.textContent.includes('导出当前')).click();await t.frame();
-    [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported,'Export missing');
+    [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export missing');
     const output=exported.items[0],geometry=calculateGeometry({...photo,crop:output.crop},output.document);
     for(const layer of output.document.layers.filter(layer=>layer.visible)){
       const point=layerPosition(layer,geometry),node=editor.world.findOne(`#${layer.id}`);
