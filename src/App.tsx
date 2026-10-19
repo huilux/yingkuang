@@ -1,3 +1,4 @@
+import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
 import { ExportHistoryDialog } from "./ExportHistoryDialog";
 import { useExportHistory } from "./use-export-history";
 import type { ExportTask } from "./export-history";
@@ -269,6 +270,7 @@ function App() {
   const [exportStartedAt, setExportStartedAt] = useState(0);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const exportHistory=useExportHistory();
+  const [compressionBusy,setCompressionBusy]=useState(false);
   const [exportResult, setExportResult] = useState<ExportSummary | null>(null);
   const [exportIssues, setExportIssues] = useState<ExportIssue[]>([]);
   const [exportChecking, setExportChecking] = useState(false);
@@ -1201,7 +1203,7 @@ function App() {
       commitTransaction();
       flushSessionSave();
       setCloseError("");
-      if (importBusy.current || exportBusy.current || loadState === "loading" || projectBusy || editorRef.current?.isInteracting()) {
+      if (importBusy.current || exportBusy.current || loadState === "loading" || projectBusy || compressionBusy || editorRef.current?.isInteracting()) {
         setCloseDialog("busy"); return;
       }
       if (sessionWriteBlocked.current || sessionPersistError.current) {
@@ -1228,10 +1230,10 @@ function App() {
 
   useWindowClose(isNative, requestWindowClose, message => storageError("windowClose", message));
   useEffect(() => {
-    if (closeAfterWork && !exportRunning && !exportChecking && !projectBusy && loadState !== "loading" && !importBusy.current && !exportBusy.current) {
+    if (closeAfterWork && !exportRunning && !exportChecking && !projectBusy && !compressionBusy && loadState !== "loading" && !importBusy.current && !exportBusy.current) {
       setCloseAfterWork(false); setCloseDialog(undefined); void requestWindowClose();
     }
-  }, [closeAfterWork, exportRunning, exportChecking, projectBusy, loadState]);
+  }, [closeAfterWork, exportRunning, exportChecking, projectBusy, compressionBusy, loadState]);
 
   async function preparePhotoProject(path: string, cancelled = () => false): Promise<PreparedProject | undefined> {
     const project=resolveProjectLocations(parsePhotoProject(await invoke<string>("read_project_file",{path})),path);
@@ -1333,7 +1335,7 @@ function App() {
   }
 
   async function startExport(retryPaths?: Set<string>,resumed?:{task:ExportTask;indices:number[];jobs:ExportJob[]}) {
-    if (exportBusy.current) return;
+    if (exportBusy.current||compressionBusy) return;
     const batch = buildPresetBatch({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto, templateNamesByPhoto },exportPresets.presets,selectedExportPresets);
     const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
     const jobs = resumed?.jobs ?? retry ?? batch.jobs;
@@ -1400,6 +1402,16 @@ function App() {
     if(exportBusy.current)return;
     try{setExportChecking(true);const resumed=await exportHistory.load(id);setExportChecking(false);if(!resumed.jobs.length){setMessage("该任务已没有未完成项");return;}await startExport(undefined,resumed);}
     catch(error){setExportChecking(false);exportHistory.report(error,false);setMessage(`恢复导出任务失败：${String(error)}`);}
+  }
+  async function generateCompressionPreview():Promise<CompressionPreviewResult>{
+    const job=exportBatchPlan.jobs[0],source=job?.request.items[0];if(!source)throw Error("当前没有可预览的照片");
+    setCompressionBusy(true);
+    try{
+      const item=structuredClone(source),photo=photos.find(photo=>photo.path===item.path);if(!photo)throw Error("预览照片已不在当前项目中");
+      await ensureFontsLoaded(item.document.layers.filter(layer=>layer.source!=="signatureImage"&&isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily));
+      const frozen={...photo,overrides:item.overrides,crop:item.crop};if(hasLayoutRules(item.document))item.document=resolveBrowserLayout(item.document,frozen);item.document=freezeExportText(item.document,frozen,true);
+      return await invoke<CompressionPreviewResult>("preview_jpeg",{request:{items:[item],settings:job.request.settings}});
+    }finally{setCompressionBusy(false);}
   }
   async function cancelExport() {
     if (!isNative || exportCancelling) return;
@@ -1662,14 +1674,17 @@ function App() {
                 <section className="export-section">
                   <h3>文件与尺寸</h3>
                   <div className="export-grid">
-                    <label className="field"><span>格式</span><SelectControl aria-label="格式" value={exportSettings.format} onChange={(event) => { const format = event.currentTarget.value as "jpeg" | "png"; setExportSettings((value) => ({ ...value, format })); }}><option value="jpeg">JPEG</option><option value="png">PNG</option></SelectControl></label>
+                    <label className="field"><span>格式</span><SelectControl aria-label="格式" value={exportSettings.format} onChange={(event) => { const format = event.currentTarget.value as "jpeg" | "png"; setExportSettings((value) => ({ ...value, format, ...(format==="png"?{targetKb:undefined}:{}) })); }}><option value="jpeg">JPEG</option><option value="png">PNG</option></SelectControl></label>
                     <label className="field"><span>成品尺寸</span><SelectControl aria-label="成品尺寸" value={exportSettings.size} onChange={(event) => { const size = event.currentTarget.value as ExportSettings["size"]; setExportSettings((value) => ({ ...value, size, ...(size==="exact"?{width:value.width??2400,height:value.height??3000}:{}) })); }}><option value="original">保持主照片像素</option><option value="long-edge">指定成品长边</option><option value="exact">精确宽高像素</option></SelectControl></label>
                   </div>
                   {exportSettings.size==='exact'&&<><div className="field-grid">{(['width','height'] as const).map(key=><label className="field" key={key}><span>成品{key==='width'?'宽':'高'}度像素</span><input className="text-input" type="number" min="16" max="30000" step="1" aria-label={key==='width'?'精确成品宽度':'精确成品高度'} value={exportSettings[key]??(key==='width'?2400:3000)} onChange={event=>{const value=Number(event.currentTarget.value);setExportSettings(current=>({...current,[key]:value}));}}/></label>)}</div><p className="field-hint">增加留白适配宽高，不拉伸照片；精确尺寸允许放大小图。水印规则按成品画布重新排版。</p></>}
                   {exportSettings.size === "long-edge" && <label className={`field ${exportPlan.issues.some((issue) => issue.field === "longEdge") ? "field-error" : ""}`}><span>成品长边像素</span><input className="text-input" type="number" min="800" max="30000" step="1" value={exportSettings.longEdge} aria-invalid={exportPlan.issues.some((issue) => issue.field === "longEdge")} onChange={(event) => { const longEdge = Number(event.currentTarget.value); setExportSettings((value) => ({ ...value, longEdge })); }} />{exportPlan.issues.filter((issue) => issue.field === "longEdge").map((issue) => <small className="field-message" key={issue.message}>{issue.message}</small>)}</label>}
                   {exportSettings.size === "long-edge" && <label className="check-field"><input type="checkbox" checked={exportSettings.noUpscale} onChange={event => { const noUpscale = event.currentTarget.checked; setExportSettings(value => ({ ...value, noUpscale })); }} /><span><strong>不放大小图</strong><small>主照片保持原像素或缩小，含边框的成品不超过指定长边</small></span></label>}
                   {exportSettings.format === "jpeg" ? (
-                    <SliderRow label="JPEG 质量" value={exportSettings.quality} min={1} max={100} onChange={(quality) => setExportSettings((value) => ({ ...value, quality }))} />
+                    <><SliderRow label="JPEG 质量" value={exportSettings.quality} min={1} max={100} onChange={(quality) => setExportSettings((value) => ({ ...value, quality }))} />
+                    <label className="check-field"><input type="checkbox" aria-label="限制 JPEG 文件大小" checked={exportSettings.targetKb!==undefined} onChange={event=>{const checked=event.currentTarget.checked;setExportSettings(value=>({...value,targetKb:checked?500:undefined,minQuality:value.minQuality??Math.min(40,value.quality)}));}}/><span>限制 JPEG 文件大小</span></label>
+                    {exportSettings.targetKb!==undefined&&<div className="export-grid"><label className="field"><span>目标大小 · KiB</span><input className="text-input" type="number" min="16" max="100000" step="1" aria-label="JPEG 目标大小" value={exportSettings.targetKb} onChange={event=>{const targetKb=Number(event.currentTarget.value);setExportSettings(value=>({...value,targetKb}));}}/></label><label className="field"><span>最低允许质量</span><input className="text-input" type="number" min="1" max={exportSettings.quality} step="1" aria-label="JPEG 最低质量" value={exportSettings.minQuality??40} onChange={event=>{const minQuality=Number(event.currentTarget.value);setExportSettings(value=>({...value,minQuality}));}}/></label></div>}
+                    {isNative&&<CompressionPreview fingerprint={JSON.stringify([exportBatchPlan.jobs[0]?.request.items[0],exportBatchPlan.jobs[0]?.request.settings])} disabled={compressionBusy||exportChecking||exportPlan.issues.some(issue=>issue.field!=="directory")} onGenerate={generateCompressionPreview}/>}</>
                   ) : (
                     <Segmented label="PNG 压缩" value={exportSettings.pngCompression} options={[{ value: "fast", label: "快速" }, { value: "standard", label: "标准" }, { value: "small", label: "更小" }]} onChange={(pngCompression) => setExportSettings((value) => ({ ...value, pngCompression }))} />
                   )}
@@ -1701,7 +1716,7 @@ function App() {
                 {!visibleExportIssues.length && <div className="export-ready"><Check /> 设置可用，开始前还会检查原图与输出目录。</div>}
               </aside>
             </div>
-            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div>{!!visibleExportIssues.length && <button className="button secondary" type="button" disabled={exportChecking} onClick={() => { exportBody.current?.scrollTo({ top: 0 }); exportBody.current?.querySelector<HTMLButtonElement>(".directory-picker")?.focus({ preventScroll: true }); }}>返回修改设置</button>}<button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || visibleExportIssues.length > 0} onClick={() => void startExport()}>{exportChecking ? "正在预检…" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
+            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div>{!!visibleExportIssues.length && <button className="button secondary" type="button" disabled={exportChecking} onClick={() => { exportBody.current?.scrollTo({ top: 0 }); exportBody.current?.querySelector<HTMLButtonElement>(".directory-picker")?.focus({ preventScroll: true }); }}>返回修改设置</button>}<button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || visibleExportIssues.length > 0} onClick={() => void startExport()}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
           </section>
         </Modal>
       )}

@@ -1,3 +1,4 @@
+import { jpegTargetIssue } from "./jpeg-target.ts";
 import { buildExportPlan, createExportRequest, templateExportSuffix, type ExportIssue, type ExportPlan, type ExportRequest } from "./export-workflow.ts";
 import { parseSession } from "./session-storage.ts";
 import type { ExportSettings } from "./types";
@@ -6,7 +7,7 @@ export const exportPresetsKey = "yingkuang-export-presets-v1";
 export type PresetSettings = Omit<ExportSettings,"directory" | "range">;
 export type ExportPreset = { id: string; name: string; settings: PresetSettings };
 export type ExportJob = { name: string; request: ExportRequest };
-const fields = ["format","quality","size","width","height","longEdge","noUpscale","metadata","includeGps","suffix","suffixMode","collision","pngCompression"] as const;
+const fields = ["format","quality","size","width","height","targetKb","minQuality","longEdge","noUpscale","metadata","includeGps","suffix","suffixMode","collision","pngCompression"] as const;
 export function presetSettings(settings: ExportSettings): PresetSettings {
   return Object.fromEntries(fields.filter(key=>settings[key]!==undefined).map(key=>[key,settings[key]])) as PresetSettings;
 }
@@ -34,11 +35,12 @@ export function parseExportPresets(source: string | null): ExportPreset[] {
         ids.has(preset.id) || names.has(preset.name.trim().toLocaleLowerCase())) throw new Error("导出预设名称、标识或设置无效");
     const settings = preset.settings;
     parseSession(JSON.stringify({paths:[],exportSettings:settings}));
-    if (fields.filter(key=>!["suffixMode","width","height"].includes(key)).some(key=>settings[key]===undefined) ||
+    if (fields.filter(key=>!["suffixMode","width","height","targetKb","minQuality"].includes(key)).some(key=>settings[key]===undefined) ||
         !Number.isInteger(settings.quality) || settings.quality < 1 || settings.quality > 100 ||
         !Number.isInteger(settings.longEdge) || settings.longEdge < 800 || settings.longEdge > 30000 ||
         [...settings.suffix].length > 80 || /[<>:"/\\|?*\u0000-\u001f]/u.test(settings.suffix)) throw new Error("导出预设尺寸、质量或后缀无效");
     if(settings.size==='exact'&&(!Number.isInteger(settings.width)||!Number.isInteger(settings.height)||(settings.width??0)<16||(settings.height??0)<16||(settings.width??0)>30000||(settings.height??0)>30000||(settings.width??0)*(settings.height??0)>256_000_000||(settings.width??0)/(settings.height??1)<.1||(settings.width??0)/(settings.height??1)>10))throw new Error("精确导出尺寸无效");
+    const targetIssue=jpegTargetIssue(settings);if(targetIssue)throw new Error(targetIssue);
     ids.add(preset.id); names.add(preset.name.trim().toLocaleLowerCase());
     return {id:preset.id,name:preset.name.trim(),settings:presetSettings({...settings,directory:"",range:"current"})};
   });

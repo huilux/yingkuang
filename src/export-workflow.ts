@@ -1,3 +1,4 @@
+import { jpegTargetIssue } from "./jpeg-target.ts";
 import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
 import { cropPixels } from "./photo-crop.ts";
 import { isProfileSource, signatureDimensions } from "./personal-profile.ts";
@@ -82,6 +83,7 @@ function selectedIds(input: BuildExportPlanInput) {
 
 function validate(settings: ExportSettings, itemCount: number): ExportIssue[] {
   const issues: ExportIssue[] = [];
+  const jpegIssue=jpegTargetIssue(settings);if(jpegIssue)issues.push({field:"quality",message:jpegIssue});
   if (itemCount === 0) issues.push({ field: "range", message: "当前范围没有可导出的本地照片" });
   if (!settings.directory.trim()) issues.push({ field: "directory", message: "请选择输出文件夹" });
   if (settings.size === "long-edge" && (!Number.isInteger(settings.longEdge) || settings.longEdge < 800 || settings.longEdge > 30000)) {

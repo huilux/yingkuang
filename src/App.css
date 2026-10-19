@@ -998,3 +998,8 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .template-tag-edit input { width:100%; }
 .export-history-entry { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; overflow-wrap:anywhere; }
 .export-history-entry > div { display:flex; gap:8px; flex-wrap:wrap; }
+.compression-preview { margin-top:12px; }
+.compression-preview-images { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.compression-preview-images figure { margin:0; min-width:0; }
+.compression-preview-images figure > div { overflow:auto; max-height:320px; margin-top:6px; border:1px solid var(--line); }
+.compression-preview-images img { display:block; max-width:none; }

@@ -145,6 +145,8 @@ export interface CanvasGeometry {
 }
 
 export interface ExportSettings {
+  targetKb?:number;
+  minQuality?:number;
   directory: string;
   format: "jpeg" | "png";
   quality: number;

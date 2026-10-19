@@ -29,7 +29,8 @@
     "metadata-filter-regression.js",
     "template-browse-regression.js",
     "fixed-output-regression.js",
-    "export-history-regression.js"
+    "export-history-regression.js",
+    "jpeg-target-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",

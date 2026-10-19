@@ -62,7 +62,7 @@ export function parseSession(source: string | null): SessionSnapshot {
       if (settings[key] !== undefined && !choices.includes(settings[key] as string)) throw new Error("导出设置包含不支持的选项");
     }
     for (const key of ["directory", "suffix"]) if (settings[key] !== undefined && !string(settings[key])) throw new Error("导出路径或后缀无效");
-    for (const key of ["quality", "longEdge", "width", "height"]) if (settings[key] !== undefined && (typeof settings[key] !== "number" || !Number.isFinite(settings[key]))) throw new Error("导出尺寸或质量无效");
+    for (const key of ["quality", "longEdge", "width", "height", "targetKb", "minQuality"]) if (settings[key] !== undefined && (typeof settings[key] !== "number" || !Number.isFinite(settings[key]))) throw new Error("导出尺寸或质量无效");
     for (const key of ["includeGps", "noUpscale"]) if (settings[key] !== undefined && typeof settings[key] !== "boolean") throw new Error("导出开关设置无效");
   }
   return { ...value, paths: value.paths ?? [] } as SessionSnapshot;

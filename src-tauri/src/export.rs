@@ -191,6 +191,10 @@ struct ExportSettings {
     directory: String,
     format: String,
     quality: u8,
+    #[serde(default)]
+    target_kb: Option<u32>,
+    #[serde(default)]
+    min_quality: Option<u8>,
     size: String,
     long_edge: u32,
     #[serde(default)]
@@ -501,6 +505,15 @@ fn validate_export_settings(settings: &ExportSettings) -> Vec<String> {
     let mut errors = Vec::new();
     if !matches!(settings.format.as_str(), "jpeg" | "png") {
         errors.push("不支持的导出格式".to_owned());
+    }
+    if let Some(target) = settings.target_kb {
+        if settings.format != "jpeg" || !(16..=100000).contains(&target) {
+            errors.push("JPEG 目标大小须为 16–100000 KiB 的整数".into());
+        }
+        let minimum = settings.min_quality.unwrap_or(40);
+        if minimum == 0 || minimum > 100 || minimum > settings.quality {
+            errors.push("JPEG 最低质量须在 1–100 之间，且不高于指定质量".into());
+        }
     }
     if !matches!(settings.size.as_str(), "original" | "long-edge" | "exact") {
         errors.push("不支持的成品尺寸模式".to_owned());
@@ -1652,6 +1665,160 @@ fn path_occupied(path: &Path) -> Result<bool, String> {
     }
 }
 
+fn jpeg_bytes(
+    image: &DynamicImage,
+    quality: u8,
+    exif: &[u8],
+    profile: &[u8],
+) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut bytes, quality);
+    encoder
+        .set_exif_metadata(exif.to_vec())
+        .map_err(|e| format!("无法写入 EXIF：{e}"))?;
+    encoder
+        .set_icc_profile(profile.to_vec())
+        .map_err(|e| format!("无法写入 sRGB 色彩标识：{e}"))?;
+    encoder
+        .encode_image(image)
+        .map_err(|e| format!("JPEG 编码失败：{e}"))?;
+    Ok(bytes)
+}
+fn jpeg_for_settings(
+    image: &DynamicImage,
+    settings: &ExportSettings,
+    exif: &[u8],
+    profile: &[u8],
+) -> Result<(Vec<u8>, u8), String> {
+    let maximum = settings.quality.clamp(1, 100);
+    let upper = jpeg_bytes(image, maximum, exif, profile)?;
+    let Some(target) = settings.target_kb else {
+        return Ok((upper, maximum));
+    };
+    let target = target as usize * 1024;
+    if upper.len() <= target {
+        return Ok((upper, maximum));
+    }
+    drop(upper);
+    let minimum = settings.min_quality.unwrap_or(40).clamp(1, maximum);
+    let mut best = jpeg_bytes(image, minimum, exif, profile)?;
+    let mut quality = minimum;
+    if best.len() > target {
+        return Err(format!(
+            "最低质量 {minimum} 仍为 {:.1} KiB，超过目标 {:.1} KiB；请降低成品尺寸或提高目标大小",
+            best.len() as f64 / 1024.0,
+            target as f64 / 1024.0
+        ));
+    }
+    let mut low = minimum + 1;
+    let mut high = maximum.saturating_sub(1);
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let candidate = jpeg_bytes(image, middle, exif, profile)?;
+        if candidate.len() <= target {
+            best = candidate;
+            quality = middle;
+            low = middle + 1;
+        } else {
+            high = middle.saturating_sub(1);
+        }
+    }
+    Ok((best, quality))
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompressionPreview {
+    data_url: String,
+    before_data_url: String,
+    bytes: usize,
+    quality: u8,
+    width: u32,
+    height: u32,
+}
+fn png_preview(image: &RgbaImage) -> Result<String, String> {
+    let scale = (1600.0 / image.width() as f64)
+        .min(1600.0 / image.height() as f64)
+        .min(1.0);
+    let thumbnail = imageops::resize(
+        image,
+        (image.width() as f64 * scale).round().max(1.0) as u32,
+        (image.height() as f64 * scale).round().max(1.0) as u32,
+        FilterType::Triangle,
+    );
+    let mut data = Vec::new();
+    PngEncoder::new(&mut data)
+        .write_image(
+            thumbnail.as_raw(),
+            thumbnail.width(),
+            thumbnail.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        BASE64_STANDARD.encode(data)
+    ))
+}
+fn compression_preview(request: ExportRequest) -> Result<CompressionPreview, String> {
+    if request.items.len() != 1 || request.settings.format != "jpeg" {
+        return Err("压缩预览需要一张照片和 JPEG 格式".into());
+    }
+    let errors = validate_export_settings(&request.settings);
+    if !errors.is_empty() {
+        return Err(errors.join("；"));
+    }
+    let item = &request.items[0];
+    let exif = read_exif(Path::new(&item.path));
+    let (mut source_width, mut source_height) =
+        image::image_dimensions(&item.path).map_err(|e| e.to_string())?;
+    if matches!(exif.orientation, 5..=8) {
+        std::mem::swap(&mut source_width, &mut source_height);
+    }
+    let (_, _, source_width, source_height) =
+        crop_rectangle(source_width, source_height, item.crop.as_ref())?;
+    let (output_width, output_height) = output_dimensions(
+        source_width,
+        source_height,
+        &item.document,
+        &request.settings,
+    );
+    if output_width as u64 * output_height as u64 > 64_000_000 {
+        return Err("压缩预览最多支持 6400 万像素，请降低成品尺寸后预览".into());
+    }
+    let (image, width, height) =
+        render_item_with_renderer(item, &request.settings, &mut ExportRenderer::default())?;
+    let (exif, _) = prepare_metadata(Path::new(&item.path), &request.settings, width, height)?;
+    let profile = Profile::new_srgb().icc().map_err(|e| e.to_string())?;
+    let before_data_url = png_preview(&image)?;
+    let rgb = DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(image).into_rgb8());
+    let (bytes, quality) = jpeg_for_settings(&rgb, &request.settings, &exif, &profile)?;
+    drop(rgb);
+    let decoded = image::load_from_memory(&bytes)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let data_url = png_preview(&decoded)?;
+    Ok(CompressionPreview {
+        data_url,
+        before_data_url,
+        bytes: bytes.len(),
+        quality,
+        width,
+        height,
+    })
+}
+#[tauri::command]
+pub async fn preview_jpeg(request: ExportRequest) -> Result<CompressionPreview, String> {
+    if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("已有导出或压缩预览正在运行".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = ExportGuard;
+        compression_preview(request)
+    })
+    .await
+    .map_err(|e| format!("压缩预览任务异常结束：{e}"))?
+}
+
 fn encode_image(
     image: RgbaImage,
     path: &Path,
@@ -1695,18 +1862,25 @@ fn encode_image(
             )
             .map_err(|error| format!("PNG 编码失败：{error}"))?;
     } else {
-        let rgb = DynamicImage::ImageRgba8(image).into_rgb8();
-        let mut encoder =
-            JpegEncoder::new_with_quality(&mut writer, settings.quality.clamp(1, 100));
-        encoder
-            .set_exif_metadata(exif)
-            .map_err(|error| format!("无法写入 EXIF：{error}"))?;
-        encoder
-            .set_icc_profile(srgb_profile)
-            .map_err(|error| format!("无法写入 sRGB 色彩标识：{error}"))?;
-        encoder
-            .encode_image(&DynamicImage::ImageRgb8(rgb))
-            .map_err(|error| format!("JPEG 编码失败：{error}"))?;
+        let rgb = DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(image).into_rgb8());
+        if settings.target_kb.is_some() {
+            let (bytes, _) = jpeg_for_settings(&rgb, settings, &exif, &srgb_profile)?;
+            writer
+                .write_all(&bytes)
+                .map_err(|error| format!("JPEG 写入失败：{error}"))?;
+        } else {
+            let mut encoder =
+                JpegEncoder::new_with_quality(&mut writer, settings.quality.clamp(1, 100));
+            encoder
+                .set_exif_metadata(exif)
+                .map_err(|e| format!("无法写入 EXIF：{e}"))?;
+            encoder
+                .set_icc_profile(srgb_profile)
+                .map_err(|e| format!("无法写入 sRGB 色彩标识：{e}"))?;
+            encoder
+                .encode_image(&rgb)
+                .map_err(|e| format!("JPEG 编码失败：{e}"))?;
+        }
     }
     writer
         .flush()
@@ -2922,6 +3096,8 @@ mod tests {
                 directory: root.to_string_lossy().into_owned(),
                 format: "png".into(),
                 quality: 92,
+                target_kb: None,
+                min_quality: None,
                 size: "long-edge".into(),
                 long_edge: 1580,
                 width: None,
@@ -3345,6 +3521,8 @@ mod tests {
             directory: directory.to_string_lossy().into_owned(),
             format: "jpeg".to_owned(),
             quality: 92,
+            target_kb: None,
+            min_quality: None,
             size: "long-edge".to_owned(),
             long_edge: 1200,
             width: None,
@@ -3356,6 +3534,103 @@ mod tests {
             collision: "number".to_owned(),
             png_compression: "standard".to_owned(),
         }
+    }
+
+    #[test]
+    fn target_jpeg_includes_metadata_and_profile_and_matches_readonly_preview() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("noise.png");
+        let mut seed = 1_u32;
+        RgbaImage::from_fn(600, 400, |_, _| {
+            let mut channels = [0_u8; 4];
+            for value in channels.iter_mut().take(3) {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *value = (seed >> 24) as u8;
+            }
+            channels[3] = 255;
+            Rgba(channels)
+        })
+        .save(&input)
+        .unwrap();
+        let item = ExportItem {
+            path: input.to_string_lossy().into_owned(),
+            document: test_document(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let settings = ExportSettings {
+            format: "jpeg".into(),
+            size: "original".into(),
+            quality: 95,
+            target_kb: Some(48),
+            min_quality: Some(5),
+            ..test_settings(root.path())
+        };
+        let preview = compression_preview(ExportRequest {
+            items: vec![item.clone()],
+            settings: settings.clone(),
+        })
+        .unwrap();
+        assert!(preview.bytes <= 48 * 1024);
+        assert!((5..95).contains(&preview.quality));
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+        let output = export_one(&item, &settings).unwrap().unwrap().0;
+        assert_eq!(
+            std::fs::metadata(&output).unwrap().len() as usize,
+            preview.bytes
+        );
+        let decoded = image::open(&output).unwrap();
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (preview.width, preview.height)
+        );
+        let mut decoder = ImageReader::open(&output).unwrap().into_decoder().unwrap();
+        assert!(decoder.icc_profile().unwrap().is_some());
+        let mut metadata = Metadata::new();
+        metadata.set_tag(ExifTag::Make("TargetCamera".into()));
+        let exif = metadata.encode().unwrap();
+        let profile = Profile::new_srgb().icc().unwrap();
+        let (with_metadata, _) = jpeg_for_settings(&decoded, &settings, &exif, &profile).unwrap();
+        assert!(with_metadata.len() <= 48 * 1024);
+        let metadata_path = root.path().join("metadata-target.jpg");
+        std::fs::write(&metadata_path, with_metadata).unwrap();
+        assert_eq!(
+            read_exif(&metadata_path).make.as_deref(),
+            Some("TargetCamera")
+        );
+        let bytes = BASE64_STANDARD
+            .decode(
+                preview
+                    .data_url
+                    .strip_prefix("data:image/png;base64,")
+                    .unwrap(),
+            )
+            .unwrap();
+        let thumbnail = image::load_from_memory(&bytes).unwrap();
+        assert!(thumbnail.width() <= 1600 && thumbnail.height() <= 1600);
+        let before = std::fs::read_dir(root.path()).unwrap().count();
+        let impossible = ExportSettings {
+            target_kb: Some(16),
+            min_quality: Some(95),
+            ..settings.clone()
+        };
+        assert!(
+            export_one(&item, &impossible)
+                .unwrap_err()
+                .contains("最低质量")
+        );
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), before);
+        let easy = ExportSettings {
+            target_kb: Some(10000),
+            ..settings
+        };
+        let result = compression_preview(ExportRequest {
+            items: vec![item],
+            settings: easy,
+        })
+        .unwrap();
+        assert_eq!(result.quality, 95);
     }
 
     #[test]
@@ -3964,6 +4239,8 @@ mod tests {
             directory: root.to_string_lossy().into_owned(),
             format: "png".to_owned(),
             quality: 92,
+            target_kb: None,
+            min_quality: None,
             size: "long-edge".to_owned(),
             long_edge: 240,
             width: None,
@@ -4670,6 +4947,8 @@ mod tests {
             directory: root.to_string_lossy().into_owned(),
             format: "jpeg".to_owned(),
             quality: 90,
+            target_kb: None,
+            min_quality: None,
             size: "long-edge".to_owned(),
             long_edge: 1200,
             width: None,

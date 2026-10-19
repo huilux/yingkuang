@@ -609,6 +609,7 @@ pub fn run() {
             export::preflight_export,
             resolve_photo_paths,
             export::export_images,
+            export::preview_jpeg,
             export::cancel_export
         ])
         .run(tauri::generate_context!())
