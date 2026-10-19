@@ -25,3 +25,18 @@ test('dependency report includes hidden layers and profile variables, keeps meta
  const result=projectDependencies([doc,doc],[font],{name:'',copyright:'mine'},3);
  assert.deepEqual(result,{missingOriginals:3,customFonts:[{family:font,available:true}],personalFields:[{source:'profileCopyright',available:true}]});
 });
+
+test('large portable projects remap all paths atomically with one deep copy',async()=>{
+ const {relocateSessionPaths}=await import('../src/session-storage.ts');
+ const paths=Array.from({length:1000},(_,i)=>`photos/${i}.jpg`),document=createDefaultDocument();
+ const source={paths,activePath:paths[800],checkedPaths:[paths[10],paths[800]],documentsByPath:Object.fromEntries(paths.map(path=>[path,document])),overridesByPath:{[paths[800]]:{camera:'Saved'}},templateSnapshotByPath:{[paths[800]]:'snapshot'},templateSnapshots:{snapshot:{name:'test'}}};
+ const original=structuredClone;let clones=0;globalThis.structuredClone=(...args)=>{clones++;return original(...args);};
+ let result;try{result=relocateSessionPaths(source,paths.map(path=>({oldPath:path,newPath:`/moved/${path}`})));}finally{globalThis.structuredClone=original;}
+ assert.equal(clones,1);assert.equal(result.paths.length,1000);assert.equal(result.activePath,'/moved/photos/800.jpg');assert.equal(result.overridesByPath[result.activePath].camera,'Saved');assert.equal(result.templateSnapshotByPath[result.activePath],'snapshot');assert.deepEqual(source.paths,paths);
+ assert.throws(()=>relocateSessionPaths(source,[{oldPath:paths[0],newPath:paths[1]}]));
+ const swapped=relocateSessionPaths({paths:['a','b'],overridesByPath:{a:{iso:'A'},b:{iso:'B'}}},[{oldPath:'a',newPath:'b'},{oldPath:'b',newPath:'a'}]);assert.equal(swapped.overridesByPath.a.iso,'B');assert.equal(swapped.overridesByPath.b.iso,'A');
+});
+test('directory suffix matching scales to ten thousand originals without pairwise scans',()=>{
+ const missing=Array.from({length:10000},(_,i)=>`/old/trip/${i}.jpg`),candidates=missing.map(path=>path.replace('/old/','/new/'));const started=performance.now();
+ const result=matchRelocationPaths(missing,candidates);assert.equal(result.matches.length,10000);assert.equal(result.unresolved.length,0);assert.ok(performance.now()-started<3000,'Ten-thousand-file matching exceeded its generous CPU budget');
+});

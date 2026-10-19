@@ -78,19 +78,26 @@ export function migrateSessionTemplateReferences(session:SessionSnapshot,migrati
   };
 }
 
-export function relocateSessionPath(session: SessionSnapshot, oldPath: string, newPath: string): SessionSnapshot {
-  if (!session.paths.includes(oldPath)) throw new Error("原照片已不在当前工作记录中");
-  if (!newPath || (newPath !== oldPath && session.paths.includes(newPath))) throw new Error("所选照片已在当前批次中，请选择对应的原图");
-  const next = structuredClone(session);
-  next.paths = next.paths.map(path => path === oldPath ? newPath : path);
-  if (next.activePath === oldPath) next.activePath = newPath;
-  if (next.checkedPaths) next.checkedPaths = next.checkedPaths.map(path => path === oldPath ? newPath : path);
-  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath", "templateSnapshotByPath"] as const) {
-    const entries = next[key];
-    if (entries && Object.prototype.hasOwnProperty.call(entries, oldPath) && oldPath !== newPath) {
-      Object.defineProperty(entries, newPath, { value: entries[oldPath], enumerable: true, writable: true, configurable: true });
-      delete entries[oldPath];
-    }
+export function relocateSessionPaths(session:SessionSnapshot,pairs:{oldPath:string;newPath:string}[]):SessionSnapshot {
+  const paths=new Set(session.paths),mapping=new Map<string,string>();
+  for(const {oldPath,newPath}of pairs){
+    if(!paths.has(oldPath)||mapping.has(oldPath))throw new Error("原照片已不在当前工作记录中或重复指定");
+    if(!newPath||newPath.includes("\0")||["__proto__","constructor","prototype"].includes(newPath))throw new Error("新的照片路径无效");
+    mapping.set(oldPath,newPath);
+  }
+  const mapped=session.paths.map(path=>mapping.get(path)??path);
+  if(new Set(mapped).size!==mapped.length)throw new Error("所选照片已在当前批次中，请选择对应的原图");
+  const next=structuredClone(session);next.paths=mapped;
+  if(next.activePath)next.activePath=mapping.get(next.activePath)??next.activePath;
+  if(next.checkedPaths)next.checkedPaths=next.checkedPaths.map(path=>mapping.get(path)??path);
+  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","cropsByPath","templateSnapshotByPath"] as const){
+    const entries=next[key];if(!entries)continue;
+    const moves=pairs.filter(pair=>Object.prototype.hasOwnProperty.call(entries,pair.oldPath)).map(pair=>({...pair,value:entries[pair.oldPath]}));
+    for(const pair of moves)if(pair.oldPath!==pair.newPath)delete entries[pair.oldPath];
+    for(const pair of moves)Object.defineProperty(entries,pair.newPath,{value:pair.value,enumerable:true,writable:true,configurable:true});
   }
   return next;
+}
+export function relocateSessionPath(session:SessionSnapshot,oldPath:string,newPath:string):SessionSnapshot {
+  return relocateSessionPaths(session,[{oldPath,newPath}]);
 }

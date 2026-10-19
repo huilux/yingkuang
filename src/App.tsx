@@ -59,7 +59,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { EditorWorkspace } from "./EditorWorkspace";
-import { migrateSessionTemplateReferences, parseSession, relocateSessionPath, type ProjectInfo, type SessionSnapshot } from "./session-storage";
+import { migrateSessionTemplateReferences, parseSession, relocateSessionPaths, type ProjectInfo, type SessionSnapshot } from "./session-storage";
 import {appendTemplateReferenceMigration,templateReferenceEpoch} from "./template-references";
 import { Modal } from "./Modal";
 import { ResultPreview } from "./ResultPreview";
@@ -554,8 +554,9 @@ function App() {
 
   function restoreRelocatedPhotos(pairs:{oldPath:string;photo:PhotoAsset}[]) {
     if(!pairs.length)return;
-    let saved=captureSession();const ids=new Set(photos.map(photo=>photo.id));
-    for(const pair of pairs){if(ids.has(pair.photo.id))throw new Error("所选照片已在当前批次中");ids.add(pair.photo.id);saved=relocateSessionPath(saved,pair.oldPath,pair.photo.path);}
+    const ids=new Set(photos.map(photo=>photo.id));
+    for(const pair of pairs){if(ids.has(pair.photo.id))throw new Error("所选照片已在当前批次中");ids.add(pair.photo.id);}
+    const saved=relocateSessionPaths(captureSession(),pairs.map(pair=>({oldPath:pair.oldPath,newPath:pair.photo.path})));
     const additions=pairs.map(({photo})=>({...photo,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]}));
     const nextDocuments={...documents},nextTemplates={...templateByPhoto},nextRefs={...templateSnapshotByPhoto};
     for(const photo of additions){
