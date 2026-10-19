@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use exif::{In, Reader as ExifReader, Tag, Value};
 use image::{DynamicImage, GenericImageView, codecs::jpeg::JpegEncoder};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, hash_map::DefaultHasher},
     fs::{self, File},
@@ -14,12 +14,13 @@ use tauri_plugin_opener::OpenerExt;
 
 mod export;
 mod fonts;
+mod inspection_cache;
 mod projects;
 mod templates;
 #[cfg(test)]
 mod test_fixtures;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PhotoMetadata {
     camera: Option<String>,
@@ -46,7 +47,7 @@ struct PhotoMetadata {
     extra: HashMap<String, String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PhotoAsset {
     id: String,
@@ -260,6 +261,16 @@ pub(crate) fn apply_orientation(image: DynamicImage, orientation: u32) -> Dynami
 }
 
 fn inspect_image(path: PathBuf) -> Result<PhotoAsset, String> {
+    inspection_cache::inspect(path)
+}
+
+fn photo_id(path: &Path) -> String {
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    format!("photo-{:x}", hasher.finish())
+}
+
+fn inspect_image_uncached(path: PathBuf) -> Result<PhotoAsset, String> {
     let exif = read_exif(&path);
     let image = DynamicImage::ImageRgba8(export::decode_color_managed(&path, exif.orientation)?);
     let (width, height) = image.dimensions();
@@ -269,8 +280,6 @@ fn inspect_image(path: PathBuf) -> Result<PhotoAsset, String> {
         .encode_image(&thumbnail)
         .map_err(|error| format!("无法生成缩略图：{error}"))?;
 
-    let mut hasher = DefaultHasher::new();
-    path.hash(&mut hasher);
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -278,7 +287,7 @@ fn inspect_image(path: PathBuf) -> Result<PhotoAsset, String> {
         .to_owned();
 
     Ok(PhotoAsset {
-        id: format!("photo-{:x}", hasher.finish()),
+        id: photo_id(&path),
         path: path.to_string_lossy().into_owned(),
         file_name: file_name.clone(),
         width,
@@ -572,6 +581,9 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             fonts::initialize(app.path().app_data_dir()?.join("fonts"));
+            if let Ok(directory) = app.path().app_cache_dir() {
+                inspection_cache::initialize(directory.join("photo-inspections-v1"));
+            }
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())

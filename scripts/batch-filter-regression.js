@@ -16,11 +16,12 @@
  try {
   const {default:App}=await import(`/src/App.tsx?batch-filter=${Date.now()}`);
   root.render(React.createElement(App));
-  await t.waitFor(()=>host.querySelectorAll('.photo-row').length===200,'200 photos did not restore',15000);
+  await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='200'&&!host.querySelector('[aria-label="项目管理"]').disabled,'200 photos did not restore',15000);
+  t.assert(host.querySelectorAll('.photo-row').length<40,'Large batch mounted every photo row');
   const list=host.querySelector('.photo-list');
   t.assert(list.scrollWidth===list.clientWidth,'Long filenames cause horizontal overflow');
-  list.scrollTop=list.scrollHeight;await t.frame();
-  const last=host.querySelectorAll('.photo-open-button')[199];last.focus();last.click();await t.frame();
+  list.scrollTop=list.scrollHeight;list.dispatchEvent(new Event('scroll'));await t.frame();
+  const last=host.querySelector('[data-photo-id="photo-199"] .photo-open-button');t.assert(last,'Last photo was not rendered after scrolling');last.focus();last.click();await t.frame();
   t.assert(host.querySelector('.project-title').textContent.includes('旅行-199'),'Last photo is not reachable');
   const originalDocuments=JSON.stringify(JSON.parse(localStorage.getItem(keys[0])).documentsByPath);
   const baselineMs=Math.round(performance.now()-started);
@@ -55,14 +56,14 @@
   t.assert(host.querySelector('.photo-filter-empty') && button('全选结果').disabled,'Empty filter has no recovery or allows selection');
   t.assert(host.querySelector('.project-title').textContent.includes('旅行-199'),'Filtering changed active photo');
   button('清除筛选').click();await t.frame();
-  t.assert(host.querySelectorAll('.photo-row').length===200,'Clearing filters lost photos');
+  t.assert(host.querySelector('.virtual-photo-list [aria-setsize="200"]')&&host.querySelectorAll('.photo-row').length<40,'Clearing filters lost photos or mounted the entire batch');
   t.change(query,'旅行-199');await t.frame();
   t.assert(host.querySelectorAll('.photo-row').length===1,'Filename search did not narrow results');
   await t.waitFor(()=>JSON.parse(localStorage.getItem(keys[0])).paths.length===200,'Filtering damaged session paths');
   t.assert(JSON.parse(localStorage.getItem(keys[0])).checkedPaths.length===200,'Filtering damaged persisted selection');
   t.assert(JSON.stringify(JSON.parse(localStorage.getItem(keys[0])).documentsByPath)===originalDocuments,'Filtering changed photo edits');
   nextImport=[extra.path];button('添加照片').click();
-  await t.waitFor(()=>host.querySelectorAll('.photo-row').length===201,'New import remained hidden behind filters');
+  await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='201'&&host.querySelector('.virtual-photo-list [aria-setsize="201"]'),'New import remained hidden behind filters');
   t.assert(query.value==='' && direction.value==='all' && host.querySelector('.project-title').textContent.includes(extra.fileName),'Import did not reset filters and activate the new photo');
   t.change(query,'旅行-199');await t.frame();
   button('清空批次').click();await t.frame();

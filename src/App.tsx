@@ -11,6 +11,9 @@ import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { createPhotoProject, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, type PhotoProject } from "./project-files";
 import { ProjectDialog } from "./ProjectDialog";
+import { inspectPhotoPaths, type InspectReport } from "./photo-inspection";
+import { PhotoList } from "./PhotoList";
+import { createProfiledPhotos } from "./profiled-photos";
 import { KeyboardHelp } from "./KeyboardHelp";
 import { importDirectoryKey, readImportDirectory, selectedImportDirectory } from "./import-location";
 import { usePhotoDrop } from "./use-photo-drop";
@@ -142,13 +145,8 @@ type HistoryEntry = {
   crops: Record<string, PhotoCrop | undefined>;
   snapshotRefs: Record<string,string | undefined>;
 };
-type PreparedProject = {project:PhotoProject;path:string;photos:PhotoAsset[];failures:Array<{path:string;reason:string}>};
+type PreparedProject = {project:PhotoProject;path:string;photos:PhotoAsset[];failures:InspectReport["failures"]};
 type ProjectSwitch = {kind:"open";prepared:PreparedProject} | {kind:"new";name:string};
-
-type InspectReport = {
-  items: PhotoAsset[];
-  failures: Array<{ path: string; reason: string }>;
-};
 
 const regionLabels: Record<Exclude<RegionId, "canvas">, string> = {
   top: "上",
@@ -189,7 +187,8 @@ function App() {
   const personalProfile = usePersonalProfile();
   const profile = useMemo(() => profileFields(personalProfile.profile), [personalProfile.profile]);
   const [sourcePhotos, setPhotos] = useState<PhotoAsset[]>(isNative ? [] : [demoPhoto]);
-  const photos = useMemo(() => sourcePhotos.map(photo => ({...photo,profile})), [sourcePhotos,profile]);
+  const [withProfile]=useState(createProfiledPhotos);
+  const photos = useMemo(() => withProfile(sourcePhotos,profile), [sourcePhotos,profile,withProfile]);
   const [showPersonalProfile,setShowPersonalProfile] = useState(false);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>(emptyPhotoFilter);
   const [activeId, setActiveId] = useState(isNative ? "" : demoPhoto.id);
@@ -360,32 +359,45 @@ function App() {
         if (saved.paths?.length) {
           const paths = [...new Set(saved.paths)];
           const order = new Map(paths.map((path, index) => [path, index]));
-          // Restore the active photo first so the editor is available immediately.
-          paths.sort((a, b) => Number(b === saved.activePath) - Number(a === saved.activePath));
           const checkedPaths = new Set(saved.checkedPaths ?? []);
           let restored = 0;
           let failed = 0;
-          for (const [index, path] of paths.entries()) {
-            const report = await invoke<InspectReport>("inspect_images_resilient", { paths: [path] });
-            if (cancelled) return;
-            for (const item of report.items) {
+          let pending:InspectReport[]=[],timer:ReturnType<typeof setTimeout>|undefined;
+          const flush=()=>{
+            timer=undefined;
+            if(cancelled){pending=[];return;}
+            const reports=pending;pending=[];
+            const batch:PhotoAsset[]=[],batchDocuments:Record<string,EditorDocument>={},batchTemplates:Record<string,string>={},batchRefs:Record<string,string>={};
+            const failures=reports.flatMap(report=>report.failures);
+            const currentSaved=migrateSessionTemplateReferences(saved,templateReferences.current);
+            for (const item of reports.flatMap(report=>report.items)) {
               const photo = { ...item, overrides: saved.overridesByPath?.[item.path], crop: saved.cropsByPath?.[item.path] };
-              const currentSaved=migrateSessionTemplateReferences(saved,templateReferences.current);
               const sourceTemplate = currentSaved.templateIdsByPath?.[photo.path] ?? currentSaved.activeTemplate ?? defaultTemplateRef.current;
               const snapshotKey=saved.templateSnapshotByPath?.[photo.path];
               const template=(snapshotKey?saved.templateSnapshots?.[snapshotKey]:undefined)??templatesRef.current.find(template=>template.id===sourceTemplate)??templatesRef.current[0];
-              setDocuments(current => ({ ...current, [photo.id]: saved.documentsByPath?.[photo.path] ?? documentFromTemplate(template,photo) }));
-              setTemplateByPhoto(current => ({ ...current, [photo.id]: snapshotKey?sourceTemplate:template.id }));
-              if(snapshotKey)setTemplateSnapshotByPhoto(current=>({...current,[photo.id]:snapshotKey}));
-              setPhotos(current => [...current, photo].sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0)));
-              if (restored === 0) setActiveId(photo.id);
-              if (checkedPaths.has(photo.path)) setCheckedIds(current => [...current, photo.id]);
-              restored++;
+              batchDocuments[photo.id]=saved.documentsByPath?.[photo.path] ?? documentFromTemplate(template,photo);
+              batchTemplates[photo.id]=snapshotKey?sourceTemplate:template.id;
+              if(snapshotKey)batchRefs[photo.id]=snapshotKey;
+              batch.push(photo);
             }
-            setMissingPhotos(current => [...current, ...report.failures]);
-            failed += report.failures.length;
-            setMessage(`正在恢复 ${index + 1}/${paths.length} 张照片`);
-          }
+            if(batch.length){
+              setDocuments(current=>({...current,...batchDocuments}));setTemplateByPhoto(current=>({...current,...batchTemplates}));setTemplateSnapshotByPhoto(current=>({...current,...batchRefs}));
+              setPhotos(current=>[...current,...batch].sort((a,b)=>(order.get(a.path)??0)-(order.get(b.path)??0)));
+              if(!restored)setActiveId(batch[0].id);
+              setCheckedIds(current=>[...current,...batch.filter(photo=>checkedPaths.has(photo.path)).map(photo=>photo.id)]);
+              restored+=batch.length;
+            }
+            if(failures.length)setMissingPhotos(current=>[...current,...failures]);failed+=failures.length;
+          };
+          try{
+            await inspectPhotoPaths(paths,path=>invoke<InspectReport>("inspect_images_resilient",{paths:[path]}),{
+              activePath:saved.activePath,cancelled:()=>cancelled,
+              onResult:report=>{pending.push(report);if(!restored && report.items.length){clearTimeout(timer);flush();}else if(timer===undefined)timer=setTimeout(flush,50);},
+              onProgress:(completed,total)=>setMessage(`正在恢复 ${completed}/${total} 张照片`),
+            });
+          }finally{clearTimeout(timer);}
+          if(cancelled)return;
+          flush();
           setMessage(failed
             ? `已恢复 ${restored} 张照片，${failed} 张原图已移动或不可读取，请重新导入`
             : restored ? `已恢复上次的 ${restored} 张照片` : "");
@@ -1117,15 +1129,13 @@ function App() {
   async function preparePhotoProject(path: string, cancelled = () => false): Promise<PreparedProject | undefined> {
     const project=parsePhotoProject(await invoke<string>("read_project_file",{path}));
     if(cancelled())return;
-    const photos:PhotoAsset[]=[],failures:PreparedProject["failures"]=[];
-    for(const [index,sourcePath] of project.session.paths.entries()) {
-      if(cancelled())return;
-      setProjectStatus(`正在检查原图 ${index+1}/${project.session.paths.length}…`);
-      const report=await invoke<InspectReport>("inspect_images_resilient",{paths:[sourcePath]});
-      if(cancelled())return;
-      photos.push(...report.items);failures.push(...report.failures);
-    }
-    return {project,path,photos,failures};
+    setProjectStatus(`正在检查原图 0/${project.session.paths.length}…`);
+    const report=await inspectPhotoPaths(project.session.paths,sourcePath=>invoke<InspectReport>("inspect_images_resilient",{paths:[sourcePath]}),{
+      activePath:project.session.activePath,cancelled,
+      onProgress:(completed,total)=>setProjectStatus(`正在检查原图 ${completed}/${total}…`),
+    });
+    if(!report)return;
+    return {project,path,photos:report.items,failures:report.failures};
   }
 
   async function performProjectSwitch(action: ProjectSwitch, reloadTarget = false) {
@@ -1415,16 +1425,14 @@ function App() {
             {Object.values(storageErrors).some(Boolean) && <div className="storage-notice" role="alert">{Object.entries(storageErrors).filter(([, error]) => error).map(([scope, error]) => <div key={scope}><p>{error}</p>{isNative && (scope === "session" || scope === "templates") && <button className="button secondary" type="button" disabled={!sessionReady || loadState === "loading"} onClick={() => beginStorageRecovery(scope)}>备份并恢复{scope === "session" ? "工作记录" : "模板库"}</button>}{scope === "defaultTemplate" && <button className="button secondary" type="button" onClick={retryDefaultTemplateSave}>重试保存默认模板</button>}</div>)}</div>}
             {!!missingPhotos.length && <details className="missing-photos"><summary>{missingPhotos.length} 张原图暂不可用，编辑已保留</summary><p>选择移动后的原图，或恢复原路径后重新导入。</p>{missingPhotos.map(item => <div key={item.path}><strong>{item.path.split(/[\\/]/).pop()}</strong><small title={item.path}>{item.path}</small><small>{item.reason}</small><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`重新定位 ${item.path.split(/[\\/]/).pop()}`} onClick={() => void selectReplacementPhoto(item.path)}><FolderOpen /> 重新定位原图</button><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`移除缺失记录 ${item.path.split(/[\\/]/).pop()}`} onClick={() => setPendingRemoval({ ids: [], missingPaths: [item.path] })}>移除记录</button>{relinkError?.path === item.path && <small className="field-message" role="alert">{relinkError.message}</small>}</div>)}</details>}
           </div>
-          <div className="photo-list">
-            {!photos.length ? (
+          <PhotoList photos={visiblePhotos} activeId={activePhoto?.id} empty={!photos.length ? (
               <button className="library-empty" type="button" onClick={() => handleImport()}><ImageSquare /><strong>还没有照片</strong><span>添加照片或导入整个文件夹</span></button>
-            ) : !visiblePhotos.length ? <div className="photo-filter-empty"><strong>没有匹配的照片</strong><p>试试缩短文件名，或清除方向筛选。</p></div> : visiblePhotos.map((photo) => (
+            ) : <div className="photo-filter-empty"><strong>没有匹配的照片</strong><p>试试缩短文件名，或清除方向筛选。</p></div>} renderPhoto={photo=>(
               <div key={photo.id} className={`photo-row ${photo.id === activePhoto?.id ? "active" : ""} ${checkedSet.has(photo.id) ? "checked" : ""}`}>
                 <button type="button" className="photo-check-button" aria-label={`${checkedSet.has(photo.id) ? "取消勾选" : "勾选"} ${photo.fileName}`} aria-pressed={checkedSet.has(photo.id)} onClick={() => toggleChecked(photo.id)}><span className="check-control">{checkedSet.has(photo.id) && <Check weight="bold" />}</span></button>
-                <button type="button" className="photo-open-button" aria-label={`预览 ${photo.fileName}`} aria-current={photo.id === activePhoto?.id ? "true" : undefined} onClick={() => activatePhoto(photo.id)}><img src={photo.thumbnailDataUrl} alt="" /><span className="photo-row-copy"><strong title={photo.fileName}>{photo.fileName}</strong><small>{formatPixels(photo)}</small></span></button>
+                <button type="button" className="photo-open-button" aria-label={`预览 ${photo.fileName}`} aria-current={photo.id === activePhoto?.id ? "true" : undefined} onClick={() => activatePhoto(photo.id)}><img src={photo.thumbnailDataUrl} alt="" loading="lazy" decoding="async" /><span className="photo-row-copy"><strong title={photo.fileName}>{photo.fileName}</strong><small>{formatPixels(photo)}</small></span></button>
               </div>
-            ))}
-          </div>
+            )}/>
           <div className="library-footer">
             <button className="library-remove-button" type="button" disabled={!selectedCount || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: checkedIds, missingPaths: [] })}><Trash /> 移除已选</button>
             <button className="library-clear-button" type="button" disabled={(!photos.length && !missingPhotos.length) || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: photos.map(photo => photo.id), missingPaths: missingPhotos.map(photo => photo.path) })}>清空批次</button>

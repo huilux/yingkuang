@@ -220,6 +220,9 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .library-batch-button { width: calc(100% - 20px); min-height: 34px; margin: 0 10px 12px; padding: 0 5px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--bg-raised); color: var(--text-secondary); font-size: 10px; cursor: pointer; }
 .library-batch-button:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
 .photo-list { min-height: 0; flex: 1; overflow-y: auto; padding: 0 10px 8px; scrollbar-color: var(--line-strong) transparent; }
+.virtual-photo-list { position: relative; }
+.virtual-photo-slot { position: absolute; left: 0; right: 0; }
+.virtual-photo-slot .photo-row { height: 62px; }
 .photo-row { display: grid; grid-template-columns: 31px minmax(0, 1fr); align-items: center; gap: 2px; width: 100%; min-height: 62px; padding: 4px; border: 1px solid transparent; border-radius: var(--control-radius); }
 .photo-row:hover { background: var(--bg-raised); }
 .photo-row.active { border-color: var(--line-strong); background: var(--bg-raised); }

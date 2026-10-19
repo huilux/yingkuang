@@ -30,10 +30,10 @@
   localStorage.setItem(keys[0], JSON.stringify({paths:['arrangement-a.jpg','arrangement-b.jpg'], activePath:'arrangement-a.jpg'}));
   localStorage.setItem(keys[1], JSON.stringify({version:2, overrides:[], custom:[template]}));
   localStorage.setItem(keys[2], template.id);
-  mockIPC(command => command === 'inspect_images_resilient' ? {items:[
+  mockIPC((command,args) => command === 'inspect_images_resilient' ? {items:[
     {id:'arrangement-a',path:'arrangement-a.jpg',fileName:'arrangement-a.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{focalLength:'50mm',aperture:'f/2',iso:'ISO100'}},
     {id:'arrangement-b',path:'arrangement-b.jpg',fileName:'arrangement-b.jpg',width:800,height:400,megapixels:.32,thumbnailDataUrl:'/demo.jpg',metadata:{focalLength:'135mm',aperture:'f/11',iso:'ISO12800'}},
-  ],failures:[]} : undefined, {shouldMockEvents:true});
+  ].filter(photo=>args.paths.includes(photo.path)),failures:[]} : undefined, {shouldMockEvents:true});
   const host=document.createElement('div'); host.style.cssText='position:fixed;inset:0;z-index:2500'; document.body.append(host);
   const root=createRoot(host);
   const button=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
@@ -49,7 +49,7 @@
     await ensureFontsLoaded(template.layouts.landscape.layers.map(layer=>layer.fontFamily));
     const {default:App}=await import(`/src/App.tsx?arrangement-persistence=${Date.now()}`);
     root.render(React.createElement(App));
-    await t.waitFor(()=>host.querySelector('.template-card-copy strong') && host.querySelector('.konvajs-content'),'Editor not ready');
+    await t.waitFor(()=>host.querySelector('.template-card-copy strong') && host.querySelector('.konvajs-content') && host.querySelectorAll('.photo-row').length===2 && !host.querySelector('[aria-label="项目管理"]').disabled,'Editor not ready');
     [...host.querySelectorAll('.template-card')].find(item=>item.textContent.includes(template.name)).click(); await t.frame();
     await selectAll();
     for(const action of actions) {button(action).click(); await t.frame();}

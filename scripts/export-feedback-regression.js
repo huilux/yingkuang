@@ -16,9 +16,10 @@
  const root=createRoot(host);const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
  try{
   const {default:App}=await import(`/src/App.tsx?export-feedback=${Date.now()}`);root.render(React.createElement(App));
-  await t.waitFor(()=>host.querySelectorAll('.photo-row').length===200,'Batch did not restore',15000);
+  await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='200'&&!host.querySelector('[aria-label="项目管理"]').disabled,'Batch did not restore',15000);
   button('批量导出').click();await t.frame();button('预检并开始导出').click();
   await t.waitFor(()=>resolveExport && host.querySelector('.progress-dialog'),'Export did not start');
+  t.assert(exportRequests[0].items.length===200,'Export omitted offscreen photos');
   await emit('export-progress',{current:100,completed:99,total:200,fileName,succeeded:80,failed:19,skipped:0,stage:'encoding'});await t.frame();
   const count=host.querySelector('.progress-count strong'),range=document.createRange();range.selectNodeContents(count);
   t.assert(new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size===1,'Long filename wraps the progress counter into multiple lines');
