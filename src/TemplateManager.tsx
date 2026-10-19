@@ -1,3 +1,5 @@
+import { TemplateBrowseControls, type TemplateOrganizationControl } from "./TemplateBrowseControls";
+import { browseTemplates, parseTemplateTags, templateTags, type TemplateBrowse } from "./template-organization";
 import { SelectControl } from "./SelectControl";
 import { useRef, useState, type ChangeEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,6 +16,7 @@ import type { TemplateChange } from "./template-diff";
 import type { PhotoAsset, TemplateRecord } from "./types";
 
 type Props = {
+  organization:TemplateOrganizationControl;browse:TemplateBrowse;onBrowse:(next:TemplateBrowse)=>void;
   templates: TemplateRecord[];
   officialCatalog: BuiltInTemplateCatalog;
   overrideBases: OverrideBases;
@@ -47,7 +50,7 @@ function TemplateChanges({ changes,localLabel="本机当前" }: { changes: Templ
   </details>;
 }
 
-export function TemplateManager({ templates, officialCatalog, overrideBases, updates, defaultTemplateId, photo, onClose, onDefaultChange, onRename, onDuplicate, onDelete, onReset, onImport }: Props) {
+export function TemplateManager({ organization,browse,onBrowse,templates, officialCatalog, overrideBases, updates, defaultTemplateId, photo, onClose, onDefaultChange, onRename, onDuplicate, onDelete, onReset, onImport }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [backup, setBackup] = useState<TemplateBackup | null>(null);
   const [choices, setChoices] = useState<Record<number, ImportChoice | "">>({});
@@ -57,6 +60,7 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
   const [pendingAction, setPendingAction] = useState<{ id: string; type: "delete" | "reset" } | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<"all" | "official" | "personal">("all");
+  const [tagEdit,setTagEdit]=useState<{id:string;value:string}>();
   const [confirmRollback, setConfirmRollback] = useState(false);
 
   async function openOfficialPackage() {
@@ -179,25 +183,28 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
         })}</div>
         <label className="template-restore-default"><input type="checkbox" checked={restoreDefault} onChange={(event) => setRestoreDefault(event.currentTarget.checked)} /><span>同时恢复备份中的新照片默认模板</span></label>
         <div className="template-import-footer"><button className="button secondary" type="button" onClick={() => setBackup(null)}>返回模板库</button><button className="button primary" type="button" disabled={unresolved} onClick={applyImport}>确认导入</button></div>
-      </div> : <div className="template-manager-body"><div className="template-library-filters" role="group" aria-label="模板来源">{([["all", "全部"], ["official", "官方模板"], ["personal", "我的模板"]] as const).map(([value, label]) => <button type="button" aria-pressed={filter === value} key={value} onClick={() => setFilter(value)}>{label}</button>)}</div><div className="template-manager-list">{templates.filter(template => filter === "all" || (filter === "official" ? template.builtIn : !template.builtIn)).map((template) => {
+      </div> : <div className="template-manager-body"><div className="template-library-filters" role="group" aria-label="模板来源">{([["all", "全部"], ["official", "官方模板"], ["personal", "我的模板"]] as const).map(([value, label]) => <button type="button" aria-pressed={filter === value} key={value} onClick={() => setFilter(value)}>{label}</button>)}</div><TemplateBrowseControls value={browse} onChange={onBrowse} organization={organization} templateIds={templates.map(template=>template.id)} /><div className="template-manager-list">{browseTemplates(templates,organization.value,browse).filter(template => filter === "all" || (filter === "official" ? template.builtIn : !template.builtIn)).map((template) => {
         const changes = template.builtIn ? overrideBases[template.id] ? diffTemplates(overrideBases[template.id], template) : builtInTemplateChanges(template, officialCatalog) : [];
         const latest = officialCatalog.templates.find(item => item.id === template.id);
         const upstream = overrideBases[template.id] && latest ? diffTemplates(overrideBases[template.id], latest) : [];
-        return <article className="template-manager-row" key={template.id}>
-        <TemplatePreview template={template} photo={photo} />
+        return <article className="template-manager-row" data-template-id={template.id} key={template.id}>
+        <TemplatePreview template={template} photo={photo} orientation={browse.orientation} />
         <div className="template-manager-copy">
           {editingId === template.id ? <div className="template-rename"><input autoFocus className="text-input" aria-label="模板名称" maxLength={maxTemplateNameLength} value={editingName} onChange={(event) => setEditingName(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") commitRename(template); if (event.key === "Escape") { event.stopPropagation(); setEditingId(""); } }} /><button className="icon-button" type="button" aria-label="保存名称" onClick={() => commitRename(template)}><FloppyDisk /></button></div> : <strong>{template.name}</strong>}
           <small>{template.description}</small>
+          <small>{templateTags(organization.value,template.id).map(tag=>`#${tag}`).join(' ')}</small>
+          {tagEdit?.id===template.id&&<div className="template-tag-edit"><input className="text-input" aria-label={`模板标签 ${template.name}`} value={tagEdit.value} maxLength={260} placeholder="标签用逗号分隔" onChange={event=>setTagEdit({...tagEdit,value:event.currentTarget.value})} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setTagEdit(undefined);}}}/><button type="button" onClick={()=>{try{const tags=parseTemplateTags(tagEdit.value);organization.update({...organization.value,tags:{...organization.value.tags,[template.id]:tags}});setTagEdit(undefined);setError('');}catch(error){setError(String(error));}}}>保存标签</button><button type="button" onClick={()=>setTagEdit(undefined)}>取消标签编辑</button></div>}
           <span>{template.builtIn ? changes.length || overrideBases[template.id] ? `官方模板 · 本机版本${changes.length ? ` · 已修改 ${changes.length} 项` : ""}` : "官方模板" : "自定义模板"} · {template.layouts.landscape && template.layouts.portrait ? "横竖布局" : template.layouts.landscape ? "横图布局" : "竖图布局"}</span>
           {upstream.length > 0 && <details className="template-upstream"><summary>官方新版有 {upstream.length} 项变化，本机修改已保留</summary><TemplatePreview template={latest!} /><TemplateChanges changes={upstream} localLabel="官方新版" /><p>使用“重置”可恢复当前官方版本。</p></details>}
         </div>
         <div className="template-manager-actions">
+          <div><button type="button" disabled={organization.blocked} aria-label={`收藏 ${template.name}`} aria-pressed={organization.value.favorites.includes(template.id)} onClick={()=>organization.update({...organization.value,favorites:organization.value.favorites.includes(template.id)?organization.value.favorites.filter(id=>id!==template.id):[...organization.value.favorites,template.id]})}>{organization.value.favorites.includes(template.id)?'已收藏':'收藏'}</button><button type="button" disabled={organization.blocked} aria-label={`编辑标签 ${template.name}`} onClick={()=>setTagEdit({id:template.id,value:templateTags(organization.value,template.id).join(', ')})}>标签</button></div>
           <button className={`template-default-button ${defaultTemplateId === template.id ? "active" : ""}`} type="button" disabled={defaultTemplateId === template.id} onClick={() => onDefaultChange(template.id)}>{defaultTemplateId === template.id ? <><Check /> 新照片默认</> : "设为新照片默认"}</button>
           <div><button className="icon-button quiet" type="button" aria-label={`复制 ${template.name}`} title="复制模板" onClick={() => onDuplicate(template.id)}><Copy /></button><button className="icon-button quiet" type="button" aria-label={`重命名 ${template.name}`} title="重命名" onClick={() => { setEditingId(template.id); setEditingName(template.name); setError(""); }}><PencilSimple /></button><button className="icon-button quiet" type="button" aria-label={`${template.builtIn ? "重置" : "删除"} ${template.name}`} title={template.builtIn ? "重置内置模板" : "删除模板"} onClick={() => setPendingAction({ id: template.id, type: template.builtIn ? "reset" : "delete" })}><Trash /></button></div>
         </div>
         {changes.length > 0 && <TemplateChanges changes={changes} />}
       </article>;
-      })}</div><p className="template-manager-note">官方更新保留本机修改；重置会恢复当前官方样式。完整备份用于保存你的模板库，官方模板包用于离线更新官方模板。</p></div>}
+      })}{!browseTemplates(templates,organization.value,browse).filter(template=>filter==="all"||(filter==="official"?template.builtIn:!template.builtIn)).length&&<p role="status">没有匹配的模板，请清除筛选。</p>}</div><p className="template-manager-note">官方更新保留本机修改；重置会恢复当前官方样式。完整备份用于保存你的模板库，官方模板包用于离线更新官方模板。</p></div>}
       {confirmRollback && <Modal className="template-confirm" onClose={() => setConfirmRollback(false)}><div role="alertdialog" aria-modal="true" aria-labelledby="template-rollback-title"><strong id="template-rollback-title">恢复上一版官方模板？</strong><p>恢复到 {updates.previousVersion}，个人模板、本机修改和已编辑照片会保留。</p><div><button className="button secondary" type="button" data-modal-initial onClick={() => setConfirmRollback(false)}>取消</button><button className="button primary" type="button" onClick={() => { setConfirmRollback(false); void updates.rollback(); }}>确认恢复</button></div></div></Modal>}
       {pendingAction && <Modal className="template-confirm" onClose={() => setPendingAction(null)}><div role="alertdialog" aria-modal="true" aria-labelledby="template-confirm-title"><strong id="template-confirm-title">{pendingAction.type === "reset" ? "重置内置模板？" : "删除自定义模板？"}</strong><p>{pendingAction.type === "reset" ? "模板会恢复项目文件中的内置样式；已套用到照片的单独调整不会改变。" : "模板将从模板库移除；已套用到照片的内容仍保留。"}</p><div><button className="button secondary" type="button" data-modal-initial onClick={() => setPendingAction(null)}>取消</button><button className="button primary" type="button" onClick={() => { pendingAction.type === "reset" ? onReset(pendingAction.id) : onDelete(pendingAction.id); setPendingAction(null); }}>确认</button></div></div></Modal>}
     </section>

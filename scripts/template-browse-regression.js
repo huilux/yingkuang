@@ -1,0 +1,26 @@
+(async()=>{
+ const t=await import('/scripts/konva-test-utils.js'),{mockIPC,clearMocks}=await import('/node_modules/@tauri-apps/api/mocks.js');
+ const resource=name=>performance.getEntriesByType('resource').find(e=>e.name.includes(`/deps/${name}.js?`)).name;
+ const {default:React}=await import(resource('react')),{default:{createRoot}}=await import(resource('react-dom_client')),{builtInTemplates}=await import('/src/editor-model.ts');
+ const orgKey='yingkuang-template-organization-v1',sessionKey='yingkuang-session-v2',saved=[orgKey,sessionKey].map(key=>[key,localStorage.getItem(key)]),template=builtInTemplates()[0];
+ localStorage.removeItem(orgKey);localStorage.setItem(sessionKey,JSON.stringify({paths:['/templates/a.jpg'],activePath:'/templates/a.jpg',checkedPaths:['/templates/a.jpg']}));
+ mockIPC((command,args)=>{if(command==='inspect_images_resilient')return {items:args.paths.map(path=>({id:path,path,fileName:'a.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{camera:'TEST'}})),failures:[]};if(command==='load_editor_photo')return '/demo.jpg';if(command==='list_fonts')return {fonts:[],errors:[]};},{shouldMockEvents:true});
+ const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2500';document.body.append(host);let root=createRoot(host),originalSet=Storage.prototype.setItem;
+ const manager=()=>host.querySelector('.template-manager'),button=(text,scope=host)=>[...scope.querySelectorAll('button')].find(b=>b.textContent.trim()===text),state=()=>JSON.parse(localStorage.getItem(sessionKey));
+ const select=async(label,value)=>{const node=manager().querySelector(`select[aria-label="${label}"]`);Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(node,value);node.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();};
+ try{
+  const {default:App}=await import(`/src/App.tsx?browse=${Date.now()}`),render=()=>root.render(React.createElement(App));render();await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Template browser project not ready');
+  const docs=JSON.stringify(state().documentsByPath),library=localStorage.getItem('yingkuang-templates-v3');button('模板库').click();await t.waitFor(manager,'Manager missing');
+  manager().querySelector(`[aria-label="收藏 ${template.name}"]`).click();await t.frame();manager().querySelector('[aria-label="仅显示收藏模板"]').click();await t.frame();t.assert(manager().querySelectorAll('.template-manager-row').length===1,'Favorite filtering failed');
+  manager().querySelector(`[aria-label="编辑标签 ${template.name}"]`).click();await t.frame();t.change(manager().querySelector(`[aria-label="模板标签 ${template.name}"]`),'旅行，BlackWhite');await t.frame();button('保存标签',manager()).click();await t.frame();
+  t.assert(JSON.parse(localStorage.getItem(orgKey)).tags[template.id].includes('旅行'),'Tags not persisted');
+  t.change(manager().querySelector('[aria-label="搜索模板"]'),'blackwhite');await t.frame();t.assert(manager().querySelectorAll('.template-manager-row').length===1,'Tag search failed');await select('筛选模板标签','旅行');
+  await select('模板预览方向','portrait');await t.waitFor(()=>manager().querySelector('.template-preview[data-preview-orientation="portrait"] img')?.naturalHeight>manager().querySelector('.template-preview img')?.naturalWidth,'Portrait preview not produced');
+  await select('模板预览方向','landscape');await t.waitFor(()=>manager().querySelector('.template-preview img')?.naturalWidth>manager().querySelector('.template-preview img')?.naturalHeight,'Landscape preview not produced');
+  t.change(manager().querySelector('[aria-label="搜索模板"]'),'NOT-A-TEMPLATE');await t.frame();t.assert(!manager().querySelector('.template-manager-row')&&manager().textContent.includes('没有匹配的模板'),'Empty query recovery missing');button('清除模板筛选',manager()).click();await t.frame();
+  Storage.prototype.setItem=function(key,value){if(key===orgKey)throw Error('Quota exceeded');return originalSet.call(this,key,value);};manager().querySelector(`[aria-label="收藏 ${template.name}"]`).click();await t.frame();t.assert(manager().querySelector(`[aria-label="收藏 ${template.name}"]`).getAttribute('aria-pressed')==='true'&&manager().textContent.includes('未保存'),'Failed preference write claimed success');Storage.prototype.setItem=originalSet;
+  t.assert(JSON.stringify(state().documentsByPath)===docs&&localStorage.getItem('yingkuang-templates-v3')===library,'Browsing modified photo or template documents');
+  root.unmount();root=createRoot(host);render();await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Remount failed');button('模板库').click();await t.waitFor(manager,'Remounted manager missing');t.assert(manager().querySelector(`[aria-label="收藏 ${template.name}"]`).getAttribute('aria-pressed')==='true'&&manager().textContent.includes('#旅行'),'Favorites/tags not restored');
+  return {searchAndTagFilter:true,favoritesPersist:true,tagsPersist:true,orientationPreview:true,emptyRecovery:true,writeFailurePreservesState:true,documentsUnmodified:true};
+ }finally{Storage.prototype.setItem=originalSet;root.unmount();host.remove();clearMocks();saved.forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));}
+})();

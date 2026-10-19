@@ -21,6 +21,7 @@
   try {
     const { TemplateManager } = await import(`/src/TemplateManager.tsx?template-import=${Date.now()}`);
     root.render(React.createElement(TemplateManager, {
+      organization:{value:{version:1,favorites:[],tags:{}},error:'',blocked:false,update:()=>{},reset:()=>{}},browse:{query:'',favoritesOnly:false,tag:'',orientation:'auto'},onBrowse:()=>{},
       templates, defaultTemplateId: templates[0].id,officialCatalog:bundledCatalog(),overrideBases:{},
       updates:{native:false,current:{version:'2026.10.1',revision:1},previousVersion:null,candidate:null,busy:false,message:'',error:'',ready:true,canApply:true,check(){},install(){},importPackage(){},rollback(){}},
       onClose() {}, onDefaultChange() {}, onRename() {}, onDuplicate() {}, onDelete() {}, onReset() {},

@@ -26,7 +26,8 @@
     "batch-sync-regression.js",
     "smart-text-regression.js",
     "project-migration-regression.js",
-    "metadata-filter-regression.js"
+    "metadata-filter-regression.js",
+    "template-browse-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",

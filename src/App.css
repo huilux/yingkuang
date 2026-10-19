@@ -986,3 +986,13 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .photo-filter-fields .photo-filter-help { grid-column:1/-1; margin:4px 0; }
 .photo-filter-fields input[type="date"] { min-width:0; width:100%; }
 .photo-filter-fields label:has(input[type="date"]) { grid-column:1/-1; }
+.template-browse-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0; }
+.template-browse-controls label { display:grid; gap:5px; min-width:0; font-size:calc(12px * var(--ui-text-scale,1)); }
+.template-browse-controls label:first-child,.template-browse-controls [role="alert"] { grid-column:1/-1; }
+.template-browse-controls .check-field { display:flex; align-items:center; }
+.template-browse-controls input[type="checkbox"] { width:16px; height:16px; }
+.template-browse-controls button { min-width:0; }
+.template-manager-body > .template-browse-controls { max-width:650px; }
+.template-manager-actions button[aria-pressed="true"] { color:var(--accent); }
+.template-tag-edit { display:flex; flex-wrap:wrap; gap:8px; }
+.template-tag-edit input { width:100%; }
