@@ -259,6 +259,9 @@ function App() {
   const [exportCancelling, setExportCancelling] = useState(false);
   const [sessionReady, setSessionReady] = useState(!isNative);
   const importBusy = useRef(false);
+  const importCancelRequested = useRef(false);
+  const [importing, setImporting] = useState(false);
+  const [importStopping, setImportStopping] = useState(false);
   const lastImportDirectory = useRef<string | undefined>(undefined);
   const lastFailedExports = useRef<ExportJob[]>([]);
   const exportCancelRequested = useRef(false);
@@ -782,7 +785,7 @@ function App() {
 
   async function importNativePhotos(source: "files" | "folder" | string[]) {
     if (importBusy.current || loadState === "loading") return;
-    importBusy.current = true;
+    importBusy.current = true; importCancelRequested.current = false; setImportStopping(false);
     setMessage("");
     try {
       const dropped = Array.isArray(source);
@@ -797,12 +800,14 @@ function App() {
         catch { storageError("importDirectory", "最近导入目录暂未保存，本次仍会记住；重启后可能需要重新选择。"); }
       }
       if (!selection) return;
+      setImporting(true);
       setLoadState("loading");
       setMessage("正在查找照片…");
       const resolved = dropped ? await invoke<{ paths: string[]; failures: InspectReport["failures"]; ignored: number }>("resolve_photo_paths", { paths: source }) : null;
       const selectedPaths = resolved ? resolved.paths : source === "folder" && typeof selection === "string"
         ? await invoke<string[]>("list_image_files", { directory: selection })
         : selection ? (Array.isArray(selection) ? selection : [selection]) : [];
+      if (importCancelRequested.current) { setLoadState("idle"); setMessage("已停止导入"); return; }
       if (!selectedPaths.length) {
         setLoadState("idle");
         setMessage(resolved?.failures.length ? `无法读取拖入项目：${resolved.failures[0].reason}` : "未找到 JPEG 或 PNG 照片");
@@ -818,22 +823,25 @@ function App() {
       setLoadState("loading");
       let imported = 0;
       let failed = resolved?.failures.length ?? 0;
-      for (const [index, path] of paths.entries()) {
-        setMessage(`正在导入 ${index + 1}/${paths.length} 张照片`);
-        const report = await invoke<InspectReport>("inspect_images_resilient", { paths: [path] });
-        addPhotos(report.items, imported === 0);
-        imported += report.items.length;
-        failed += report.failures.length;
-      }
+      const sourceOrder = new Map([...photos.map(photo => photo.path), ...paths].map((path, index) => [path, index]));
+      await inspectPhotoPaths(paths, path => invoke<InspectReport>("inspect_images_resilient", {paths:[path]}), {
+        activePath: paths[0], cancelled: () => importCancelRequested.current,
+        onResult: report => {
+          addPhotos(report.items, imported === 0);
+          imported += report.items.length; failed += report.failures.length;
+        },
+        onProgress: (completed, total) => setMessage(`正在导入 ${completed}/${total} 张照片`),
+      });
+      setPhotos(current => [...current].sort((a,b) => (sourceOrder.get(a.path) ?? 0) - (sourceOrder.get(b.path) ?? 0)));
       setLoadState("idle");
-      setMessage((failed
+      setMessage((importCancelRequested.current ? `已停止导入，已保留 ${imported} 张照片` : failed
         ? `已导入 ${imported} 张，${failed} 张无法读取`
         : `已导入 ${imported} 张照片`) + (resolved?.ignored ? `，已忽略 ${resolved.ignored} 个不支持的文件` : ""));
     } catch (error) {
       setLoadState("error");
       setMessage(String(error));
     } finally {
-      importBusy.current = false;
+      importBusy.current = false; setImporting(false); setImportStopping(false);
     }
   }
 
@@ -841,13 +849,14 @@ function App() {
     const files = selectedFiles.filter(file => /\.(jpe?g|png)$/iu.test(file.name));
     if (selectedFiles.length && !files.length) { setMessage("请添加 JPEG 或 PNG 照片"); return; }
     if (!files.length || importBusy.current) return;
-    importBusy.current = true;
+    importBusy.current = true; importCancelRequested.current = false; setImportStopping(false); setImporting(true);
     setLoadState("loading");
     try {
       let imported = 0;
       let failed = 0;
       const known = new Set(photos.map(photo => photo.id));
       for (const [index, file] of files.entries()) {
+        if (importCancelRequested.current) break;
         const id = `browser-${file.webkitRelativePath || file.name}-${file.size}-${file.lastModified}`;
         if (known.has(id)) continue;
         setMessage(`正在导入 ${index + 1}/${files.length} 张照片`);
@@ -856,6 +865,7 @@ function App() {
           // active editor can decode original detail on demand.
           const bitmap = await createImageBitmap(file);
           try {
+            if (importCancelRequested.current) break;
             const scale = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
             const preview = document.createElement("canvas");
             preview.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -884,12 +894,12 @@ function App() {
         }
       }
       setLoadState("idle");
-      setMessage(`已导入 ${imported} 张照片${failed ? `，${failed} 张无法读取` : ""}，浏览器预览不读取 EXIF`);
+      setMessage(`${importCancelRequested.current ? "已停止导入，已保留" : "已导入"} ${imported} 张照片${failed ? `，${failed} 张无法读取` : ""}，浏览器预览不读取 EXIF`);
     } catch (error) {
       setLoadState("error");
       setMessage(`读取图片失败：${String(error)}`);
     } finally {
-      importBusy.current = false;
+      importBusy.current = false; setImporting(false); setImportStopping(false);
     }
   }
 
@@ -1484,6 +1494,7 @@ function App() {
               <button className="button secondary" type="button" onClick={() => handleImport()} disabled={loadState === "loading"}><Plus /> 添加照片</button>
               <button className="button secondary" type="button" onClick={() => handleImport("folder")} disabled={loadState === "loading"}><FolderOpen /> 导入文件夹</button>
             </div>
+            {importing && <div className="import-progress" role="status"><span>{importStopping ? "正在停止后续导入…" : "正在读取照片，已完成的照片会保留"}</span><button className="button secondary" type="button" disabled={importStopping} onClick={() => { importCancelRequested.current = true; setImportStopping(true); }}>停止后续导入</button></div>}
             <p className="library-drop-hint">{isNative ? "也可将照片或文件夹拖入窗口" : "也可将照片拖入窗口"}</p>
             <label className="library-template-select"><span>新照片使用模板</span><SelectControl aria-label="新照片使用模板" value={defaultTemplateId} onChange={(event) => setDefaultTemplateId(event.currentTarget.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</SelectControl><small>仅影响之后导入的照片</small></label>
             {!!photos.length && <details className="photo-filters">

@@ -223,6 +223,7 @@
     button('撤销').click();await t.frame();t.near(node.x(),point.x,'Undo stopped after fullscreen recovery',.001);
     t.assert(JSON.stringify(snapshot())===beforeFullscreen,'Editing undo changed saved template layout after fullscreen recovery');
     await assertExportMatchesEditor(editor,photos[1]);
+    const {invalidateEditorPhoto}=await import('/src/use-editor-photo.ts');invalidateEditorPhoto(photos[1]);
     failPhoto=true;button('打开成品预览').click();await t.waitFor(()=>dialog()?.querySelector('.canvas-photo-status')?.textContent.includes('失败'),'HD failure is hidden');
     button('关闭成品预览',dialog()).click();await t.frame();failPhoto=false;finishLate=()=>{};
     const oldLoads=loads;button('打开成品预览').click();await t.waitFor(()=>loads>oldLoads,'Delayed photo load missing');

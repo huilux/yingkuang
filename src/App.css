@@ -946,3 +946,6 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .project-template-snapshots h3 { margin: 0 0 8px; font-size: 12px; }
 
 .canvas-metadata-status { position: absolute; top: 12px; left: 12px; max-width: calc(100% - 24px); padding: 6px 10px; border-radius: 6px; background: var(--bg-panel); color: var(--text-secondary); font-size: 12px; pointer-events: none; }
+
+.canvas-photo-status:has(button) { pointer-events: auto; }
+.import-progress { display: grid; gap: 6px; margin: 0 12px 12px; color: var(--text-secondary); font-size: 12px; }

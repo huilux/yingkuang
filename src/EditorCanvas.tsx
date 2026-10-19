@@ -63,7 +63,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   const geometry = useMemo(() => calculateGeometry(photo, design), [photo, design]);
   const cropKey = JSON.stringify(photo.crop);
   const { image, error } = usePreviewBackdrop(photo.thumbnailDataUrl, design.frame, geometry, photo);
-  const { image: originalPhoto, error: photoError, loading: photoLoading } = useEditorPhoto(photo);
+  const { image: originalPhoto, error: photoError, loading: photoLoading, retry: retryPhoto } = useEditorPhoto(photo);
   const editorPhoto = useMemo(() => originalPhoto && rotatedPhotoBitmap(originalPhoto, photo.width, photo.height, photo.crop?.rotation), [originalPhoto, photo.width, photo.height, photo.crop?.rotation]);
   const clipPhoto = useCallback((context: Konva.Context) => {
     context.beginPath();
@@ -381,7 +381,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
     {fontError && <div className="canvas-preview-status" role="alert">字体加载失败：{fontError}</div>}
     {!image && <div className="canvas-preview-status" role="status">{error ? "相框预览生成失败，请重新选择照片" : "正在生成相框预览…"}</div>}
     {image && error && <div className="canvas-preview-status" role="status">相框预览更新失败，请重新选择照片</div>}
-    {image && (photoError || photoLoading) && <div className="canvas-photo-status" role="status">{photoError ? "高清照片读取失败，当前显示缩略图；请确认原文件仍可访问" : "正在加载高清照片…"}</div>}
+    {image && (photoError || photoLoading) && <div className="canvas-photo-status" role="status">{photoError ? <>高清照片读取失败，当前显示缩略图。<button className="restore-field" type="button" onClick={retryPhoto}>重新加载照片</button></> : "正在加载高清照片…"}</div>}
     <span id={helpId} className="sr-only">{readOnly ? `只读成品预览。滚轮缩放，鼠标拖动或方向键平移，Shift 加方向键加速平移。${imageOnly ? "Escape 或 F11 返回编辑。" : "使用上方按钮调整缩放或适应窗口，F11 进入全屏，Escape 返回编辑。"}` : "Ctrl 或 Command 加滚轮缩放，滚轮平移，空格加拖动或鼠标中键平移。Shift 点选可多选，Ctrl 或 Command 拖动临时关闭吸附。可在右侧图层列表选择水印，聚焦画布后用方向键微调，Shift 加方向键移动十个单位，Escape 取消拖动。"}</span>
   </div>;
 }));
