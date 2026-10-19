@@ -4,9 +4,9 @@ import { layoutWatermarkText } from "./watermark-text";
 import type { EditorDocument, PhotoAsset } from "./types";
 
 /** Freeze evaluated text and measured font sizes; native receives ordinary text. */
-export function freezeExportText(document: EditorDocument, photo: PhotoAsset): EditorDocument {
+export function freezeExportText(document: EditorDocument, photo: PhotoAsset, freezeContent=false): EditorDocument {
   return {...document,layers:document.layers.map(layer=>{
-    if(layer.source==='signatureImage'||!isVisible(layer,document.regions)||!layer.textOptions)return layer;
+    if(layer.source==='signatureImage'||!isVisible(layer,document.regions)||!layer.textOptions&&!freezeContent)return layer;
     const content=resolveLayerContent(layer,photo);
     if(content.issues.length)throw new Error(`${layer.name}：${content.issues.join('；')}`);
     const layout=layoutWatermarkText(layer,content.text);

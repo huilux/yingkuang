@@ -996,3 +996,5 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .template-manager-actions button[aria-pressed="true"] { color:var(--accent); }
 .template-tag-edit { display:flex; flex-wrap:wrap; gap:8px; }
 .template-tag-edit input { width:100%; }
+.export-history-entry { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; overflow-wrap:anywhere; }
+.export-history-entry > div { display:flex; gap:8px; flex-wrap:wrap; }

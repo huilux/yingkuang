@@ -163,6 +163,8 @@ export interface ExportSettings {
 }
 
 export interface ExportProgress {
+  runId?:string;
+  outcome?:"succeeded"|"failed"|"skipped";
   current: number;
   completed: number;
   total: number;

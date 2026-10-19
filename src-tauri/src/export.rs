@@ -296,6 +296,10 @@ pub struct ExportProgress {
     failed: usize,
     skipped: usize,
     stage: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outcome: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1882,33 +1886,43 @@ fn run_export_with_progress(
             failed,
             skipped,
             stage: "preparing".to_owned(),
+            outcome: None,
+            run_id: None,
         });
-        match export_one_with_renderer(item, &request.settings, &mut renderer, |stage| {
-            progress(ExportProgress {
-                current: index + 1,
-                completed: index,
-                total,
-                file_name: file_name.clone(),
-                succeeded,
-                failed,
-                skipped,
-                stage: stage.to_owned(),
-            });
-        }) {
-            Ok(Some((_path, item_warnings))) => {
-                succeeded += 1;
-                warnings.extend(item_warnings);
-            }
-            Ok(None) => skipped += 1,
-            Err(reason) => {
-                failed += 1;
-                failures.push(ExportFailure {
+        let outcome =
+            match export_one_with_renderer(item, &request.settings, &mut renderer, |stage| {
+                progress(ExportProgress {
+                    current: index + 1,
+                    completed: index,
+                    total,
                     file_name: file_name.clone(),
-                    path: item.path.clone(),
-                    reason,
+                    succeeded,
+                    failed,
+                    skipped,
+                    stage: stage.to_owned(),
+                    outcome: None,
+                    run_id: None,
                 });
-            }
-        }
+            }) {
+                Ok(Some((_path, item_warnings))) => {
+                    succeeded += 1;
+                    warnings.extend(item_warnings);
+                    "succeeded"
+                }
+                Ok(None) => {
+                    skipped += 1;
+                    "skipped"
+                }
+                Err(reason) => {
+                    failed += 1;
+                    failures.push(ExportFailure {
+                        file_name: file_name.clone(),
+                        path: item.path.clone(),
+                        reason,
+                    });
+                    "failed"
+                }
+            };
         progress(ExportProgress {
             current: index + 1,
             completed: index + 1,
@@ -1918,6 +1932,8 @@ fn run_export_with_progress(
             failed,
             skipped,
             stage: "completed-item".to_owned(),
+            outcome: Some(outcome),
+            run_id: None,
         });
     }
     warnings.sort();
@@ -1946,6 +1962,7 @@ pub async fn preflight_export(request: ExportRequest) -> Result<ExportPreflight,
 pub async fn export_images(
     app: AppHandle,
     request: ExportRequest,
+    run_id: Option<String>,
 ) -> Result<ExportSummary, String> {
     if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
         return Err("已有导出任务正在运行".to_owned());
@@ -1954,7 +1971,8 @@ pub async fn export_images(
     tauri::async_runtime::spawn_blocking(move || {
         // The blocking worker can outlive the awaiting IPC future.
         let _guard = ExportGuard;
-        run_export_with_progress(request, &CANCEL_EXPORT, |progress| {
+        run_export_with_progress(request, &CANCEL_EXPORT, |mut progress| {
+            progress.run_id = run_id.clone();
             emit_progress(&app, progress)
         })
     })
@@ -2059,7 +2077,7 @@ mod tests {
         };
         let mut events = Vec::new();
         let started = Instant::now();
-        let summary = run_export_with_progress(request, &AtomicBool::new(false), |event| {
+        let summary = run_export_with_progress(request.clone(), &AtomicBool::new(false), |event| {
             if events.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -2083,6 +2101,14 @@ mod tests {
             events
                 .iter()
                 .filter(|event| event.stage == "completed-item")
+                .map(|event| event.outcome.unwrap())
+                .collect::<Vec<_>>(),
+            vec!["succeeded", "failed", "succeeded"]
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.stage == "completed-item")
                 .map(|event| event.completed)
                 .collect::<Vec<_>>(),
             vec![1, 2, 3]
@@ -2095,6 +2121,16 @@ mod tests {
             (2, 1)
         );
         assert!(root.path().join("good-frame-2.png").is_file());
+        let mut skipped_request = request;
+        skipped_request.settings.collision = "skip".into();
+        let mut outcomes = Vec::new();
+        run_export_with_progress(skipped_request, &AtomicBool::new(false), |event| {
+            if let Some(outcome) = event.outcome {
+                outcomes.push(outcome);
+            }
+        })
+        .unwrap();
+        assert_eq!(outcomes, vec!["skipped", "failed", "skipped"]);
     }
 
     #[test]

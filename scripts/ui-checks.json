@@ -28,7 +28,8 @@
     "project-migration-regression.js",
     "metadata-filter-regression.js",
     "template-browse-regression.js",
-    "fixed-output-regression.js"
+    "fixed-output-regression.js",
+    "export-history-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",
