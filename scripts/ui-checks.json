@@ -30,7 +30,8 @@
     "template-browse-regression.js",
     "fixed-output-regression.js",
     "export-history-regression.js",
-    "jpeg-target-regression.js"
+    "jpeg-target-regression.js",
+    "contact-sheet-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",

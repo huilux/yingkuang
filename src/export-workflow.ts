@@ -1,3 +1,4 @@
+import type { ContactSheet } from "./contact-sheet";
 import { jpegTargetIssue } from "./jpeg-target.ts";
 import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
 import { cropPixels } from "./photo-crop.ts";
@@ -13,6 +14,7 @@ export type ExportIssue = {
 };
 
 export type ExportItem = {
+  contactSheet?:ContactSheet;
   path: string;
   document: EditorDocument;
   overrides: NonNullable<PhotoAsset["overrides"]>;

@@ -610,6 +610,7 @@ pub fn run() {
             resolve_photo_paths,
             export::export_images,
             export::preview_jpeg,
+            export::preview_contact_sheet,
             export::cancel_export
         ])
         .run(tauri::generate_context!())

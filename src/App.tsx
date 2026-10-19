@@ -1,3 +1,5 @@
+import { ContactSheetDialog } from "./ContactSheetDialog";
+import { buildContactSheetJobs, type ContactSheetLayout } from "./contact-sheet";
 import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
 import { ExportHistoryDialog } from "./ExportHistoryDialog";
 import { useExportHistory } from "./use-export-history";
@@ -50,6 +52,7 @@ import {
   Keyboard,
   Plus,
   Stack,
+  SquaresFour,
   Trash,
   TextT,
   WarningCircle,
@@ -86,7 +89,7 @@ import {
   photoOrientation,
 } from "./editor-model";
 import { maxTemplateNameLength, templateNameError, copyTemplateName, defaultTemplateKey, documentFromTemplate, importTemplates, readDefaultTemplateId, readTemplateLibrary, rebaseTemplateLibrary, serializeUserTemplates, templatesKey, type ImportDecision } from "./template-library";
-import { retryExportRequest, formatElapsed, type ExportIssue } from "./export-workflow";
+import { buildExportPlan, retryExportRequest, formatElapsed, type ExportIssue } from "./export-workflow";
 import { buildPresetBatch, type ExportJob } from "./export-presets";
 import { ExportPresetControls, useExportPresets } from "./ExportPresetControls";
 import { runExportBatch } from "./export-batch";
@@ -270,6 +273,7 @@ function App() {
   const [exportStartedAt, setExportStartedAt] = useState(0);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const exportHistory=useExportHistory();
+  const [showContactSheet,setShowContactSheet]=useState(false);
   const [compressionBusy,setCompressionBusy]=useState(false);
   const [exportResult, setExportResult] = useState<ExportSummary | null>(null);
   const [exportIssues, setExportIssues] = useState<ExportIssue[]>([]);
@@ -911,7 +915,7 @@ function App() {
   const dropBlockedReason = !sessionReady || loadState === "loading" ? "正在读取照片，请稍后再拖入"
     : projectBusy ? "正在处理项目，请稍后再拖入"
     : exportRunning || exportChecking ? "正在导出，请完成后再拖入"
-    : exportHistory.open || showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
+    : showContactSheet || exportHistory.open || showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
   const photoDragging = usePhotoDrop({ native: isNative, blockedReason: dropBlockedReason,
     onPaths: paths => { void importNativePhotos(paths); },
     onFiles: files => { void importBrowserPhotos(files); }, onMessage: setMessage });
@@ -1334,19 +1338,19 @@ function App() {
     if (typeof path === "string") setExportSettings((current) => ({ ...current, directory: path }));
   }
 
-  async function startExport(retryPaths?: Set<string>,resumed?:{task:ExportTask;indices:number[];jobs:ExportJob[]}) {
+  async function startExport(retryPaths?: Set<string>,resumed?:{task:ExportTask;indices:number[];jobs:ExportJob[]},prepared?:ExportJob[]) {
     if (exportBusy.current||compressionBusy) return;
-    const batch = buildPresetBatch({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto, templateNamesByPhoto },exportPresets.presets,selectedExportPresets);
+    const batch = prepared||resumed||retryPaths?undefined:buildPresetBatch({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto, templateNamesByPhoto },exportPresets.presets,selectedExportPresets);
     const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
-    const jobs = resumed?.jobs ?? retry ?? batch.jobs;
-    const issues = resumed ? [] : retry ? (jobs.length ? [] : [{field:"range" as const,message:"没有可重试的失败项"}]) : batch.issues;
+    const jobs = prepared??resumed?.jobs ?? retry ?? batch?.jobs??[];
+    const issues = resumed||prepared ? [] : retry ? (jobs.length ? [] : [{field:"range" as const,message:"没有可重试的失败项"}]) : batch?.issues??[];
     setExportIssues(issues);
     if (issues.length) { setShowExport(true);setMessage(issues[0].message);return; }
     if (!isNative) { closeExport();setMessage("导出设置已保存");return; }
     exportBusy.current=true;setExportChecking(true);
     const preflights: ExportPreflight[] = [];
     try {
-      if (!retry&&!resumed) {
+      if (!retry&&!resumed&&!prepared) {
         const items=jobs.flatMap(job=>job.request.items);
         await ensureFontsLoaded(items.flatMap(item=>item.document.layers.filter(layer=>layer.source!=="signatureImage" && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
         const byPath=new Map(photos.map(photo=>[photo.path,photo]));
@@ -1364,15 +1368,17 @@ function App() {
         preflights.push(preflight);
         if(!preflight.ready) {
           const errors=(preflight.errors.length?preflight.errors:["导出预检未通过"]).map(message=>job.name?`${job.name}：${message}`:message);
+          if(prepared)throw Error(errors.join("；"));
           if(resumed)exportHistory.report(errors.join("；"),false);else{setExportIssues(errors.map(message=>({field:"preflight",message})));setShowExport(true);}setMessage(errors[0]);setExportChecking(false);exportBusy.current=false;return;
         }
       }
     } catch(error) {
       const message=`预检失败：${String(error)}`;
+      if(prepared){setExportChecking(false);exportBusy.current=false;throw Error(message);}
       if(resumed)exportHistory.report(message,false);else{setExportIssues([{field:"preflight",message}]);setShowExport(true);}setMessage(message);setExportChecking(false);exportBusy.current=false;return;
     }
     const historyRun=await exportHistory.begin(jobs,resumed);
-    setExportChecking(false);closeExport();setExportResult(null);exportHistory.setOpen(false);
+    setExportChecking(false);closeExport();setExportResult(null);exportHistory.setOpen(false);setShowContactSheet(false);
     const startedAt=performance.now();setExportStartedAt(startedAt);setExportRunning(true);setExportCancelling(false);exportCancelRequested.current=false;
     const total=jobs.reduce((sum,job)=>sum+job.request.items.length,0);
     setExportProgress({current:1,completed:0,total,fileName:"准备导出",succeeded:0,failed:0,skipped:0,stage:"preflight"});
@@ -1402,6 +1408,21 @@ function App() {
     if(exportBusy.current)return;
     try{setExportChecking(true);const resumed=await exportHistory.load(id);setExportChecking(false);if(!resumed.jobs.length){setMessage("该任务已没有未完成项");return;}await startExport(undefined,resumed);}
     catch(error){setExportChecking(false);exportHistory.report(error,false);setMessage(`恢复导出任务失败：${String(error)}`);}
+  }
+  async function prepareContactSheet(layout:ContactSheetLayout,range:'selected'|'all',preview=false){
+    let selected=range==='all'?photos:photos.filter(photo=>checkedIds.includes(photo.id));if(preview)selected=selected.slice(0,layout.columns*layout.rows);
+    const settings={...exportSettings,size:'original' as const,targetKb:undefined,minQuality:undefined,metadata:'none' as const,includeGps:false,suffixMode:'custom' as const,suffix:'-联系表',range:'all' as const};
+    const plan=buildExportPlan({photos:selected,documents,activeId,checkedIds,settings});const issues=plan.issues.filter(issue=>issue.field!=='directory');if(issues.length)throw Error(issues[0].message);
+    await ensureFontsLoaded(plan.items.flatMap(item=>item.document.layers.filter(layer=>layer.source!=="signatureImage"&&isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
+    const byPath=new Map(selected.map(photo=>[photo.path,photo]));
+    for(const item of plan.items){const photo=byPath.get(item.path)!;const frozen={...photo,overrides:item.overrides,crop:item.crop};if(hasLayoutRules(item.document))item.document=resolveBrowserLayout(item.document,frozen);item.document=freezeExportText(item.document,frozen,true);}
+    return buildContactSheetJobs(plan.items,settings,layout);
+  }
+  async function previewContactSheet(layout:ContactSheetLayout,range:'selected'|'all'){
+    setCompressionBusy(true);try{const jobs=await prepareContactSheet(layout,range,true);return await invoke<string>("preview_contact_sheet",{request:{...jobs[0].request,items:jobs[0].request.items.slice(0,1)}});}finally{setCompressionBusy(false);}
+  }
+  async function exportContactSheet(layout:ContactSheetLayout,range:'selected'|'all'){
+    setCompressionBusy(true);let jobs:ExportJob[];try{jobs=await prepareContactSheet(layout,range);}finally{setCompressionBusy(false);}await startExport(undefined,undefined,jobs);
   }
   async function generateCompressionPreview():Promise<CompressionPreviewResult>{
     const job=exportBatchPlan.jobs[0],source=job?.request.items[0];if(!source)throw Error("当前没有可预览的照片");
@@ -1468,7 +1489,7 @@ function App() {
         if (owner && owner !== appShell.current) return;
         if (target.closest("input, textarea, select, [role=combobox], [contenteditable=true]")) return;
       }
-      if (exportHistory.open || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
+      if (showContactSheet || exportHistory.open || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
       event.preventDefault();
       if (help && !event.repeat) { commitTransaction(); setShowKeyboardHelp(true); return; }
       if (!event.repeat && activePhoto && activeDocument) {
@@ -1477,13 +1498,13 @@ function App() {
     };
     window.addEventListener("keydown", viewShortcut);
     return () => window.removeEventListener("keydown", viewShortcut);
-  }, [exportHistory.open, showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, showBatchSync, interfaceSettings.open, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
+  }, [showContactSheet, exportHistory.open, showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, showBatchSync, interfaceSettings.open, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
 
   return (
     <PersonalProfileContext.Provider value={profile}><div ref={appShell} style={interfaceStyle} className={`app-shell ${ui.libraryVisible ? "" : "hide-library"} ${ui.inspectorVisible ? "" : "hide-inspector"} ${ui.textScale > 1 ? "large-ui-text" : ""} ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
       if (event.defaultPrevented) return;
       const target = event.target as HTMLElement;
-      if (exportHistory.open || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
+      if (showContactSheet || exportHistory.open || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
       if (editorRef.current?.isInteracting()) return;
       const command = event.ctrlKey || event.metaKey;
       if(isNative && command && event.key.toLowerCase()==="s") {event.preventDefault();target.blur();commitTransaction();void saveCurrentProject(projectInfo?.name ?? "未命名项目",event.shiftKey);return;}
@@ -1515,6 +1536,7 @@ function App() {
         <div className="project-title"><strong title={activePhoto?.fileName}>{projectInfo?`${projectInfo.name}${projectDirty?" *":""} · `:""}{activePhoto?.fileName ?? "未导入照片"}</strong></div>
         <div className="header-actions">
           <button className="icon-button" type="button" aria-label="导出任务历史" title="导出任务历史" disabled={!isNative||exportBusy.current} onClick={()=>{commitTransaction();exportHistory.setOpen(true);void exportHistory.refresh();}}><ClockCounterClockwise /></button>
+          <button className="icon-button" type="button" aria-label="联系表与多图拼版" title="联系表与多图拼版" disabled={!isNative||!photos.length||exportRunning||compressionBusy} onClick={()=>{commitTransaction();setShowContactSheet(true);}}><SquaresFour/></button>
           <ThemeControl />
           <InterfaceSettingsButton onClick={() => { commitTransaction(); interfaceSettings.setOpen(true); }} />
           <button className="icon-button" type="button" aria-label="项目管理" title="项目管理（Ctrl/Command+S 保存，Ctrl/Command+O 打开）" disabled={!isNative || !sessionReady || loadState==="loading" || sessionWriteBlocked.current} onClick={()=>{if(editorRef.current?.isInteracting())return;commitTransaction();setProjectError("");setProjectStatus("");setShowProjectDialog(true);}}><FolderOpen /></button>
@@ -1635,6 +1657,7 @@ function App() {
       </main>
 
       {showTemplateManager && <TemplateManager organization={templateOrganization} browse={templateBrowse} onBrowse={setTemplateBrowse} templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onDefaultChange={setDefaultTemplateId} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
+      {showContactSheet&&<ContactSheetDialog selected={selectedCount} total={photos.length} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={()=>void selectOutputDirectory()} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
       {exportHistory.open&&<ExportHistoryDialog history={exportHistory} busy={exportChecking||exportRunning} onResume={id=>void resumeHistoricalExport(id)}/>}
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];}),...Object.values(templateSnapshots).flatMap(template=>Object.values(template.layouts))],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length)} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>{const next=recentProjectsRef.current.filter(item=>item.path!==path);recentProjectsRef.current=next;setRecentProjects(next);try{localStorage.setItem(recentProjectsKey,JSON.stringify(next));}catch{storageError("projects","最近项目列表未能保存，项目文件保持不变。");}}} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>setShowProjectDialog(false)} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}

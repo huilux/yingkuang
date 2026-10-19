@@ -1003,3 +1003,9 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .compression-preview-images figure { margin:0; min-width:0; }
 .compression-preview-images figure > div { overflow:auto; max-height:320px; margin-top:6px; border:1px solid var(--line); }
 .compression-preview-images img { display:block; max-width:none; }
+.contact-sheet-dialog { width:min(700px,calc(100vw - 48px)); }
+.contact-sheet-dialog fieldset { border:0; padding:0; margin:0; min-width:0; }
+.contact-sheet-preview { margin:16px 0 0; }
+.contact-sheet-preview img { display:block; max-width:100%; max-height:420px; margin:8px auto; }
+.contact-sheet-dialog footer { flex-wrap:wrap; }
+.contact-sheet-dialog > .compact-dialog-header,.contact-sheet-dialog > footer,.export-history-dialog > .compact-dialog-header,.export-history-dialog > footer { flex:0 0 auto; }

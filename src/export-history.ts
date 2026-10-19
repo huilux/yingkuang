@@ -1,3 +1,4 @@
+import { contactSheetIssue, type ContactSheet } from "./contact-sheet.ts";
 import { isValidEditorDocument } from './builtin-template-catalog.ts';
 import { parseSession } from './session-storage.ts';
 import type { ExportJob } from './export-presets';
@@ -22,10 +23,11 @@ export function parseExportTask(value:unknown):ExportTask{
 export function packExportJobs(jobs:ExportJob[]):string{
  const documents:unknown[]=[],strings:string[]=[],documentIds=new Map<string,number>(),stringIds=new Map<string,number>();
  const intern=(value:string)=>{let id=stringIds.get(value);if(id===undefined){id=strings.length;strings.push(value);stringIds.set(value,id);}return id;};
- const packed=jobs.map(job=>({name:job.name,settings:job.request.settings,items:job.request.items.map(item=>{
+ const packItem=(item:ExportItem):unknown=>{
   const key=JSON.stringify(item.document);let document=documentIds.get(key);if(document===undefined){document=documents.length;documents.push(item.document);documentIds.set(key,document);}
-  return {...item,document,overrides:Object.fromEntries(Object.entries(item.overrides).filter((entry):entry is [string,string]=>entry[1]!==undefined).map(([key,value])=>[key,intern(value)]))};
- })}));
+  return {...item,document,overrides:Object.fromEntries(Object.entries(item.overrides).filter((entry):entry is [string,string]=>entry[1]!==undefined).map(([key,value])=>[key,intern(value)])),...(item.contactSheet?{contactSheet:{...item.contactSheet,items:item.contactSheet.items.map(packItem)}}:{})};
+ };
+ const packed=jobs.map(job=>({name:job.name,settings:job.request.settings,items:job.request.items.map(packItem)}));
  const source=JSON.stringify({version:1,documents,strings,jobs:packed});if(new TextEncoder().encode(source).length>32*1024*1024)throw new Error('导出任务快照超过 32 MB，无法保存历史');return source;
 }
 export function unpackExportJobs(source:string):ExportJob[]{
@@ -33,12 +35,15 @@ export function unpackExportJobs(source:string):ExportJob[]{
  if(!value||value.version!==1||!Array.isArray(value.documents)||!value.documents.every(isValidEditorDocument)||!Array.isArray(value.strings)||value.strings.some((text:unknown)=>typeof text!=='string'||text.length>3*1024*1024)||!Array.isArray(value.jobs)||value.jobs.length>30)throw new Error('导出快照无效');
  return value.jobs.map((job:Record<string,unknown>)=>{
   if(!record(job)||typeof job.name!=='string'||!record(job.settings)||!Array.isArray(job.items)||job.items.length>10000)throw new Error('导出规格快照无效');parseSession(JSON.stringify({paths:[],exportSettings:job.settings}));
-  const items=job.items.map((item:unknown)=>{
+  const unpackItem=(item:unknown,nested=false):ExportItem=>{
    if(!record(item)||typeof item.path!=='string'||!item.path||item.path.length>32768||!Number.isInteger(item.document)||!value.documents[item.document as number]||!record(item.overrides)||Object.keys(item.overrides).length>200||item.outputSuffix!==undefined&&typeof item.outputSuffix!=='string')throw new Error('导出照片快照无效');
    const overrides=Object.fromEntries(Object.entries(item.overrides).map(([key,index])=>{if(!Number.isInteger(index)||typeof value.strings[index as number]!=='string')throw new Error('导出文字快照无效');return [key,value.strings[index as number]];}));
    if(item.crop!==undefined)parseSession(JSON.stringify({paths:[item.path],cropsByPath:{[item.path]:item.crop}}));
-   return {...item,path:item.path,document:value.documents[item.document as number],overrides} as unknown as ExportItem;
-  });
+   let contactSheet:ContactSheet|undefined;
+   if(item.contactSheet!==undefined){const sheet=item.contactSheet;if(nested||!record(sheet)||contactSheetIssue(sheet.layout)||!Array.isArray(sheet.items)||!sheet.items.length||sheet.items.length>(sheet.layout as ContactSheet['layout']).columns*(sheet.layout as ContactSheet['layout']).rows||!Number.isInteger(sheet.startIndex)||((sheet.startIndex as number)<0||(sheet.startIndex as number)+sheet.items.length>10000))throw Error('拼版任务快照无效');contactSheet={layout:sheet.layout as ContactSheet['layout'],items:sheet.items.map(child=>unpackItem(child,true)),startIndex:sheet.startIndex as number};}
+   return {...item,path:item.path,document:value.documents[item.document as number],overrides,...(contactSheet?{contactSheet}:{})} as unknown as ExportItem;
+  };
+  const items=job.items.map(item=>unpackItem(item));
   return {name:job.name,request:{settings:job.settings as unknown as ExportSettings,items}};
  });
 }
