@@ -1,3 +1,4 @@
+import appIcon from "../src-tauri/icons/128x128.png";
 import { ContactSheetDialog } from "./ContactSheetDialog";
 import { buildContactSheetJobs, type ContactSheetLayout } from "./contact-sheet";
 import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
@@ -1533,7 +1534,7 @@ function App() {
       <header className="app-header" data-window-drag={isNative ? "" : undefined}>
         <input ref={fileInput} className="visually-hidden" type="file" aria-label="选择照片文件" accept="image/jpeg,image/png" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importBrowserPhotos(files); }} />
         <input ref={(node) => { folderInput.current = node; node?.setAttribute("webkitdirectory", ""); }} className="visually-hidden" type="file" aria-label="选择照片文件夹" accept="image/jpeg,image/png" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importBrowserPhotos(files); }} />
-        <div className="brand-block"><span className="brand-mark"><FrameCorners weight="bold" /></span><h1>映框</h1></div>
+        <div className="brand-block"><img className="brand-mark" src={appIcon} alt="" /><h1>映框</h1></div>
         <div className="project-title"><strong title={activePhoto?.fileName}>{projectInfo?`${projectInfo.name}${projectDirty?" *":""} · `:""}{activePhoto?.fileName ?? "未导入照片"}</strong></div>
         <div className="header-actions">
           <button className="icon-button" type="button" aria-label="导出任务历史" title="导出任务历史" disabled={!isNative||exportBusy.current} onClick={()=>{commitTransaction();exportHistory.setOpen(true);void exportHistory.refresh();}}><ClockCounterClockwise /></button>

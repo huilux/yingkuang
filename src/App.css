@@ -89,16 +89,7 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 
 .brand-block { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .brand-block h1 { margin: 0; font-size: calc(14px * var(--ui-text-scale, 1)); font-weight: 650; letter-spacing: .12em; }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 27px;
-  height: 27px;
-  color: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 62%, transparent);
-  border-radius: var(--control-radius);
-}
-.brand-mark svg { width: 20px; height: 20px; }
+.brand-mark { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
 
 .project-title { justify-self: center; max-width: min(280px, 100%); min-width: 0; text-align: center; line-height: 1.2; }
 .project-title strong { display: block; overflow: hidden; font-size: calc(12px * var(--ui-text-scale, 1)); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
