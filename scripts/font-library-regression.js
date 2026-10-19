@@ -29,6 +29,9 @@
   assert(fontSelect().value === initial, 'Font choice did not undo');
   const input = document.querySelector('input[aria-label="导入字体文件"]');
   const bytes = await (await fetch('/fonts/spacemono/SpaceMono-Regular.ttf')).arrayBuffer();
+  const expectedFamily='YingkuangFont'+[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');
+  const previousFamilies=new Set(library.fontSnapshot().fonts.map(font=>font.family));
+  const expectedCount=previousFamilies.size+(previousFamilies.has(expectedFamily)?0:1);
   const files = new DataTransfer();
   files.items.add(new File([new Uint8Array([0, 1, 0, 0, 1, 2])], 'Broken.TTF'));
   files.items.add(new File([bytes], 'My Caption.TTF'));
@@ -36,14 +39,14 @@
   await waitFor(() => !document.querySelector('.font-import-button').disabled, 'Font import did not finish', 10000);
   assert(document.querySelector('.font-feedback[role="alert"]')?.textContent.includes('Broken.TTF'), 'Invalid font needs an actionable error');
   assert(fontSelect().value === initial, 'Import changed the current layer without a font choice');
-  assert(library.fontSnapshot().fonts.length === 1, 'Good font was lost after an invalid file: ' + JSON.stringify(library.fontSnapshot()) + ' / ' + document.querySelector('.font-feedback')?.textContent);
-  const imported = library.fontSnapshot().fonts[0];
+  assert(library.fontSnapshot().fonts.length === expectedCount && library.fontSnapshot().fonts.some(font=>font.family===expectedFamily) && [...previousFamilies].every(family=>library.fontSnapshot().fonts.some(font=>font.family===family)), 'Good font was lost after an invalid file: ' + JSON.stringify(library.fontSnapshot()) + ' / ' + document.querySelector('.font-feedback')?.textContent);
+  const imported = library.fontSnapshot().fonts.find(font=>font.family===expectedFamily);
   select(imported.value); await frame();
   await waitFor(() => stage.findOne('.watermark-layer').findOne('Text').fontFamily() === library.previewFontFamily(imported.value), 'Imported font not applied to canvas');
   const duplicate = new DataTransfer(); duplicate.items.add(new File([bytes], 'Renamed.otf'));
   input.files = duplicate.files; input.dispatchEvent(new Event('change', { bubbles: true }));
   await waitFor(() => !document.querySelector('.font-import-button').disabled, 'Duplicate import did not finish');
-  assert(library.fontSnapshot().fonts.length === 1, 'Renamed identical bytes duplicated the font');
+  assert(library.fontSnapshot().fonts.length === expectedCount, 'Renamed identical bytes duplicated the font');
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open('yingkuang-fonts-v1', 1);
     request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
@@ -52,7 +55,7 @@
     const request = db.transaction('fonts').objectStore('fonts').getAll();
     request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
   }); db.close();
-  assert(stored.length === 1 && stored[0].data.byteLength === bytes.byteLength, 'Font bytes were not persisted');
+  assert(stored.length === expectedCount && stored.find(font=>font.family===expectedFamily)?.data.byteLength === bytes.byteLength, 'Font bytes were not persisted');
   const fresh = await import('/src/font-library.ts?font-restart-regression');
   await fresh.ensureFontsLoaded([imported.value]);
   assert(fresh.fontSnapshot().fonts.some(font => font.value === imported.value), 'A fresh library did not restore the imported font');
