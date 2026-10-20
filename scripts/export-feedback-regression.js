@@ -10,8 +10,8 @@
  const fileName='a'.repeat(249)+'.JPG';
  const photos=Array.from({length:200},(_,i)=>({id:`p-${i}`,path:`/fixtures/${i}/${fileName}`,fileName,width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}}));
  localStorage.setItem(keys[0],JSON.stringify({paths:photos.map(p=>p.path),activePath:photos[0].path,checkedPaths:photos.map(p=>p.path),exportSettings:{directory:'/output',range:'selected',suffix:''}}));
- let resolveExport;const exportRequests=[];
- mockIPC((command,args)=>command==='inspect_images_resilient'?{items:photos.filter(p=>args.paths.includes(p.path)),failures:[]}:command==='load_editor_photo'?'/demo.jpg':command==='preflight_export'?{ready:true,warnings:[],errors:[]}:command==='export_images'?(exportRequests.push(args.request),new Promise(resolve=>{resolveExport=resolve;})):undefined,{shouldMockEvents:true});
+ let resolveExport;const exportRequests=[],runIds=[];const openDatabase=indexedDB.open;let retiredOpens=0;indexedDB.open=function(name,...args){if(name==='yingkuang-export-history-v1')retiredOpens++;return openDatabase.call(this,name,...args);};
+ mockIPC((command,args)=>command==='inspect_images_resilient'?{items:photos.filter(p=>args.paths.includes(p.path)),failures:[]}:command==='load_editor_photo'?'/demo.jpg':command==='preflight_export'?{ready:true,warnings:[],errors:[]}:command==='export_images'?(exportRequests.push(args.request),runIds.push(args.runId),new Promise(resolve=>{resolveExport=resolve;})):undefined,{shouldMockEvents:true});
  const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:1000';document.body.append(host);
  const root=createRoot(host);const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
  try{
@@ -20,7 +20,9 @@
   button('批量导出').click();await t.frame();button('预检并开始导出').click();
   await t.waitFor(()=>resolveExport && host.querySelector('.progress-dialog'),'Export did not start');
   t.assert(exportRequests[0].items.length===200,'Export omitted offscreen photos');
-  await emit('export-progress',{current:100,completed:99,total:200,fileName,succeeded:80,failed:19,skipped:0,stage:'encoding'});await t.frame();
+  t.assert(!host.querySelector('[aria-label="导出任务历史"]'),'Removed history entry is still visible');
+  await emit('export-progress',{current:200,completed:200,total:200,fileName,succeeded:200,failed:0,skipped:0,stage:'completed-item',runId:'stale-run'});await t.frame();t.assert(host.querySelector('.progress-stats').textContent.includes('成功 0'),'Stale export progress changed the active task');
+  await emit('export-progress',{current:100,completed:99,total:200,fileName,succeeded:80,failed:19,skipped:0,stage:'encoding',runId:runIds[0]});await t.frame();
   const count=host.querySelector('.progress-count strong'),range=document.createRange();range.selectNodeContents(count);
   t.assert(new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size===1,'Long filename wraps the progress counter into multiple lines');
   const result={total:200,succeeded:80,failed:110,skipped:0,cancelled:true,outputDirectory:'/output',warnings:Array.from({length:20},(_,i)=>`提示 ${i+1}：${'LONG-WARNING-'.repeat(40)}`),failures:photos.slice(80,190).map(photo=>({path:photo.path,fileName,reason:'无法写入 '+ '/very-long-output-folder'.repeat(20)}))};
@@ -43,8 +45,9 @@
   t.assert(warningHeading.top>=body.getBoundingClientRect().top && warningHeading.bottom<=body.getBoundingClientRect().bottom,'Collapsing failures does not expose warning group');
   button('重试失败项').click();await t.waitFor(()=>exportRequests.length===2 && host.querySelector('.progress-dialog'),'Visible retry control did not start retry');
   t.assert(exportRequests[1].items.length===110 && exportRequests[1].items.every(item=>result.failures.some(failure=>failure.path===item.path)),'Retry changed the failed scope');
+  await emit('export-progress',{current:200,completed:200,total:200,fileName,succeeded:200,failed:0,skipped:0,stage:'completed-item',runId:runIds[0]});await t.frame();t.assert(host.querySelector('.progress-stats').textContent.includes('成功 0'),'Previous export progress leaked into retry');t.assert(retiredOpens===0,'Export still opens the retired history database');
   resolveExport({...result,total:110,succeeded:110,failed:0,cancelled:false,warnings:[],failures:[]});await t.waitFor(()=>host.querySelector('.result-dialog'),'Retry result missing');
   button('关闭').click();await t.frame();t.assert(!host.querySelector('.result-dialog'),'Result did not close');
-  return{collapsedGroupsExposeWarnings:true,retryScopePreserved:true,originalPathsVisible:true,counterStaysOneLine:true,resultFitsViewport:true,controlsStayVisible:true,longFailuresWrap:true,allFailures:110,lastWarningReachable:true};
- }finally{resolveExport?.({total:200,succeeded:0,failed:0,skipped:0,cancelled:true,outputDirectory:'/output',warnings:[],failures:[]});root.unmount();host.remove();clearMocks();saved.forEach(([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v));}
+  return{staleProgressIgnored:true,previousRunIgnoredDuringRetry:true,noPersistentExportRecords:true,collapsedGroupsExposeWarnings:true,retryScopePreserved:true,originalPathsVisible:true,counterStaysOneLine:true,resultFitsViewport:true,controlsStayVisible:true,longFailuresWrap:true,allFailures:110,lastWarningReachable:true};
+ }finally{indexedDB.open=openDatabase;resolveExport?.({total:200,succeeded:0,failed:0,skipped:0,cancelled:true,outputDirectory:'/output',warnings:[],failures:[]});root.unmount();host.remove();clearMocks();saved.forEach(([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v));}
 })();

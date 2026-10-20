@@ -11,6 +11,7 @@
     "project-save-switch-regression.js",
     "session-failure-regression.js",
     "storage-recovery-regression.js",
+    "retired-storage-regression.js",
     "template-preview-recovery-regression.js",
     "template-update-regression.js",
     "template-orientation-regression.js",
@@ -29,7 +30,6 @@
     "metadata-filter-regression.js",
     "template-browse-regression.js",
     "fixed-output-regression.js",
-    "export-history-regression.js",
     "jpeg-target-regression.js",
     "contact-sheet-regression.js",
     "export-dialog-layout-regression.js"

@@ -1,9 +1,11 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { applyTheme, readThemePreference } from "./theme";
+import { removeRetiredExportRecords } from "./retired-storage";
 
 // Resolve the stored preference before loading and painting the application.
 applyTheme(readThemePreference());
+removeRetiredExportRecords();
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 
