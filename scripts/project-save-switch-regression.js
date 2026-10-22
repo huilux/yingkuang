@@ -16,7 +16,7 @@
   const settings={directory:'/out',range:'current',format:'jpeg',quality:92,size:'original',longEdge:3000,noUpscale:false,metadata:'none',includeGps:false,suffix:'',suffixMode:'template',collision:'number',pngCompression:'standard'};
   const crop={x:.1,y:.1,width:.8,height:.7,rotation:90};
   const photo=path=>({id:path,path,fileName:path.split('/').pop(),width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{camera:'Camera'}});
-  const projectB=createPhotoProject({paths:[b],activePath:b,checkedPaths:[b],documentsByPath:{[b]:design},overridesByPath:{},cropsByPath:{},dimensionsByPath:{[b]:{width:600,height:400}},templateIdsByPath:{[b]:template.id},exportSettings:settings,templateReferenceEpoch:0},templates,'B','project-b');
+  const projectB=createPhotoProject({paths:[b],activePath:b,checkedPaths:[b],documentsByPath:{[b]:design},overridesByPath:{},cropsByPath:{},dimensionsByPath:{[b]:{width:600,height:400}},templateIdsByPath:{[b]:template.id},exportSettings:settings,templateReferenceEpoch:0},'B','project-b');
   const disk=new Map([[fileB,JSON.stringify(projectB)]]);
   localStorage.setItem(keys[0],JSON.stringify({paths:[a],activePath:a,checkedPaths:[a],documentsByPath:{[a]:design},templateIdsByPath:{[a]:template.id},overridesByPath:{[a]:{camera:'My camera'}},cropsByPath:{[a]:crop},exportSettings:settings}));
   localStorage.removeItem(keys[1]);localStorage.setItem(keys[2],template.id);localStorage.removeItem(keys[3]);

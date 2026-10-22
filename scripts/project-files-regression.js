@@ -15,8 +15,11 @@
   const docA=makeDocument(global.layouts.landscape,'A');docA.frame.paddingX=17;docA.layers[0].locked=true;
   const templateB=structuredClone(templates[0]);templateB.name='Project B template';templateB.layouts.landscape=makeDocument(templateB.layouts.landscape,'B');templateB.layouts.landscape.frame.paddingX=7;templateB.layouts.portrait=structuredClone(templateB.layouts.landscape);templateB.layouts.portrait.frame.paddingX=30;
   const settings={directory:'/out',range:'current',format:'jpeg',quality:92,size:'original',longEdge:3000,noUpscale:false,metadata:'none',includeGps:false,suffix:'',suffixMode:'template',collision:'number',pngCompression:'standard'};
-  const projectB=createPhotoProject({paths:[b,missing],activePath:b,checkedPaths:[b,missing],documentsByPath:{[b]:templateB.layouts.landscape,[missing]:templateB.layouts.landscape},overridesByPath:{[missing]:{camera:'B restored'}},cropsByPath:{[missing]:{x:.1,y:.2,width:.8,height:.7,rotation:90}},templateIdsByPath:{[b]:templateB.id,[missing]:templateB.id},dimensionsByPath:{[b]:{width:600,height:400},[missing]:{width:600,height:400}},exportSettings:settings,templateReferenceEpoch:0},[templateB],'B旅行','project-b');
-  const projectSlow=createPhotoProject({paths:['/photos/slow.jpg'],documentsByPath:{'/photos/slow.jpg':templateB.layouts.landscape},templateIdsByPath:{'/photos/slow.jpg':templateB.id}},[templateB],'Slow','slow');
+  const projectB=createPhotoProject({paths:[b,missing],activePath:b,checkedPaths:[b,missing],documentsByPath:{[b]:templateB.layouts.landscape,[missing]:templateB.layouts.landscape},overridesByPath:{[missing]:{camera:'B restored'}},cropsByPath:{[missing]:{x:.1,y:.2,width:.8,height:.7,rotation:90}},templateIdsByPath:{[b]:templateB.id,[missing]:templateB.id},dimensionsByPath:{[b]:{width:600,height:400},[missing]:{width:600,height:400}},exportSettings:settings,templateReferenceEpoch:0},'B旅行','project-b');
+  // Simulate an older project to verify that retired copies cannot reappear.
+  projectB.session.templateSnapshots={baseline:templateB};
+  projectB.session.templateSnapshotByPath={[b]:'baseline',[missing]:'baseline'};
+  const projectSlow=createPhotoProject({paths:['/photos/slow.jpg'],documentsByPath:{'/photos/slow.jpg':templateB.layouts.landscape},templateIdsByPath:{'/photos/slow.jpg':templateB.id}},'Slow','slow');
   const disk=new Map([['/projects/B.yingkuang.json',JSON.stringify(projectB)],['/projects/bad.yingkuang.json','{broken'],['/projects/slow.yingkuang.json',JSON.stringify(projectSlow)]]);
   localStorage.setItem(keys[0],JSON.stringify({paths:[a],activePath:a,checkedPaths:[a],documentsByPath:{[a]:docA},templateIdsByPath:{[a]:global.id},exportSettings:settings}));
   localStorage.setItem(keys[1],JSON.stringify({version:2,overrides:[global],custom:[]}));localStorage.setItem(keys[2],global.id);localStorage.removeItem(keys[3]);
@@ -50,13 +53,16 @@
     const fileA=parsePhotoProject(disk.get('/projects/A.yingkuang.json'));
     t.assert(JSON.stringify(fileA.session.documentsByPath[a])===JSON.stringify(original),'Saving changed the layout');
     t.assert(!disk.get('/projects/A.yingkuang.json').includes('data:image/'),'Project embedded photo covers');
-    t.assert(fileA.session.templateSnapshotByPath[a],'Project omitted template baseline');
+    const savedA=JSON.parse(disk.get('/projects/A.yingkuang.json')).session;
+    t.assert(!('templateSnapshots' in savedA)&&!('templateSnapshotByPath' in savedA),'Project saved retired template copies');
+    t.assert(!host.querySelector('.project-template-snapshots')&&!host.textContent.includes('更新项目模板'),'Retired snapshot UI remains after saving');
     t.assert(localStorage.getItem(keys[1])===libraryBefore,'Saving a project changed the template library');
     root.unmount();root=createRoot(host);render();await t.waitFor(()=>host.querySelector('.project-title')?.textContent.includes('A旅行')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Project association did not survive restart');
     await manager();openPath='/projects/B.yingkuang.json';button('打开项目文件').click();
     await t.waitFor(()=>session().projectInfo?.name==='B旅行','Clean project switch failed');
     t.assert(!host.querySelector('#project-switch-title'),'Clean saved project asked to discard edits');
     t.assert(session().documentsByPath[b].frame.paddingX===7,'Project used the modified global template');
+    t.assert(!host.querySelector('.project-template-snapshots')&&!host.textContent.includes('更新项目模板')&&button('更新原模板'),'Old project restored retired snapshot UI');
     t.assert(session().paths.includes(missing)&&session().documentsByPath[missing],'Missing original records were dropped');
     t.assert(localStorage.getItem(keys[1])===libraryBefore,'Project opening replaced local templates');
     host.querySelector('#tab-watermark').click();await t.frame();host.querySelector('[aria-label="选择图层 B0"]').click();await t.frame();
@@ -66,15 +72,18 @@
     await recent('A旅行');await t.waitFor(()=>host.querySelector('#project-switch-title'),'Save-before-switch confirmation missing');button('保存后切换').click();
     await t.waitFor(()=>session().projectInfo?.name==='A旅行','Save-before-switch did not open A');
     t.assert(writes.includes('/projects/B.yingkuang.json'),'Current project was not saved before switching');
+    const savedB=JSON.parse(disk.get('/projects/B.yingkuang.json')).session;
+    t.assert(!('templateSnapshots' in savedB)&&!('templateSnapshotByPath' in savedB),'Resaving retained old template copies');
     t.assert(JSON.stringify(parsePhotoProject(disk.get('/projects/B.yingkuang.json')).session.documentsByPath[b])===JSON.stringify(JSON.parse(edited).documentsByPath[b]),'Saved B lost the edit');
     await recent('B旅行');await t.waitFor(()=>session().projectInfo?.name==='B旅行','Recent project did not reopen');
     const details=host.querySelector('.missing-photos');details.open=true;await t.frame();openPath=moved;
     host.querySelector('[aria-label="重新定位 B2.jpg"]').click();await t.waitFor(()=>host.querySelector('.relink-dialog'),'Project original relink confirmation missing');button('使用此照片恢复').click();
     await t.waitFor(()=>session().paths.includes(moved)&&!host.querySelector('.relink-dialog'),'Project relink failed');
-    t.assert(session().templateSnapshotByPath[moved]&&!session().templateSnapshotByPath[missing],'Relink lost project snapshot reference');
+    t.assert(session().templateIdsByPath[moved]===templateB.id&&!session().templateIdsByPath[missing],'Relink lost template association');
+    t.assert(!('templateSnapshots' in session())&&!('templateSnapshotByPath' in session()),'Old project snapshots survived migration');
     t.assert(session().cropsByPath[moved].rotation===90&&session().overridesByPath[moved].camera==='B restored','Relink lost crop or text override');
     [...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();await t.waitFor(()=>host.querySelector('.export-dialog'),'Project export missing');button('预检并开始导出').click();await t.waitFor(()=>host.querySelector('.result-dialog'),'Project export result missing');
-    t.assert(exported.items[0].path===moved&&exported.items[0].outputSuffix==='-Project B template'&&exported.items[0].crop.rotation===90,'Export ignored saved project name or relocated crop');button('关闭').click();await t.frame();
+    t.assert(exported.items[0].path===moved&&exported.items[0].outputSuffix==='-Global modified'&&exported.items[0].crop.rotation===90,'Export ignored current library name or relocated crop');button('关闭').click();await t.frame();
     const beforeBad=localStorage.getItem(keys[0]);await manager();openPath='/projects/bad.yingkuang.json';button('打开项目文件').click();await t.waitFor(()=>host.querySelector('.project-dialog [role="alert"]')?.textContent.includes('打开项目失败'),'Corrupt project error missing');
     t.assert(localStorage.getItem(keys[0])===beforeBad,'Corrupt project erased current work');t.assert(host.querySelector('.workbench').inert,'Project error removed the modal interaction boundary');
     openPath='/projects/slow.yingkuang.json';button('打开项目文件').click();await t.waitFor(()=>releaseSlow,'Slow project did not begin checking');button('停止读取项目').click();releaseSlow();await t.waitFor(()=>host.querySelector('.project-dialog').getAttribute('aria-busy')==='false','Project read did not stop');
@@ -105,7 +114,7 @@
     button('停止读取项目').click();releaseSlow();await t.waitFor(()=>host.querySelector('.project-dialog').getAttribute('aria-busy')==='false','Shortcut read did not cancel');
     t.assert(document.activeElement===host.querySelector('[aria-label="项目名称"]'),'Cancelled project loading did not restore editable focus');
     t.assert(localStorage.getItem(keys[1])===libraryBefore,'Project workflows changed global templates');
-    return {saveAndRestart:true,independentTemplateSnapshots:true,cleanSwitch:true,dirtySwitchCancel:true,saveBeforeSwitch:true,missingOriginalRelink:true,exportNameAndCrop:true,corruptReadPreservesWork:true,cancelRead:true,writeFailurePreservesWork:true,modalBoundary:true,newProject:true,samePhotoIndependentLayouts:true,recentAfterSaveBeforeSwitch:true,saveAsIndependent:true,keyboardSaveAndOpen:true};
+    return {saveAndRestart:true,independentPhotoEdits:true,legacyTemplateCopiesRemoved:true,cleanSwitch:true,dirtySwitchCancel:true,saveBeforeSwitch:true,missingOriginalRelink:true,exportNameAndCrop:true,corruptReadPreservesWork:true,cancelRead:true,writeFailurePreservesWork:true,modalBoundary:true,newProject:true,samePhotoIndependentLayouts:true,recentAfterSaveBeforeSwitch:true,saveAsIndependent:true,keyboardSaveAndOpen:true};
   }catch(error){throw new Error(String(error)+' '+host.textContent.slice(-1200));}
   finally{releaseSlow?.();root.unmount();host.remove();clearMocks();saved.forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));}
 })();

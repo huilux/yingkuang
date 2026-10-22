@@ -28,7 +28,7 @@ test('project JSON supplies built-in templates and the default editor layout', (
 
 test('a full template backup explains why it cannot replace the published catalog', () => {
   const backup = JSON.parse(serializeTemplateBackup([...builtIns, custom], builtIns[0].id));
-  assert.throws(() => parseBuiltInCatalog(backup), /导出备份.*导出内置文件/);
+  assert.throws(() => parseBuiltInCatalog(backup), /模板备份.*模板发布工具/);
 });
 
 test('published catalog exports edited built-ins without local photo covers', () => {

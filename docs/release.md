@@ -81,7 +81,7 @@ Windows 测试包未做可信代码签名，缺少 WebView2 时需联网安装�
 
 ### 准备与验证
 
-在应用内验证不同照片、横竖构图和参数文字后，导出「内置文件」；包含自定义模板时可使用完整备份作为输入。完整备份可能含私人照片封面，不要直接提交。准备工具只保留已知排版字段并替换封面，但名称、描述和固定文字仍需人工检查。
+在应用内验证不同照片、横竖构图和参数文字后，使用模板库的「更多 → 备份模板」导出完整备份，作为发布工具的输入。完整备份可能含私人照片封面，不要直接提交。准备工具只保留已知排版字段并替换封面，但名称、描述和固定文字仍需人工检查。
 
 查看 `template-feed/index.json`，选择未使用的版本和更大的 revision。下面以 Bash 为例；私钥路径使用维护者自行保管的位置，不写入仓库：
 
@@ -89,7 +89,7 @@ Windows 测试包未做可信代码签名，缺少 WebView2 时需联网安装�
 template_version=2026.10.4
 template_revision=4
 node scripts/template-feed.mjs prepare \
-  --source /path/to/builtin-templates.json \
+  --source /path/to/template-backup.json \
   --version "$template_version" --revision "$template_revision" \
   --notes "说明新增或修改的模板" \
   --min-app-version 0.5.9-beta.3 \

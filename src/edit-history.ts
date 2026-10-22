@@ -5,7 +5,6 @@ export type HistoryEntry = {
   overrides: Record<string, PhotoAsset["overrides"]>;
   templates: Record<string, string | undefined>;
   crops: Record<string, PhotoCrop | undefined>;
-  snapshotRefs: Record<string, string | undefined>;
 };
 
 /** Capturing the inverse must succeed before either history stack is changed. */

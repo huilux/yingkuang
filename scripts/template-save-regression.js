@@ -28,13 +28,13 @@
     const name = '边界名称'.repeat(30);
     t.change(input, name); await t.frame(); button('保存模板').click(); await t.frame();
     t.assert(readTemplates().some(template => template.name === name), 'Saved maximum-length name cannot be read');
-    button('模板库').click(); await t.frame();
+    button('管理模板库').click(); await t.frame();
     host.querySelector(`button[aria-label="复制 ${name}"]`).click(); await t.frame();
     const beforeRestart = readTemplates().filter(template => !template.builtIn);
     t.assert(beforeRestart.length === 2 && beforeRestart.every(template => template.name.length <= 120), 'Copy creates an unreadable template name');
     root.unmount(); root = createRoot(host); root.render(React.createElement(App));
-    await t.waitFor(() => button('模板库'), 'Editor did not remount');
-    button('模板库').click(); await t.frame();
+    await t.waitFor(() => button('管理模板库'), 'Editor did not remount');
+    button('管理模板库').click(); await t.frame();
     t.assert(host.querySelectorAll('.template-manager-row').length === initialCount + 2, 'Restart lost saved templates');
     return { maxLengthSaved: true, invalidLengthBlocked: true, copyRestored: true, templatesAfterRestart: initialCount + 2 };
   } finally {

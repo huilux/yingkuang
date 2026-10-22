@@ -61,7 +61,9 @@
   }
   function auditProjectInk(){
     for(const control of host.querySelectorAll('.project-actions button')){
-      const box=control.getBoundingClientRect(),style=getComputedStyle(control),range=document.createRange();range.selectNodeContents(control.firstChild);
+      const box=control.getBoundingClientRect(),style=getComputedStyle(control),range=document.createRange();
+      const textNode=[...control.childNodes].find(node=>node.nodeType===Node.TEXT_NODE&&node.textContent.trim());
+      t.assert(textNode,'Project action is missing its text label');range.selectNodeContents(textNode);
       const text=range.getBoundingClientRect(),label=control.textContent;
       for(const scale of [1,2]){
         const canvas=document.createElement('canvas');canvas.width=Math.ceil(box.width*scale);canvas.height=Math.ceil(box.height*scale);
@@ -105,8 +107,9 @@
       await click(button('导出当前'));await t.waitFor(()=>host.querySelector('.export-dialog'),'Export missing');
       audit('.export-dialog .button,.export-dialog .icon-button,.export-dialog .segmented button','export');
       await click(host.querySelector('.export-dialog [aria-label="关闭"]'));
-      await click(button('模板库'));await t.waitFor(()=>host.querySelector('.template-manager'),'Template manager missing');
-      audit('.template-manager .button,.template-library-filters button,.template-default-button,.template-manager .icon-button','template manager');
+      await click(host.querySelector('#tab-template'));
+      await click(button('管理模板库'));await t.waitFor(()=>host.querySelector('.template-manager'),'Template manager missing');
+      audit('.template-manager .button,.template-library-filters button,.template-manager .icon-button','template manager');
       await click(host.querySelector('.template-manager [aria-label="关闭模板库"]'));
       await click(host.querySelector('[aria-label="个人署名与签名库"]'));
       audit('.personal-profile-dialog .button,.personal-profile-dialog .icon-button,.signature-card > button:last-child','personal profile');

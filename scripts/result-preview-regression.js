@@ -176,10 +176,11 @@
     editor.viewport.focus();keydown(editor.viewport,'F11',{repeat:true});await t.frame();t.assert(!dialog(),'Repeated editor shortcut opens fullscreen');
     const zoomInput=host.querySelector('[aria-label="缩放比例"]');
     zoomInput.focus();keydown(zoomInput,'F11');await t.frame();t.assert(!dialog(),'Typing field opened fullscreen');
-    [...host.querySelectorAll('.header-actions button')].find(item=>item.textContent.includes('模板库')).click();await t.frame();
+    const previousInspectorTab=host.querySelector('.inspector-tabs [aria-selected="true"]');
+    host.querySelector('#tab-template').click();await t.frame();[...host.querySelectorAll('button')].find(item=>item.textContent.trim()==='管理模板库').click();await t.frame();
     const manager=host.querySelector('.template-manager');t.assert(manager,'Template manager missing');
     keydown(manager,'F11');await t.frame();t.assert(!dialog(),'Shortcut opened preview over another dialog');
-    keydown(manager,'Escape');await t.frame();
+    keydown(manager,'Escape');await t.frame();previousInspectorTab.click();await t.frame();
     for(const mode of ['button','escape','direct']){
       failFullscreen=true;const callsBefore=fullscreenCalls.length;
       if(mode==='direct'){

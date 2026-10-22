@@ -1,6 +1,6 @@
-import { isValidEditorDocument, isValidTemplate } from "./builtin-template-catalog.ts";
+import { isValidEditorDocument } from "./builtin-template-catalog.ts";
 import { isValidPhotoCrop } from "./photo-crop.ts";
-import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
+import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop } from "./types";
 import {remapTemplateReference,templateReferenceEpoch,type TemplateReferenceMigration} from "./template-references.ts";
 
 export type SessionSnapshot = {
@@ -17,8 +17,6 @@ export type SessionSnapshot = {
   fileNamesByPath?: Record<string, string>;
   cropsByPath?: Record<string, PhotoCrop>;
   templateReferenceEpoch?:number;
-  templateSnapshots?: Record<string,TemplateRecord>;
-  templateSnapshotByPath?: Record<string,string>;
   projectInfo?: ProjectInfo;
 };
 export type ProjectInfo = { id:string; name:string; path:string; savedDigest?:string };
@@ -34,12 +32,11 @@ export function parseSession(source: string | null): SessionSnapshot {
       (value.activePath !== undefined && !string(value.activePath)) ||
       (value.activeTemplate !== undefined && !string(value.activeTemplate))) throw new Error("工作记录格式不正确");
   if(value.templateReferenceEpoch!==undefined && (!Number.isSafeInteger(value.templateReferenceEpoch) || Number(value.templateReferenceEpoch)<0))throw new Error("模板引用版本无效");
-  if(value.templateSnapshots!==undefined && (!record(value.templateSnapshots) || Object.entries(value.templateSnapshots).some(([key,template])=>!key || key.length>160 || ["__proto__","constructor","prototype"].includes(key) || !isValidTemplate(template))))throw new Error("项目模板快照无效");
   const info=value.projectInfo;
   if(info!==undefined && (!record(info) || !["id","name","path"].every(key=>string(info[key])) ||
       !/^[a-zA-Z0-9_-]{1,100}$/.test(info.id as string) || !(info.name as string).trim() || (info.name as string).length>120 ||
       (info.savedDigest!==undefined && (typeof info.savedDigest!=="string" || !/^[a-f0-9]{64}$/.test(info.savedDigest)))))throw new Error("项目关联记录无效");
-  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath", "templateSnapshotByPath"] as const) {
+  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath"] as const) {
     const entries = value[key];
     if (entries === undefined) continue;
     if (!record(entries)) throw new Error("工作记录字段不完整");
@@ -49,7 +46,6 @@ export function parseSession(source: string | null): SessionSnapshot {
       if (key === "overridesByPath" && (!record(entry) || !Object.values(entry).every(string))) throw new Error("工作记录中的文字覆盖无效");
       if (key === "templateIdsByPath" && !string(entry)) throw new Error("工作记录中的模板关联无效");
       if (key === "fileNamesByPath" && (!string(entry) || !entry || entry.length > 1024 || /[\\/\0]/u.test(entry) || entry === "." || entry === "..")) throw new Error("工作记录中的照片文件名无效");
-      if (key === "templateSnapshotByPath" && (!string(entry) || !record(value.templateSnapshots) || !Object.prototype.hasOwnProperty.call(value.templateSnapshots,entry))) throw new Error("工作记录引用了不存在的项目模板快照");
       if (key === "dimensionsByPath" && (!record(entry) || ![entry.width, entry.height].every(size => typeof size === "number" && Number.isInteger(size) && size > 0))) throw new Error("工作记录中的照片尺寸无效");
     }
   }
@@ -68,7 +64,12 @@ export function parseSession(source: string | null): SessionSnapshot {
     for (const key of ["quality", "longEdge", "width", "height", "targetKb", "minQuality"]) if (settings[key] !== undefined && (typeof settings[key] !== "number" || !Number.isFinite(settings[key]))) throw new Error("导出尺寸或质量无效");
     for (const key of ["includeGps", "noUpscale"]) if (settings[key] !== undefined && typeof settings[key] !== "boolean") throw new Error("导出开关设置无效");
   }
-  return { ...value, paths: value.paths ?? [] } as SessionSnapshot;
+  // Older projects already store each photo's edits in documentsByPath.
+  // Discard retired template copies on read so they cannot be saved again.
+  const session: Record<string, unknown> = { ...value, paths: value.paths ?? [] };
+  delete session.templateSnapshots;
+  delete session.templateSnapshotByPath;
+  return session as SessionSnapshot;
 }
 
 export function migrateSessionTemplateReferences(session:SessionSnapshot,migrations:TemplateReferenceMigration[]):SessionSnapshot {
@@ -93,7 +94,7 @@ export function relocateSessionPaths(session:SessionSnapshot,pairs:{oldPath:stri
   const next=structuredClone(session);next.paths=mapped;
   if(next.activePath)next.activePath=mapping.get(next.activePath)??next.activePath;
   if(next.checkedPaths)next.checkedPaths=next.checkedPaths.map(path=>mapping.get(path)??path);
-  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateSnapshotByPath"] as const){
+  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath"] as const){
     const entries=next[key];if(!entries)continue;
     const moves=pairs.filter(pair=>Object.prototype.hasOwnProperty.call(entries,pair.oldPath)).map(pair=>({...pair,value:entries[pair.oldPath]}));
     for(const pair of moves)if(pair.oldPath!==pair.newPath)delete entries[pair.oldPath];

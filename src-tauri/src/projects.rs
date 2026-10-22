@@ -250,7 +250,6 @@ fn portable_project(parent: &Path, content: &str) -> Result<String, String> {
             "dimensionsByPath",
             "fileNamesByPath",
             "cropsByPath",
-            "templateSnapshotByPath",
         ] {
             if let Some(map) = session[key].as_object_mut()
                 && let Some(entry) = map.remove(source)

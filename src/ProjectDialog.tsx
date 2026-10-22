@@ -88,7 +88,7 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
                 <input ref={nameInput} className="text-input" aria-label="项目名称" aria-describedby={nameHint} data-modal-initial={busy ? undefined : true} maxLength={120} value={value} placeholder="未命名项目" disabled={busy} onChange={event => updateName(event.currentTarget.value)} />
                 {value && <button className="icon-button quiet" type="button" aria-label="清空项目名称" disabled={busy} onClick={() => { updateName(""); nameInput.current?.focus(); }}><X /></button>}
               </div></label>
-              <p id={nameHint} className="project-name-hint">{creating ? "留空将使用“未命名项目”。创建前可选择保存当前工作。" : "保存排版、裁切和模板快照。名称留空时使用“未命名项目”。"}</p>
+              <p id={nameHint} className="project-name-hint">{creating ? "留空将使用“未命名项目”。创建前可选择保存当前工作。" : "保存照片排版、裁切、文字和导出设置。名称留空时使用“未命名项目”。"}</p>
               {!creating && project?.path && <p className="project-file-path"><strong>当前文件</strong><span title={project.path}>{project.path}</span></p>}
               <div className="project-actions">
                 <button className="button primary" type="submit" disabled={busy}><FloppyDisk />{creating ? "创建项目" : "保存项目"}</button>

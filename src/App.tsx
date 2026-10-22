@@ -2,8 +2,6 @@ import appIcon from "../src-tauri/icons/128x128.png";
 import { ContactSheetDialog } from "./ContactSheetDialog";
 import { buildContactSheetJobs, type ContactSheetLayout } from "./contact-sheet";
 import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
-import { TemplateBrowseControls, useTemplateOrganization } from "./TemplateBrowseControls";
-import { browseTemplates, emptyTemplateBrowse } from "./template-organization";
 import { PhotoFilterFields } from "./PhotoFilters";
 import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
 import { freezeExportText } from "./browser-export-text";
@@ -64,7 +62,7 @@ import { emptyPhotoFilter, filterPhotos, photoFilterActive, selectPhotoRange, se
 import { ExportElapsed } from "./ExportElapsed";
 import { StorageRecoveryDialog, type StorageRecovery } from "./StorageRecoveryDialog";
 import { TemplateManager } from "./TemplateManager";
-import { TemplatePreview, retryTemplatePreviews } from "./TemplatePreview";
+import { TemplatePreview, TemplatePreviewRetry, TemplatePreviewScope } from "./TemplatePreview";
 import { builtInDefaultTemplateId, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import {useTemplateUpdates} from "./use-template-updates";
 import type { EditorCanvasHandle } from "./EditorCanvas";
@@ -212,8 +210,6 @@ function App() {
   const [initialLibrary] = useState(readTemplateLibrary);
   const templateWriteBlocked = useRef(!initialLibrary.canPersist);
   const [templates, setTemplates] = useState<TemplateRecord[]>(initialLibrary.templates);
-  const templateOrganization=useTemplateOrganization();
-  const [templateBrowse,setTemplateBrowse]=useState(emptyTemplateBrowse);
   const [officialCatalog,setOfficialCatalog] = useState(initialLibrary.catalog);
   const [overrideBases,setOverrideBases] = useState(initialLibrary.overrideBases);
   const [defaultTemplateId, setDefaultTemplateId] = useState(() => readDefaultTemplateId(initialLibrary.templates,initialLibrary.catalog,initialLibrary.referenceMap));
@@ -221,8 +217,6 @@ function App() {
   const defaultTemplateRef=useRef(defaultTemplateId);defaultTemplateRef.current=defaultTemplateId;
   const templatesRef=useRef(templates);templatesRef.current=templates;
   const [templateByPhoto, setTemplateByPhoto] = useState<Record<string, string>>(isNative ? {} : { [demoPhoto.id]: builtInDefaultTemplateId() });
-  const [templateSnapshots,setTemplateSnapshots] = useState<Record<string,TemplateRecord>>({});
-  const [templateSnapshotByPhoto,setTemplateSnapshotByPhoto] = useState<Record<string,string>>({});
   const [projectInfo,setProjectInfo] = useState<ProjectInfo>();
   const [projectDirty,setProjectDirty] = useState(false);
   const [closeDialog, setCloseDialog] = useState<"dirty" | "busy" | "recovery">();
@@ -326,9 +320,6 @@ function App() {
   const activePhoto = photos.find((photo) => photo.id === activeId) ?? photos[0];
   const activeDocument = activeId ? documents[activeId] : undefined;
   const activeTemplate = templateByPhoto[activeId] ?? defaultTemplateId;
-  const activeSnapshotKey = templateSnapshotByPhoto[activeId];
-  const activeTemplateSnapshot = templateSnapshots[activeSnapshotKey];
-  const templateNamesByPhoto = useMemo(()=>Object.fromEntries(Object.entries(templateSnapshotByPhoto).flatMap(([id,key])=>templateSnapshots[key]?[[id,templateSnapshots[key].name]]:[])),[templateSnapshotByPhoto,templateSnapshots]);
   currentDocument.current = activeDocument;
   const selectedLayers = activeDocument?.layers.filter(item => selectedLayerIds.includes(item.id)) ?? [];
   useEffect(() => {
@@ -391,7 +382,7 @@ function App() {
       try {
         const saved = migrateSessionTemplateReferences(parseSession(localStorage.getItem(sessionKey)),templateReferences.current);
         restoredSession.current = saved;
-        setTemplateSnapshots(saved.templateSnapshots ?? {});setProjectInfo(saved.projectInfo);
+        setProjectInfo(saved.projectInfo);
         if (saved.exportSettings) setExportSettings({ ...defaultExport, ...saved.exportSettings, suffixMode: saved.exportSettings.suffixMode ?? "custom" });
         if (saved.paths?.length) {
           const paths = [...new Set(saved.paths)];
@@ -404,21 +395,19 @@ function App() {
             timer=undefined;
             if(cancelled){pending=[];return;}
             const reports=pending;pending=[];
-            const batch:PhotoAsset[]=[],batchDocuments:Record<string,EditorDocument>={},batchTemplates:Record<string,string>={},batchRefs:Record<string,string>={};
+            const batch:PhotoAsset[]=[],batchDocuments:Record<string,EditorDocument>={},batchTemplates:Record<string,string>={};
             const failures=reports.flatMap(report=>report.failures);
             const currentSaved=migrateSessionTemplateReferences(saved,templateReferences.current);
             for (const item of reports.flatMap(report=>report.items)) {
               const photo = { ...item, fileName: saved.fileNamesByPath?.[item.path] ?? item.fileName, overrides: saved.overridesByPath?.[item.path], crop: saved.cropsByPath?.[item.path] };
               const sourceTemplate = currentSaved.templateIdsByPath?.[photo.path] ?? currentSaved.activeTemplate ?? defaultTemplateRef.current;
-              const snapshotKey=saved.templateSnapshotByPath?.[photo.path];
-              const template=(snapshotKey?saved.templateSnapshots?.[snapshotKey]:undefined)??templatesRef.current.find(template=>template.id===sourceTemplate)??templatesRef.current[0];
+              const template=templatesRef.current.find(template=>template.id===sourceTemplate)??templatesRef.current[0];
               batchDocuments[photo.id]=saved.documentsByPath?.[photo.path] ?? documentFromTemplate(template,photo);
-              batchTemplates[photo.id]=snapshotKey?sourceTemplate:template.id;
-              if(snapshotKey)batchRefs[photo.id]=snapshotKey;
+              batchTemplates[photo.id]=saved.documentsByPath?.[photo.path] ? sourceTemplate : template.id;
               batch.push(photo);
             }
             if(batch.length){
-              setDocuments(current=>({...current,...batchDocuments}));setTemplateByPhoto(current=>({...current,...batchTemplates}));setTemplateSnapshotByPhoto(current=>({...current,...batchRefs}));
+              setDocuments(current=>({...current,...batchDocuments}));setTemplateByPhoto(current=>({...current,...batchTemplates}));
               setPhotos(current=>[...current,...batch].sort((a,b)=>(order.get(a.path)??0)-(order.get(b.path)??0)));
               if(!restored)setActiveId(batch[0].id);
               setCheckedIds(current=>[...current,...batch.filter(photo=>checkedPaths.has(photo.path)).map(photo=>photo.id)]);
@@ -458,7 +447,7 @@ function App() {
   function captureSession(): SessionSnapshot {
     return captureWorkspaceSnapshot({photos,checkedIds,documents,activeId,activePath:activePhoto?.path ?? "",
       activeDocument:currentDocument.current,saved:restoredSession.current,missingPhotos,templateByPhoto,
-      templateSnapshotByPhoto,templateSnapshots,exportSettings,referenceEpoch:templateReferenceEpoch(templateReferences.current),projectInfo});
+      exportSettings,referenceEpoch:templateReferenceEpoch(templateReferences.current),projectInfo});
   }
 
   function flushSessionSave() {
@@ -490,7 +479,7 @@ function App() {
       sessionSaveTimer.current = setTimeout(flushSessionSave, 400);
     } else flushSessionSave();
     return () => clearTimeout(sessionSaveTimer.current);
-  }, [activePhoto?.path, checkedIds, documents, exportSettings, photos, sessionReady, loadState, templateByPhoto, missingPhotos,templateSnapshots,templateSnapshotByPhoto,projectInfo]);
+  }, [activePhoto?.path, checkedIds, documents, exportSettings, photos, sessionReady, loadState, templateByPhoto, missingPhotos,projectInfo]);
 
   useEffect(() => () => {
     flushSessionSave();
@@ -553,15 +542,15 @@ function App() {
     for(const pair of pairs){if(ids.has(pair.photo.id))throw new Error("所选照片已在当前批次中");ids.add(pair.photo.id);}
     const saved=relocateSessionPaths(captureSession(),pairs.map(pair=>({oldPath:pair.oldPath,newPath:pair.photo.path})));
     const additions=pairs.map(({photo})=>({...photo,fileName:saved.fileNamesByPath?.[photo.path]??photo.fileName,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]}));
-    const nextDocuments={...documents},nextTemplates={...templateByPhoto},nextRefs={...templateSnapshotByPhoto};
+    const nextDocuments={...documents},nextTemplates={...templateByPhoto};
     for(const photo of additions){
-      const templateId=saved.templateIdsByPath?.[photo.path]??defaultTemplateId,key=saved.templateSnapshotByPath?.[photo.path];
-      const template=(key?saved.templateSnapshots?.[key]:undefined)??templates.find(template=>template.id===templateId)??templates[0];
+      const templateId=saved.templateIdsByPath?.[photo.path]??defaultTemplateId;
+      const template=templates.find(template=>template.id===templateId)??templates[0];
       nextDocuments[photo.id]=cloneDocument(saved.documentsByPath?.[photo.path]??(template?documentFromTemplate(template,photo):createDefaultDocument()));
-      nextTemplates[photo.id]=templateId;if(key)nextRefs[photo.id]=key;
+      nextTemplates[photo.id]=templateId;
     }
     commitTransaction();clearHistory();restoredSession.current=saved;
-    setDocuments(nextDocuments);setTemplateByPhoto(nextTemplates);setTemplateSnapshotByPhoto(nextRefs);
+    setDocuments(nextDocuments);setTemplateByPhoto(nextTemplates);
     const order=new Map(saved.paths.map((path,index)=>[path,index]));
     setPhotos(current=>[...current,...additions].sort((a,b)=>(order.get(a.path)??Infinity)-(order.get(b.path)??Infinity)));
     setCheckedIds(current=>[...new Set([...current,...additions.filter(photo=>saved.checkedPaths?.includes(photo.path)).map(photo=>photo.id)])]);
@@ -595,7 +584,7 @@ function App() {
     try{
       commitTransaction();
       const directory=await open({directory:true,multiple:false,title:"选择便携项目的保存目录"});if(typeof directory!=="string")return;
-      const project=createPhotoProject(captureSession(),templates,name,projectInfo?.id);
+      const project=createPhotoProject(captureSession(),name,projectInfo?.id);
       setProjectStatus("正在复制原图，请保持窗口开启…");
       const path=await invoke<string>("write_portable_project",{directory,content:JSON.stringify(project)});
       setProjectStatus(`便携项目已保存：${path}`);
@@ -610,7 +599,7 @@ function App() {
   }
 
   function captureHistory(ids: string[]): HistoryEntry {
-    const entry: HistoryEntry = { documents: {}, overrides: {}, templates: {}, crops: {}, snapshotRefs:{} };
+    const entry: HistoryEntry = { documents: {}, overrides: {}, templates: {}, crops: {} };
     for (const id of new Set(ids)) {
       const photo = photos.find(photo => photo.id === id);
       const document = id === activeId ? currentDocument.current : documents[id];
@@ -619,7 +608,6 @@ function App() {
       entry.overrides[id] = structuredClone(photo.overrides);
       entry.templates[id] = templateByPhoto[id];
       entry.crops[id] = structuredClone(photo.crop);
-      entry.snapshotRefs[id]=templateSnapshotByPhoto[id];
     }
     return entry;
   }
@@ -642,7 +630,6 @@ function App() {
       }
       return next;
     });
-    setTemplateSnapshotByPhoto(current=>{const next={...current};for(const [id,key] of Object.entries(entry.snapshotRefs ?? {})){if(key)next[id]=key;else delete next[id];}return next;});
     setSelectedLayerIds(current => current.filter(id => currentDocument.current?.layers.some(layer => layer.id === id)));
     setHistoryRevision(value => value + 1);
   }
@@ -688,7 +675,7 @@ function App() {
       pushHistory(captureHistory([activeId]));
       const nextPhoto = { ...activePhoto, crop };
       if (activeDocument) {
-        const nextDocument = reorientBrowserTemplateDocument(activeTemplateSnapshot ?? templates.find(template => template.id === activeTemplate), activePhoto, nextPhoto, activeDocument);
+        const nextDocument = reorientBrowserTemplateDocument(templates.find(template => template.id === activeTemplate), activePhoto, nextPhoto, activeDocument);
         currentDocument.current = nextDocument;
         setDocuments(current => ({ ...current, [activeId]: nextDocument }));
         setSelectedLayerIds(current => current.filter(id => nextDocument.layers.some(layer => layer.id === id)));
@@ -750,7 +737,6 @@ function App() {
     if (!next.length) return;
     const recovered = new Set(missingPhotos.map(item => item.path));
     next = next.map(photo => recovered.has(photo.path) ? { ...photo, overrides: restoredSession.current.overridesByPath?.[photo.path], crop: restoredSession.current.cropsByPath?.[photo.path] } : photo);
-    setTemplateSnapshotByPhoto(current=>({...current,...Object.fromEntries(next.flatMap(photo=>{const key=recovered.has(photo.path)?restoredSession.current.templateSnapshotByPath?.[photo.path]:undefined;return key?[[photo.id,key]]:[];}))}));
     setMissingPhotos(current => current.filter(item => !next.some(photo => photo.path === item.path)));
     const selectedTemplate = templates.find((template) => template.id === defaultTemplateId) ?? templates[0];
     setPhotos((current) => {
@@ -938,7 +924,7 @@ function App() {
     saved.paths = saved.paths.filter(path => !removedPaths.has(path));
     saved.checkedPaths = saved.checkedPaths?.filter(path => !removedPaths.has(path));
     if (saved.activePath && removedPaths.has(saved.activePath)) saved.activePath = "";
-    for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath", "templateSnapshotByPath"] as const) {
+    for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath"] as const) {
       for (const path of removedPaths) if (saved[key]) delete saved[key][path];
     }
     restoredSession.current = saved;
@@ -952,7 +938,6 @@ function App() {
       for (const id of removed) delete next[id];
       return next;
     });
-    setTemplateSnapshotByPhoto(current=>Object.fromEntries(Object.entries(current).filter(([id])=>!removed.has(id))));
     setDocuments((current) => {
       const next = { ...current };
       for (const id of removed) delete next[id];
@@ -982,7 +967,6 @@ function App() {
       return next;
     });
     setTemplateByPhoto((current) => ({ ...current, ...Object.fromEntries(targetIds.map((id) => [id, template.id])) }));
-    setTemplateSnapshotByPhoto(current=>Object.fromEntries(Object.entries(current).filter(([id])=>!targetIds.includes(id))));
     setSelectedLayerIds([]);
     setMessage(`已应用“${template.name}”到 ${targetIds.length} 张照片`);
   }
@@ -1001,7 +985,6 @@ function App() {
     });
     if (activeId && targetIds.includes(activeId)) currentDocument.current = cloneDocument(source);
     setTemplateByPhoto((current) => ({ ...current, ...Object.fromEntries(targetIds.filter((id) => validIds.has(id)).map((id) => [id, activeTemplate])) }));
-    setTemplateSnapshotByPhoto(current=>{const next={...current};for(const id of targetIds){if(!validIds.has(id))continue;if(activeSnapshotKey)next[id]=activeSnapshotKey;else delete next[id];}return next;});
     setSelectedLayerIds([]);
     setMessage(`已将当前画布应用到 ${targetIds.length} 张照片`);
   }
@@ -1028,10 +1011,6 @@ function App() {
   function updateCurrentTemplate() {
     if (!activePhoto || !activeDocument) return;
     const orientation = photoOrientation(activePhoto);
-    if(activeTemplateSnapshot) {
-      setTemplateSnapshots(current=>({...current,[activeSnapshotKey]:{...activeTemplateSnapshot,layouts:{...activeTemplateSnapshot.layouts,[orientation]:cloneDocument(activeDocument)},updatedAt:Date.now()}}));
-      setMessage("已更新项目中的模板快照，本机模板库保持不变");return;
-    }
     setTemplates((current) => current.map((template) => template.id === activeTemplate ? {
       ...template,
       cover: activePhoto.thumbnailDataUrl,
@@ -1057,7 +1036,6 @@ function App() {
     };
     setTemplates((current) => [...current, template]);
     setTemplateByPhoto((current) => ({ ...current, [activeId]: template.id }));
-    setTemplateSnapshotByPhoto(current=>Object.fromEntries(Object.entries(current).filter(([id])=>id!==activeId)));
     setShowTemplateDialog(false);
     setTemplateName("");
     setMessage(`已保存新模板“${template.name}”`);
@@ -1198,7 +1176,7 @@ function App() {
     importBusy.current=true;setProjectBusy(true);if(!pendingProjectSwitch && !closeDialog)setShowProjectDialog(true);setProjectError("");setProjectStatus("正在准备项目文件…");
     try {
       commitTransaction();
-      const project=createPhotoProject(captureSession(),templates,name,asNew?undefined:projectInfo?.id);
+      const project=createPhotoProject(captureSession(),name,asNew?undefined:projectInfo?.id);
       let destination=asNew?undefined:projectInfo?.path;
       if(!destination) {
         const safeName=[...project.name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,"_")].slice(0,100).join("") || "未命名项目";
@@ -1209,14 +1187,7 @@ function App() {
       project.savedAt=Date.now();
       const digest=await projectDigest(project.session);
       await invoke("write_project_file",{path:destination,content:JSON.stringify(project,null,2)});
-      for(const photo of photos) {
-        const key=project.session.templateSnapshotByPath?.[photo.path];
-        if(!key || templateSnapshotByPhoto[photo.id])continue;
-        history.updateEntries(entry => { if(entry.templates[photo.id]===templateByPhoto[photo.id] && !entry.snapshotRefs[photo.id])entry.snapshotRefs[photo.id]=key; });
-      }
       const info={id:project.id,name:project.name,path:destination,savedDigest:digest};
-      setTemplateSnapshots(current=>({...current,...project.session.templateSnapshots}));
-      setTemplateSnapshotByPhoto(Object.fromEntries(photos.flatMap(photo=>{const key=project.session.templateSnapshotByPath?.[photo.path];return key?[[photo.id,key]]:[];})));
       restoredSession.current={...project.session,projectInfo:info};
       setProjectInfo(info);setProjectDirty(false);rememberProject(destination,project.name);setShowProjectDialog(false);setProjectStatus("");
       setMessage(`已保存项目“${project.name}”`);return true;
@@ -1294,12 +1265,12 @@ function App() {
       }
       const saved=action.kind==="open"?migrateSessionTemplateReferences(action.prepared.project.session,templateReferences.current):{paths:[]} as SessionSnapshot;
       const nextPhotos=action.kind==="open"?action.prepared.photos.map(photo=>({...photo,fileName:saved.fileNamesByPath?.[photo.path]??photo.fileName,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]})):[];
-      const nextDocuments:Record<string,EditorDocument>={},nextTemplates:Record<string,string>={},nextRefs:Record<string,string>={};
+      const nextDocuments:Record<string,EditorDocument>={},nextTemplates:Record<string,string>={};
       for(const photo of nextPhotos) {
-        const key=saved.templateSnapshotByPath?.[photo.path];
-        const template=(key?saved.templateSnapshots?.[key]:undefined) ?? templates.find(template=>template.id===saved.templateIdsByPath?.[photo.path]) ?? templates.find(template=>template.id===defaultTemplateId) ?? templates[0];
+        const templateId=saved.templateIdsByPath?.[photo.path] ?? defaultTemplateId;
+        const template=templates.find(template=>template.id===templateId) ?? templates.find(template=>template.id===defaultTemplateId) ?? templates[0];
         nextDocuments[photo.id]=saved.documentsByPath?.[photo.path] ?? documentFromTemplate(template,photo);
-        nextTemplates[photo.id]=key?saved.templateIdsByPath?.[photo.path] ?? template.id:template.id;if(key)nextRefs[photo.id]=key;
+        nextTemplates[photo.id]=saved.documentsByPath?.[photo.path] ? templateId : template.id;
       }
       const active=nextPhotos.find(photo=>photo.path===saved.activePath) ?? nextPhotos[0];
       const nextCheckedIds=nextPhotos.filter(photo=>saved.checkedPaths?.includes(photo.path)).map(photo=>photo.id);
@@ -1309,14 +1280,13 @@ function App() {
       // same workspace representation, rather than treating defaults as edits.
       const digest=action.kind==="open"?await projectDigest(captureWorkspaceSnapshot({
         photos:nextPhotos,checkedIds:nextCheckedIds,documents:nextDocuments,activeId:active?.id??"",activePath:active?.path??"",
-        saved,missingPhotos:nextMissingPhotos,templateByPhoto:nextTemplates,templateSnapshotByPhoto:nextRefs,
-        templateSnapshots:saved.templateSnapshots??{},exportSettings:nextExportSettings,referenceEpoch:templateReferenceEpoch(templateReferences.current),
+        saved,missingPhotos:nextMissingPhotos,templateByPhoto:nextTemplates,exportSettings:nextExportSettings,referenceEpoch:templateReferenceEpoch(templateReferences.current),
       })):undefined;
       const info:ProjectInfo=action.kind==="open"?{id:action.prepared.project.id,name:action.prepared.project.name,path:action.prepared.path,savedDigest:digest}:{id:crypto.randomUUID(),name:action.name,path:""};
       for(const photo of photos)releaseBrowserPhoto(photo.id);
       restoredSession.current={...saved,projectInfo:info};
       setPhotos(nextPhotos);setDocuments(nextDocuments);currentDocument.current=active?nextDocuments[active.id]:undefined;
-      setTemplateByPhoto(nextTemplates);setTemplateSnapshots(saved.templateSnapshots ?? {});setTemplateSnapshotByPhoto(nextRefs);
+      setTemplateByPhoto(nextTemplates);
       setMissingPhotos(nextMissingPhotos);setCheckedIds(nextCheckedIds);
       setActiveId(active?.id ?? "");setSelectedLayerIds([]);setEditingGroupId(undefined);setPhotoFilter(emptyPhotoFilter);clearHistory();
       setExportSettings(nextExportSettings);
@@ -1362,12 +1332,6 @@ function App() {
     if(await saveCurrentProject(projectInfo?.name ?? "未命名项目"))await performProjectSwitch(action,true);
   }
 
-  function applyProjectTemplate(key:string,targetIds:string[]) {
-    const template=templateSnapshots[key];if(!template)return;
-    applyTemplate(template,targetIds);
-    setTemplateSnapshotByPhoto(current=>({...current,...Object.fromEntries(targetIds.map(id=>[id,key]))}));
-  }
-
   async function selectOutputDirectory() {
     if (!isNative) {
       setExportSettings((current) => ({ ...current, directory: "浏览器下载目录" }));
@@ -1379,7 +1343,7 @@ function App() {
 
   async function startExport(retryPaths?: Set<string>,prepared?:ExportJob[]) {
     if (exportBusy.current||compressionBusy) return;
-    const batch = prepared||retryPaths?undefined:buildPresetBatch({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto, templateNamesByPhoto },exportPresets.presets,selectedExportPresets);
+    const batch = prepared||retryPaths?undefined:buildPresetBatch({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto },exportPresets.presets,selectedExportPresets);
     const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
     const jobs = prepared ?? retry ?? batch?.jobs??[];
     const issues = prepared ? [] : retry ? (jobs.length ? [] : [{field:"range" as const,message:"没有可重试的失败项"}]) : batch?.issues??[];
@@ -1497,8 +1461,7 @@ function App() {
     settings: exportSettings,
     templates,
     templateByPhoto,
-    templateNamesByPhoto,
-  },exportPresets.presets,selectedExportPresets,false) : emptyExportBatch, [showExport, activeId, checkedIds, documents, exportSettings, photos, templates, templateByPhoto,templateNamesByPhoto,exportPresets.presets,selectedExportPresets]);
+  },exportPresets.presets,selectedExportPresets,false) : emptyExportBatch, [showExport, activeId, checkedIds, documents, exportSettings, photos, templates, templateByPhoto,exportPresets.presets,selectedExportPresets]);
   const exportPlan=exportBatchPlan.plan;
   const hiddenExportCount = filtersActive ? exportPlan.items.filter(item => !visiblePhotoPaths.has(item.path)).length : 0;
   const visibleExportIssues = [
@@ -1506,7 +1469,7 @@ function App() {
     ...exportIssues.filter((issue) => issue.field === "preflight"),
   ];
 
-  const activeTemplateRecord = activeTemplateSnapshot ?? templates.find((item) => item.id === activeTemplate);
+  const activeTemplateRecord = templates.find((item) => item.id === activeTemplate);
 
   useEffect(() => {
     const viewShortcut = (event: KeyboardEvent) => {
@@ -1573,7 +1536,6 @@ function App() {
           <button className="icon-button" type="button" aria-label="撤销" disabled={!canUndo} onClick={undo}><ArrowCounterClockwise /></button>
           <button className="icon-button" type="button" aria-label="重做" disabled={!canRedo} onClick={redo}><ArrowClockwise /></button>
           <span className="header-divider" />
-          <button className="button secondary" type="button" onClick={() => setShowTemplateManager(true)}><Stack /> 模板库</button>
           <button className="button secondary" type="button" aria-label="打开成品预览" title="成品预览（F11 直接全屏预览）" disabled={!activePhoto || !activeDocument} onClick={() => { if (editorRef.current?.isInteracting()) return; commitTransaction(); setStartPreviewFullscreen(false); setShowPreview(true); }}><Eye aria-hidden="true" /> 预览</button>
           <button className="button secondary" type="button" onClick={() => openExport("current")} disabled={!activePhoto}><ImageSquare /> 导出当前</button>
           <button className="button primary" type="button" onClick={() => openExport(exportSettings.range === "current" ? "selected" : exportSettings.range)} disabled={!photos.length}><DownloadSimple /> 批量导出</button>
@@ -1644,16 +1606,12 @@ function App() {
           </div>
           {inspectorTab === "template" ? (
             <div className="inspector-scroll" id="panel-template" role="tabpanel" aria-labelledby="tab-template">
-              <section className="inspector-section template-section">
-                <div className="section-heading"><strong>选择模板</strong><button className="template-manage-link" type="button" aria-label="重新加载模板预览" onClick={retryTemplatePreviews}>重试预览</button><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
+              <TemplatePreviewScope><section className="inspector-section template-section">
+                <div className="section-heading"><strong>选择模板</strong><TemplatePreviewRetry className="template-manage-link" /><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
                 <p className="section-help">{activePhoto ? "选择后套用到当前照片。新照片默认模板在左侧设置。" : "点击模板可设置新照片的默认样式。"}</p>
-                <TemplateBrowseControls value={templateBrowse} onChange={setTemplateBrowse} organization={templateOrganization} templateIds={templates.map(template=>template.id)} />
-                {!browseTemplates(templates,templateOrganization.value,templateBrowse).length&&<p role="status">没有匹配的模板，请清除筛选。</p>}
-                <div className="template-list">{browseTemplates(templates,templateOrganization.value,templateBrowse).map((template) => <button className={`template-card ${activeTemplate === template.id && !activeTemplateSnapshot ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} orientation={templateBrowse.orientation} /><span className="template-card-copy"><strong>{template.name}</strong><small>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id && !activeTemplateSnapshot ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
-                {!!Object.keys(templateSnapshots).length && <section className="project-template-snapshots" aria-label="项目模板快照"><h3>项目模板快照</h3><p className="selection-note">独立于本机模板库；更新项目模板后保存项目文件即可保留。</p><div className="template-list">{Object.entries(templateSnapshots).map(([key,template])=><button key={key} type="button" data-project-template={key} className={`template-card ${activeSnapshotKey===key?"active":""}`} disabled={!activeId} onClick={()=>applyProjectTemplate(key,[activeId])}><TemplatePreview template={template} photo={activePhoto}/><span className="template-card-copy"><strong>{template.name}</strong><small>项目快照 · {template.description}</small></span><span className="template-card-state">{activeSnapshotKey===key?"当前使用":"套用"}</span></button>)}</div></section>}
-                {activeTemplateSnapshot && <p className="template-source-note">当前照片使用项目模板快照；点击上方模板库中的模板可改用其当前样式。本机模板库不会被项目覆盖。</p>}
-                {activePhoto && <><p className="template-source-note">当前照片基于“{activeTemplateRecord?.name ?? "已删除的模板"}”。画布调整仅影响这张照片。</p><div className="template-actions"><button type="button" disabled={!activeTemplateRecord} onClick={updateCurrentTemplate}><FloppyDisk /> {activeTemplateSnapshot ? "更新项目模板" : "更新原模板"}</button><button type="button" onClick={() => { setTemplateName(`${activeTemplateRecord?.name ?? "相框"} 副本`); setShowTemplateDialog(true); }}><Copy /> 另存为模板</button></div></>}
-              </section>
+                <div className="template-list">{templates.map((template) => <button className={`template-card ${activeTemplate === template.id ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong>{template.name}</strong><small>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
+                {activePhoto && <><p className="template-source-note">当前照片基于“{activeTemplateRecord?.name ?? "已删除的模板"}”。画布调整仅影响这张照片。</p><div className="template-actions"><button type="button" disabled={!activeTemplateRecord} onClick={updateCurrentTemplate}><FloppyDisk /> 更新原模板</button><button type="button" onClick={() => { setTemplateName(`${activeTemplateRecord?.name ?? "相框"} 副本`); setShowTemplateDialog(true); }}><Copy /> 另存为模板</button></div></>}
+              </section></TemplatePreviewScope>
             </div>
           ) : activeDocument && inspectorTab === "frame" ? (
             <div className="inspector-scroll" id="panel-frame" role="tabpanel" aria-labelledby="tab-frame">
@@ -1685,9 +1643,9 @@ function App() {
         </aside>
       </main>
 
-      {showTemplateManager && <TemplateManager organization={templateOrganization} browse={templateBrowse} onBrowse={setTemplateBrowse} templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onDefaultChange={setDefaultTemplateId} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
+      {showTemplateManager && <TemplateManager templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
       {showContactSheet&&<ContactSheetDialog selected={selectedCount} total={photos.length} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={()=>void selectOutputDirectory()} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
-      {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];}),...Object.values(templateSnapshots).flatMap(template=>Object.values(template.layouts))],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
+      {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
       {showBatchSync && <BatchSyncDialog count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onClose={()=>setShowBatchSync(false)} />}
       {interfaceSettings.open && <InterfaceSettingsDialog settings={interfaceSettings} />}

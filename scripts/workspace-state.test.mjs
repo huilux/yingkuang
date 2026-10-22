@@ -16,18 +16,18 @@ test('history bounds undo, retains inverse entries after capture failure, and cl
  history.clear();assert.equal(history.canRedo,false);
 });
 
-test('workspace capture retains missing-original edits and pre-paint active changes while pruning unused snapshots',()=>{
+test('workspace capture retains missing-original edits and pre-paint active changes without retaining retired template copies',()=>{
  const design=createDefaultDocument(),latest=structuredClone(design);latest.frame.blur=12;
  const template=builtInTemplates()[0],saved={paths:['missing.jpg','a.jpg'],checkedPaths:['missing.jpg'],documentsByPath:{'missing.jpg':design},cropsByPath:{'missing.jpg':{x:0,y:0,width:1,height:1,rotation:90}},templateSnapshotByPath:{'missing.jpg':'saved'},templateSnapshots:{saved:template}};
- const input={photos:[{id:'a',path:'a.jpg',width:600,height:400}],checkedIds:['a'],documents:{a:design},activeId:'a',activePath:'a.jpg',activeDocument:latest,saved,missingPhotos:[{path:'missing.jpg'}],templateByPhoto:{a:template.id},templateSnapshotByPhoto:{},templateSnapshots:{saved:template,unused:template},exportSettings:{},referenceEpoch:2};
+ const input={photos:[{id:'a',path:'a.jpg',width:600,height:400}],checkedIds:['a'],documents:{a:design},activeId:'a',activePath:'a.jpg',activeDocument:latest,saved,missingPhotos:[{path:'missing.jpg'}],templateByPhoto:{a:template.id},exportSettings:{},referenceEpoch:2};
  const before=structuredClone(input),snapshot=captureWorkspaceSnapshot(input);
  assert.deepEqual(snapshot.paths,['missing.jpg','a.jpg']);assert.deepEqual(snapshot.checkedPaths,['a.jpg','missing.jpg']);assert.equal(snapshot.documentsByPath['a.jpg'].frame.blur,12);
- assert.deepEqual(snapshot.cropsByPath['missing.jpg'],saved.cropsByPath['missing.jpg']);assert.deepEqual(Object.keys(snapshot.templateSnapshots),['saved']);assert.deepEqual(input,before);
+ assert.deepEqual(snapshot.cropsByPath['missing.jpg'],saved.cropsByPath['missing.jpg']);assert.equal('templateSnapshots' in snapshot,false);assert.equal('templateSnapshotByPath' in snapshot,false);assert.deepEqual(input,before);
 });
 
 test('workspace retains original filenames for renamed portable copies, including missing originals',()=>{
  const design=createDefaultDocument();
- const input={photos:[{id:'a',path:'/portable/photos/photo (2).jpg',fileName:'photo.jpg',width:600,height:400},{id:'b',path:'/portable/photos/normal.jpg',fileName:'normal.jpg',width:600,height:400}],checkedIds:[],documents:{a:design,b:design},activeId:'a',activePath:'/portable/photos/photo (2).jpg',saved:{paths:['missing.jpg'],fileNamesByPath:{'missing.jpg':'original.jpg','unused.jpg':'unused.jpg'}},missingPhotos:[{path:'missing.jpg'}],templateByPhoto:{},templateSnapshotByPhoto:{},templateSnapshots:{},exportSettings:{},referenceEpoch:0};
+ const input={photos:[{id:'a',path:'/portable/photos/photo (2).jpg',fileName:'photo.jpg',width:600,height:400},{id:'b',path:'/portable/photos/normal.jpg',fileName:'normal.jpg',width:600,height:400}],checkedIds:[],documents:{a:design,b:design},activeId:'a',activePath:'/portable/photos/photo (2).jpg',saved:{paths:['missing.jpg'],fileNamesByPath:{'missing.jpg':'original.jpg','unused.jpg':'unused.jpg'}},missingPhotos:[{path:'missing.jpg'}],templateByPhoto:{},exportSettings:{},referenceEpoch:0};
  assert.deepEqual(captureWorkspaceSnapshot(input).fileNamesByPath,{'missing.jpg':'original.jpg','/portable/photos/photo (2).jpg':'photo.jpg'});
 });
 

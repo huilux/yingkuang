@@ -23,9 +23,9 @@
     projectInfo: { id: 'project-a', name: '项目 A', path: fileA },
   };
   const disk = new Map([
-    [fileA, JSON.stringify(createPhotoProject(initial, [template], '项目 A', 'project-a'))],
-    [fileB, JSON.stringify(createPhotoProject({ paths: [] }, [], '项目 B', 'project-b'))],
-    [fileC, JSON.stringify(createPhotoProject({ paths: [] }, [], '项目 C', 'project-c'))],
+    [fileA, JSON.stringify(createPhotoProject(initial, '项目 A', 'project-a'))],
+    [fileB, JSON.stringify(createPhotoProject({ paths: [] }, '项目 B', 'project-b'))],
+    [fileC, JSON.stringify(createPhotoProject({ paths: [] }, '项目 C', 'project-c'))],
   ]);
   localStorage.setItem(keys[0], JSON.stringify(initial));
   localStorage.setItem(keys[1], JSON.stringify([
@@ -126,7 +126,7 @@
     await manager(); host.querySelector('[aria-label="删除当前项目文件"]').click(); await t.waitFor(decision, 'Missing current project confirmation missing');
     host.querySelector('[aria-label="确认删除项目文件"]').click(); await finishDelete();
     t.assert(session().projectInfo.path === '' && await projectDigest(session()) === resaved, 'Missing current file did not detach safely');
-    return { cancelAndEscapeSafe: true, cancelFocusedByDefault: true, removeRecentKeepsFile: true, failedDeleteKeepsFileAndState: true, retryDelete: true, unrelatedProjectUnaffected: true, missingRecordsCleaned: true, busyDeleteNotDuplicated: true, currentEditsAndNameDraftPreserved: true, missingOriginalsAndSnapshotsPreserved: true, undoRedoPreserved: true, restartKeepsDetachedSession: true, resaveRequiresNewLocation: true, missingCurrentDetaches: true };
+    return { cancelAndEscapeSafe: true, cancelFocusedByDefault: true, removeRecentKeepsFile: true, failedDeleteKeepsFileAndState: true, retryDelete: true, unrelatedProjectUnaffected: true, missingRecordsCleaned: true, busyDeleteNotDuplicated: true, currentEditsAndNameDraftPreserved: true, missingOriginalsAndEditsPreserved: true, undoRedoPreserved: true, restartKeepsDetachedSession: true, resaveRequiresNewLocation: true, missingCurrentDetaches: true };
   } catch (error) {
     throw new Error(String(error) + ' ' + host.textContent.slice(-1600));
   } finally {

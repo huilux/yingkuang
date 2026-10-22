@@ -9,14 +9,14 @@
 | 模块 | 职责 |
 | --- | --- |
 | `src/App.tsx`、`src/EditorWorkspace.tsx` | 照片批次、编辑状态和界面协调 |
-| `src/workspace-snapshot.ts`、`src/edit-history.ts` | 工作集快照、缺失原图保留、项目快照裁剪及有界撤销重做 |
+| `src/workspace-snapshot.ts`、`src/edit-history.ts` | 工作集快照、缺失原图保留及有界撤销重做 |
 | `src/EditorCanvas.tsx`、`src/canvas-camera.ts`、`src/selection-model.ts` | 视口、坐标换算、选择和拖动 |
 | `src/layer-groups.ts` | 组合选择、组内编辑与锁定约束 |
 | `src/CropEditor.tsx`、`src/photo-crop.ts`、`src/photo-transform.ts` | 裁切、旋转及像素几何 |
 | `src/document-layout.ts`、`src/browser-layout.ts`、`src/template-layout.ts` | 等间距、对齐、分布范围及横竖布局切换 |
 | `src/template-library.ts`、`src/builtin-template-catalog.ts`、`src/official-templates.ts` | 模板校验、备份、官方基准与个人修改合并 |
 | `src/session-storage.ts`、`src/font-library.ts` | 会话恢复和字体加载、导入 |
-| `src/project-files.ts`、`src/ProjectDialog.tsx`、`src-tauri/src/projects.rs` | 项目文件、独立模板快照、切换保护和原子读写 |
+| `src/project-files.ts`、`src/ProjectDialog.tsx`、`src-tauri/src/projects.rs` | 项目文件、照片编辑记录、切换保护和原子读写 |
 | `src/personal-profile.ts`、`src/signature-image.ts` | 本机署名、PNG 签名校验、重编码与尺寸 |
 | `src/font-glyphs.ts`、`src/text-segments.ts`、`src/watermark-text.ts` | 字形覆盖、混排分段及共用文字测量与绘制 |
 | `src/ResultPreview.tsx`、`src/result-preview-model.ts`、`src/use-preview-fullscreen.ts` | 独立预览、连续看图、原图对比与全屏状态恢复 |
@@ -37,7 +37,7 @@
 
 模板库保存官方基准、个人修改、修改时的原版和默认选择，兼容旧版数据。更新按 ID 合并，保留修改、个人模板和引用，不修改已导入照片的文档。会话丢失原图时保留排版并允许重定位；损坏数据先备份，阻止自动覆盖。模板备份不嵌入字体文件。
 
-项目以路径保存工作记录，不嵌入原图、字体、私人封面或署名库。模板快照及每张照片的引用独立于全局模板；裁切换向、撤销、重定位与导出命名均保留该引用。读取并检查完项目后才替换当前工作；未保存修改先由用户决定，项目写入使用同目录临时文件原子替换，禁止覆盖非项目文件。
+项目以路径保存每张照片的编辑文档、裁切和文字覆盖，不嵌入原图、字体、模板库、私人封面或署名库。模板操作统一使用本机模板库；读取旧会话和项目时忽略已停用的模板快照字段，再次保存仅写入照片编辑记录与模板 ID。读取并检查完项目后才替换当前工作；未保存修改先由用户决定，项目写入使用同目录临时文件原子替换，禁止覆盖非项目文件。
 
 项目文件删除由独立确认弹窗调用 `delete_project_file`，原生层只允许实际的 `.yingkuang.json` 文件并校验项目格式，拒绝目录和符号链接；仅删除该文件，不遍历目录或处理原图。原生层比较规范路径识别当前文件，校验当前项目 ID 以拒绝外部替换；文件不存在时返回独立状态。前端仅在成功后更新最近记录，删除当前文件时清空路径与保存摘要，保留编辑数据、历史和项目名称，强制后续保存重新选择位置。删除失败保留原关联与记录。
 

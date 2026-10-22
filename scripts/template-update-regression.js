@@ -23,7 +23,7 @@
   const originalPack=await fetch('/src/data/bundled-template-package.json').then(r=>r.json());
   let current=null,failInstall=true,offline=false,networkChecks=0,imports=0;
   mockIPC(command=>{
-    if(command==='inspect_images_resilient')return {items:[{id:'update-photo',path:'update-photo.jpg',fileName:'update-photo.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}}],failures:[]};
+    if(command==='inspect_images_resilient')return {items:[{id:'update-photo',path:'update-photo.jpg',fileName:'update-photo.jpg',width:400,height:600,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}}],failures:[]};
     if(command==='read_official_templates')return {current,previousVersion:null,issue:null};
     // Slow IPC makes premature clicks on disabled controls fail deterministically.
     if(command==='check_template_update'){networkChecks++;if(offline)throw new Error('网络不可用');return new Promise(resolve=>setTimeout(()=>resolve({index,signature:pack.signature,compatible:true}),120));}
@@ -37,7 +37,7 @@
   let root=createRoot(host);
   const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
   const stored=()=>JSON.parse(localStorage.getItem(keys[1]));
-  const openManager=async()=>{await t.waitFor(()=>button('模板库'),'Editor missing');button('模板库').click();await t.waitFor(()=>button('检查更新')&&!button('检查更新').disabled,'Official cache not ready');};
+  const openManager=async()=>{await t.waitFor(()=>button('管理模板库'),'Editor missing');button('管理模板库').click();await t.waitFor(()=>host.querySelector('.template-manager'),'Manager missing');t.assert(host.querySelector('.template-update-panel').hidden,'Update details should start collapsed');button('模板更新').click();await t.waitFor(()=>button('检查更新')&&!button('检查更新').disabled,'Official cache not ready');};
   const assertProtected=photo=>{
     const library=stored();t.assert(library.overrides.find(x=>x.id===modified.id)?.name===modified.name,'Official update overwrote local edits');
     t.assert(library.custom.some(x=>x.name===personal.name && JSON.stringify(x.layouts)===JSON.stringify(personal.layouts)),'Official update overwrote a personal ID collision');
@@ -49,11 +49,19 @@
     root.render(React.createElement(App));await t.context(host);await openManager();
     const photo=JSON.stringify(JSON.parse(localStorage.getItem(keys[0])).documentsByPath['update-photo.jpg']);
     t.assert(networkChecks===0,'Startup contacted the remote template source');
-    button('检查更新').click();await t.waitFor(()=>button('更新官方模板'),'Update not offered');
+    const updateToggle=()=>host.querySelector('.template-manager-toolbar-actions button[aria-expanded]');
+    button('检查更新').click();updateToggle().click();
+    await t.waitFor(()=>button('更新官方模板'),'Update not offered');
+    t.assert(host.querySelector('.template-update-panel').hidden&&updateToggle().textContent.includes('有新版'),'Collapsed update lost its candidate indication');
+    updateToggle().click();await t.frame();
     const before=localStorage.getItem(keys[1]);button('更新官方模板').click();await t.waitFor(()=>host.querySelector('.template-update-error'),'Download failure not shown');
     t.assert(localStorage.getItem(keys[1])===before,'Failed download changed the template library');
+    updateToggle().click();await t.frame();
+    t.assert(host.querySelector('.template-update-feedback [role="alert"]')?.textContent.includes('模板下载中断'),'Collapsed update hid the error');
+    updateToggle().click();await t.frame();
     failInstall=false;button('更新官方模板').click();await t.waitFor(()=>stored().catalog.revision===next.revision,'Update not installed');assertProtected(photo);
     t.assert(stored().catalog.templates.some(x=>x.name==='官方第二模板新版'),'Untouched official template did not update');
+    await t.waitFor(()=>{const image=host.querySelector('.template-upstream .template-preview img');return image?.naturalHeight>image?.naturalWidth;},'Official comparison preview did not follow the portrait photo');
     const personalDefault=stored().defaultTemplateId;
     const chooseDefault=async id=>{const field=host.querySelector('select[aria-label="新照片使用模板"]');field.value=id;field.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();};
     await chooseDefault('new-official');
@@ -69,6 +77,6 @@
     offline=true;const checks=networkChecks;button('导入官方模板包').click();await t.waitFor(()=>imports===1,'Offline import did not finish');
     await t.waitFor(()=>button(`恢复上一版 · ${original.contentVersion}`),'Rollback missing');t.assert(networkChecks===checks,'Offline import contacted network');
     button(`恢复上一版 · ${original.contentVersion}`).click();await t.frame();button('确认恢复').click();await t.waitFor(()=>stored().catalog.revision===original.revision,'Rollback not applied');assertProtected(photo);
-    return {noStartupNetwork:true,failedDownloadRetained:true,localEditsPreserved:true,personalCollisionAndDefaultPreserved:true,explicitOfficialChoicePreserved:true,editedPhotoUnchanged:true,restartOffline:true,offlineImport:true,rollback:true};
+    return {officialComparisonFollowsPhoto:true,collapsedByDefault:true,collapsedCandidateVisible:true,collapsedErrorVisible:true,noStartupNetwork:true,failedDownloadRetained:true,localEditsPreserved:true,personalCollisionAndDefaultPreserved:true,explicitOfficialChoicePreserved:true,editedPhotoUnchanged:true,restartOffline:true,offlineImport:true,rollback:true};
   }finally{root.unmount();host.remove();clearMocks();saved.forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));}
 })();

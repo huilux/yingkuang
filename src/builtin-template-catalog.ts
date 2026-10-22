@@ -107,7 +107,7 @@ export function isValidTemplate(value: unknown): value is TemplateRecord {
 
 export function parseBuiltInCatalog(value: unknown): BuiltInTemplateCatalog {
   if (record(value) && value.format === "yingkuang-template-backup") {
-    throw new Error("当前文件是“导出备份”生成的完整备份，不能替换内置模板文件。请在模板库使用“导出内置文件”，再替换 src/data/builtin-templates.json。");
+    throw new Error("当前文件是模板备份，不能直接替换内置模板文件。请使用模板发布工具转换备份。");
   }
   if (!record(value) || value.format !== catalogFormat || value.version !== catalogVersion ||
       !text(value.defaultTemplateId, 100) || !Array.isArray(value.templates) ||

@@ -8,7 +8,7 @@
  const keys=['yingkuang-session-v2','yingkuang-recent-projects-v1'],saved=keys.map(key=>[key,localStorage.getItem(key)]);
  const paths=Array.from({length:200},(_,i)=>`/generated/photo-${String(i).padStart(3,'0')}.jpg`),design=createDefaultDocument();delete design.distributions;delete design.alignments;
  design.layers=[{...design.layers[0],id:'perf-text',name:'项目文字',source:'custom',customValue:'Saved text',fontFamily:'Space Mono',region:'canvas',x:.5,y:.5,visible:true}];
- const project=createPhotoProject({paths,activePath:paths.at(-1),checkedPaths:paths,documentsByPath:Object.fromEntries(paths.map(path=>[path,design])),dimensionsByPath:Object.fromEntries(paths.map(path=>[path,{width:600,height:400}])),overridesByPath:{[paths[50]]:{camera:'Retained override'}},cropsByPath:{[paths[50]]:{x:0,y:0,width:1,height:1,rotation:90}},exportSettings:{directory:'/output',range:'all'}},[],'Large project','large-project');
+ const project=createPhotoProject({paths,activePath:paths.at(-1),checkedPaths:paths,documentsByPath:Object.fromEntries(paths.map(path=>[path,design])),dimensionsByPath:Object.fromEntries(paths.map(path=>[path,{width:600,height:400}])),overridesByPath:{[paths[50]]:{camera:'Retained override'}},cropsByPath:{[paths[50]]:{x:0,y:0,width:1,height:1,rotation:90}},exportSettings:{directory:'/output',range:'all'}},'Large project','large-project');
  localStorage.setItem(keys[0],JSON.stringify({paths:[]}));localStorage.removeItem(keys[1]);
  let pending=0,peak=0,completed=0,written,exported,hold=false,priorityPath=project.session.activePath;const calls=[],gates=[];
  mockIPC(async(command,args)=>{

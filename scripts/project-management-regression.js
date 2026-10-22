@@ -15,7 +15,7 @@
   const portableDoc = createDefaultDocument();
   delete portableDoc.distributions; delete portableDoc.alignments;
   portableDoc.layers = [{ ...portableDoc.layers[0], source: 'fileName' }];
-  const portable = createPhotoProject({ paths: [portablePhoto], activePath: portablePhoto, fileNamesByPath: { [portablePhoto]: 'Original.JPG' }, documentsByPath: { [portablePhoto]: portableDoc }, exportSettings: { directory: '/output', range: 'current' } }, [], '便携项目', 'portable-project');
+  const portable = createPhotoProject({ paths: [portablePhoto], activePath: portablePhoto, fileNamesByPath: { [portablePhoto]: 'Original.JPG' }, documentsByPath: { [portablePhoto]: portableDoc }, exportSettings: { directory: '/output', range: 'current' } }, '便携项目', 'portable-project');
   const disk = new Map([[portablePath, JSON.stringify(portable)]]);
   let savePath = null, openPath = null, exported;
   const writes = [];
