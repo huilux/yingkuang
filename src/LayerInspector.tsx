@@ -215,9 +215,9 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
           </div>
           {!canArrange && <p className="selection-note">隐藏元素或关闭的区域不参与画布排版。</p>}
           {!single && effectiveReference === "selection" && <p className="selection-note">逐项对齐到选区边界。</p>}
-          {layers.length >= 3 && <div className="align-grid" role="group" aria-label="等间距分布">
-            <button type="button" disabled={!canArrange} title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-x")}>横向等间距</button>
-            <button type="button" disabled={!canArrange} title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-y")}>纵向等间距</button>
+          {layers.length >= 3 && canArrange && <div className="align-grid" role="group" aria-label="等间距分布">
+            <button type="button" title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-x")}>横向等间距</button>
+            <button type="button" title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-y")}>纵向等间距</button>
           </div>}
           {!single && <DistributionControls key={`${photo.id}:${[...selectedIds].sort().join(",")}`} document={design} photo={photo} ids={selectedIds} onRange={onRange} onClear={onClearRange} onStart={onStart} onEnd={onEnd} />}
           {single && <>

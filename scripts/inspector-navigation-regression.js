@@ -60,6 +60,10 @@
     await page('排版');t.assert(!host.querySelector('[aria-label="等间距分布"]'),'Two selected elements expose three-element distribution');
     host.querySelector('[aria-label="选择图层 导航15"]').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));await t.frame();
     t.assert(visible('[aria-label="等间距分布"]'),'Three selected elements cannot distribute');
+    host.querySelector('[aria-label="隐藏导航15"]').click();await t.frame();
+    t.assert(!host.querySelector('[aria-label="等间距分布"]')&&host.querySelector('.selected-layer-panel').textContent.includes('不参与画布排版'),'Unavailable selections expose distribution without a reason');
+    host.querySelector('[aria-label="显示导航15"]').click();await t.frame();
+    t.assert(visible('[aria-label="等间距分布"]'),'Restoring visibility did not restore distribution');
     host.querySelector('[aria-label="选择图层 导航17"]').click();await t.frame();
     t.assert(![...host.querySelector('select[aria-label="对齐参照"]').options].some(option=>option.value==='selection'),'Single selection retains the selection reference');
     host.querySelector('[aria-label="选择图层 导航15"]').click();await t.frame();await page('常用');
