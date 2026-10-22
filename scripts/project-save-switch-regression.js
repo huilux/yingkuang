@@ -85,7 +85,7 @@
     t.assert(!decision()&&session().projectInfo.name==='A'&&await digest()===beforeReadFailure&&await diskDigest(fileA)===beforeReadFailure&&disk.get(fileB)===otherFile,'Target reread failure discarded current or saved work');
     unreadablePath=undefined;button('返回编辑').click();await t.frame();
     await openProject(fileB);await finishSwitch();
-    await manager();t.change(host.querySelector('[aria-label="项目名称"]'),'C');await t.frame();button('新建空白项目').click();await finishSwitch();
+    await manager();button('新建空白项目').click();await t.frame();t.change(host.querySelector('[aria-label="项目名称"]'),'C');await t.frame();button('创建项目').click();await finishSwitch();
     openPath=a;button('添加照片').click();await t.waitFor(()=>session().paths.includes(a)&&host.querySelector('.design-canvas'),'Unsaved project import failed');
     const unsaved=await digest(),unsavedSource=session(),targetBefore=disk.get(fileB);
     await openProject(fileB);await t.waitFor(decision,'Unsaved switch guard missing');savePath=null;holdSaveChooser=true;button('保存后切换').click();

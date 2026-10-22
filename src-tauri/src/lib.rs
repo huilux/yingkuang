@@ -598,6 +598,7 @@ pub fn run() {
             write_template_backup,
             projects::read_project_file,
             projects::write_project_file,
+            projects::delete_project_file,
             projects::write_portable_project,
             templates::read_official_templates,
             templates::check_template_update,

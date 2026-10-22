@@ -1,5 +1,5 @@
 import { jpegTargetIssue } from "./jpeg-target.ts";
-import { buildExportPlan, createExportRequest, templateExportSuffix, type ExportIssue, type ExportPlan, type ExportRequest } from "./export-workflow.ts";
+import { buildExportPlan, createExportRequest, exportFileStem, templateExportSuffix, type ExportIssue, type ExportPlan, type ExportRequest } from "./export-workflow.ts";
 import { parseSession } from "./session-storage.ts";
 import type { ExportSettings } from "./types";
 
@@ -69,7 +69,7 @@ export function buildPresetBatch(input: Parameters<typeof buildExportPlan>[0], p
   const plan={...plans[0].plan,estimatedPixels:plans.reduce((sum,item)=>sum+item.plan.estimatedPixels,0)};
   if(chosen.length) {
     const photo=input.photos.find(photo=>photo.path===jobs[0].request.items[0]?.path);
-    plan.sampleFileName=`${photo?.fileName.replace(/\.[^.]+$/u,"") || "照片"}${jobs[0].request.items[0]?.outputSuffix ?? ""}.${jobs[0].request.settings.format==="png"?"png":"jpg"}`;
+    plan.sampleFileName=`${exportFileStem(photo)}${jobs[0].request.items[0]?.outputSuffix ?? ""}.${jobs[0].request.settings.format==="png"?"png":"jpg"}`;
   }
   return {jobs,plan,issues:plans.flatMap(({name,plan})=>plan.issues.map(issue=>({...issue,message:name?`${name}：${issue.message}`:issue.message})))};
 }

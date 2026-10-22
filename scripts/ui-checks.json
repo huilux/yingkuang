@@ -9,6 +9,8 @@
     "project-loading-regression.js",
     "project-files-regression.js",
     "project-save-switch-regression.js",
+    "project-management-regression.js",
+    "project-delete-regression.js",
     "session-failure-regression.js",
     "storage-recovery-regression.js",
     "retired-storage-regression.js",

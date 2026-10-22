@@ -23,7 +23,7 @@ test('dimensions must agree before a batch match is offered',()=>{
 test('dependency report includes hidden layers and profile variables, keeps metadata copyright independent',()=>{
  const doc=createDefaultDocument(),font='YingkuangFont'+'a'.repeat(64);doc.layers=[{...doc.layers[0],fontFamily:font,source:'custom',visible:false,customValue:'{profileCopyright}',textOptions:{variables:true}},{...doc.layers[0],source:'copyright'}];
  const result=projectDependencies([doc,doc],[font],{name:'',copyright:'mine'},3);
- assert.deepEqual(result,{missingOriginals:3,customFonts:[{family:font,available:true}],personalFields:[{source:'profileCopyright',available:true}]});
+ assert.deepEqual(result,{missingOriginals:3,customFonts:[{family:font,label:font,available:true}],personalFields:[{source:'profileCopyright',available:true}]});
 });
 
 test('large portable projects remap all paths atomically with one deep copy',async()=>{
@@ -46,4 +46,20 @@ test('portable nested folders keep the original filename for text variables',asy
  const project=createPhotoProject({paths:[path],documentsByPath:{[path]:createDefaultDocument()}},[],'Names','names');
  const moved=resolveProjectLocations(project,'/moved/project.yingkuang.json');const photo={width:600,height:400,fileName:moved.session.paths[0].split('/').at(-1),metadata:{}};
  assert.equal(photo.fileName,'Original.JPG');assert.equal(resolveLayerText({...createDefaultDocument().layers[0],source:'fileName'},photo),'Original.JPG');
+});
+
+test('dependency report follows the same variable parsing as rendered text',()=>{
+ const doc=createDefaultDocument();
+ doc.layers=[{...doc.layers[0],source:'custom',customValue:'{{profileName}} { profileCopyright | upper }',textOptions:{variables:true}}];
+ assert.deepEqual(projectDependencies([doc],[],{name:'',copyright:'mine'},0).personalFields,[{source:'profileCopyright',available:true}]);
+});
+
+test('flat portable collisions retain original display filenames through save and relocation',async()=>{
+ const {parseSession}=await import('../src/session-storage.ts');
+ const path='photos/Original (2).JPG',fileNamesByPath={[path]:'Original.JPG'};
+ const project=createPhotoProject({paths:[path],fileNamesByPath},[],'Trip','trip');
+ assert.deepEqual(project.session.fileNamesByPath,fileNamesByPath);
+ const moved=resolveProjectLocations(project,'/moved/project.yingkuang.json');
+ assert.deepEqual(moved.session.fileNamesByPath,{'/moved/photos/Original (2).JPG':'Original.JPG'});
+ assert.throws(()=>parseSession(JSON.stringify({paths:[path],fileNamesByPath:{[path]:'../invalid.jpg'}})),/文件名/);
 });

@@ -47,6 +47,12 @@ test('multiple variants freeze each configuration and use different bounded suff
 });
 
 const result=(job,patch={})=>({elapsedMs:12500,total:job.request.items.length,succeeded:job.request.items.length,failed:0,skipped:0,cancelled:false,outputDirectory:job.request.settings.directory,failures:[],warnings:[],...patch});
+test('preset filename samples use the migrated disk name with the preset suffix',()=>{
+  const source=input();source.photos[0].path='/moved/photos/Original (2).JPG';source.photos[0].fileName='Original.JPG';
+  const batch=buildPresetBatch(source,defaultExportPresets(),['social']);
+  assert.equal(batch.plan.sampleFileName,`Original (2)${batch.jobs[0].request.items[0].outputSuffix}.jpg`);
+});
+
 test('sequential variants aggregate results and retry only the failed variant with its frozen snapshot',async()=>{
   const jobs=buildPresetBatch(input(),defaultExportPresets(),['social','archive']).jobs,calls=[],starts=[];
   const output=await runExportBatch(jobs,{cancelled:()=>false,onStart:(job,before)=>starts.push({name:job.name,succeeded:before.succeeded}),execute:async job=>{calls.push(job.name);return result(job,job.name==='高清留存'?{succeeded:0,failed:1,failures:[{path:photo.path,fileName:photo.fileName,reason:'disk'}]}:{});}});

@@ -13,6 +13,8 @@ export type SessionSnapshot = {
   activeTemplate?: string;
   templateIdsByPath?: Record<string, string>;
   dimensionsByPath?: Record<string, { width: number; height: number }>;
+  /** Original display names when portable-copy collisions rename a physical file. */
+  fileNamesByPath?: Record<string, string>;
   cropsByPath?: Record<string, PhotoCrop>;
   templateReferenceEpoch?:number;
   templateSnapshots?: Record<string,TemplateRecord>;
@@ -37,7 +39,7 @@ export function parseSession(source: string | null): SessionSnapshot {
   if(info!==undefined && (!record(info) || !["id","name","path"].every(key=>string(info[key])) ||
       !/^[a-zA-Z0-9_-]{1,100}$/.test(info.id as string) || !(info.name as string).trim() || (info.name as string).length>120 ||
       (info.savedDigest!==undefined && (typeof info.savedDigest!=="string" || !/^[a-f0-9]{64}$/.test(info.savedDigest)))))throw new Error("项目关联记录无效");
-  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath", "templateSnapshotByPath"] as const) {
+  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath", "templateSnapshotByPath"] as const) {
     const entries = value[key];
     if (entries === undefined) continue;
     if (!record(entries)) throw new Error("工作记录字段不完整");
@@ -46,6 +48,7 @@ export function parseSession(source: string | null): SessionSnapshot {
       if (key === "documentsByPath" && !isValidEditorDocument(entry)) throw new Error("工作记录中的编辑文档无效");
       if (key === "overridesByPath" && (!record(entry) || !Object.values(entry).every(string))) throw new Error("工作记录中的文字覆盖无效");
       if (key === "templateIdsByPath" && !string(entry)) throw new Error("工作记录中的模板关联无效");
+      if (key === "fileNamesByPath" && (!string(entry) || !entry || entry.length > 1024 || /[\\/\0]/u.test(entry) || entry === "." || entry === "..")) throw new Error("工作记录中的照片文件名无效");
       if (key === "templateSnapshotByPath" && (!string(entry) || !record(value.templateSnapshots) || !Object.prototype.hasOwnProperty.call(value.templateSnapshots,entry))) throw new Error("工作记录引用了不存在的项目模板快照");
       if (key === "dimensionsByPath" && (!record(entry) || ![entry.width, entry.height].every(size => typeof size === "number" && Number.isInteger(size) && size > 0))) throw new Error("工作记录中的照片尺寸无效");
     }
@@ -90,7 +93,7 @@ export function relocateSessionPaths(session:SessionSnapshot,pairs:{oldPath:stri
   const next=structuredClone(session);next.paths=mapped;
   if(next.activePath)next.activePath=mapping.get(next.activePath)??next.activePath;
   if(next.checkedPaths)next.checkedPaths=next.checkedPaths.map(path=>mapping.get(path)??path);
-  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","cropsByPath","templateSnapshotByPath"] as const){
+  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateSnapshotByPath"] as const){
     const entries=next[key];if(!entries)continue;
     const moves=pairs.filter(pair=>Object.prototype.hasOwnProperty.call(entries,pair.oldPath)).map(pair=>({...pair,value:entries[pair.oldPath]}));
     for(const pair of moves)if(pair.oldPath!==pair.newPath)delete entries[pair.oldPath];

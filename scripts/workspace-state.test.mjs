@@ -25,6 +25,12 @@ test('workspace capture retains missing-original edits and pre-paint active chan
  assert.deepEqual(snapshot.cropsByPath['missing.jpg'],saved.cropsByPath['missing.jpg']);assert.deepEqual(Object.keys(snapshot.templateSnapshots),['saved']);assert.deepEqual(input,before);
 });
 
+test('workspace retains original filenames for renamed portable copies, including missing originals',()=>{
+ const design=createDefaultDocument();
+ const input={photos:[{id:'a',path:'/portable/photos/photo (2).jpg',fileName:'photo.jpg',width:600,height:400},{id:'b',path:'/portable/photos/normal.jpg',fileName:'normal.jpg',width:600,height:400}],checkedIds:[],documents:{a:design,b:design},activeId:'a',activePath:'/portable/photos/photo (2).jpg',saved:{paths:['missing.jpg'],fileNamesByPath:{'missing.jpg':'original.jpg','unused.jpg':'unused.jpg'}},missingPhotos:[{path:'missing.jpg'}],templateByPhoto:{},templateSnapshotByPhoto:{},templateSnapshots:{},exportSettings:{},referenceEpoch:0};
+ assert.deepEqual(captureWorkspaceSnapshot(input).fileNamesByPath,{'missing.jpg':'original.jpg','/portable/photos/photo (2).jpg':'photo.jpg'});
+});
+
 const cases=JSON.parse(readFileSync(new URL('./fixtures/render-document-contract.json',import.meta.url),'utf8'));
 for(const item of cases)test(`render document contract: ${item.name}`,()=>{
  const design=structuredClone(builtInTemplates()[0].layouts.landscape),parts=item.path.slice(1).split('/');let parent=design;

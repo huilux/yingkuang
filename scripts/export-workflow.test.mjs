@@ -43,6 +43,15 @@ test('an intentionally empty suffix matches the backend filename behavior', () =
   assert.equal(plan.issues.length, 0);
 });
 
+test('export filename samples use the physical migrated name and retain browser file names', () => {
+  for (const path of ['/moved/photos/Original (2).JPG', 'C:\\moved\\photos\\Original (2).JPG', '']) {
+    const photo = { ...photos[0], path, fileName: 'Original.JPG' };
+    const plan = workflow.buildExportPlan({ photos: [photo], documents, activeId: 'a', checkedIds: ['a'], settings });
+    assert.equal(plan.sampleFileName, `${path ? 'Original (2)' : 'Original'}-相框.jpg`);
+    assert.equal(photo.fileName, 'Original.JPG');
+  }
+});
+
 test('template suffixes follow each photo, sanitize names and survive retries', () => {
   const templates = [{ id: 'wide', name: '旅行 / 白框' }, { id: 'tall', name: '竖图:*' }];
   const plan = workflow.buildExportPlan({ photos, documents, activeId: 'a', checkedIds: ['a', 'b'],

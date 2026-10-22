@@ -66,6 +66,12 @@ export function templateExportSuffix(name: string): string {
   return `-${[...(safeName || "相框")].slice(0, 79).join("")}`;
 }
 
+export function exportFileStem(photo?: Pick<PhotoAsset, "path" | "fileName">): string {
+  // Native export names come from the disk path; browser imports have no path.
+  const fileName = photo?.path.replace(/\\/gu, "/").split("/").pop() || photo?.fileName;
+  return fileName?.replace(/\.[^.]+$/u, "") || "照片";
+}
+
 export function exportDocument(document:EditorDocument,settings:ExportSettings):EditorDocument {
   return settings.size==='exact'&&settings.width&&settings.height?{...document,frame:{...document.frame,canvasRatio:settings.width/settings.height}}:document;
 }
@@ -131,7 +137,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
   }
   const sample = selectedPhotos[0];
   const extension = input.settings.format === "png" ? "png" : "jpg";
-  const stem = sample?.photo.fileName.replace(/\.[^.]+$/u, "") || "照片";
+  const stem = exportFileStem(sample?.photo);
   const dimensions = sample ? outputDimensions(sample.photo, sample.document, input.settings) : null;
   const estimatedPixels = selectedPhotos.reduce((total, { photo, document }) => {
     const output = outputDimensions(photo, document, input.settings);

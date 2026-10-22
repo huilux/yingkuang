@@ -3,13 +3,13 @@ import type { TemplateRecord } from "./types";
 import { isProfileSource } from "./personal-profile.ts";
 
 export type PhotoProject = {format:"yingkuang-project";version:1;id:string;name:string;savedAt:number;session:SessionSnapshot};
-const sessionFields=["paths","activePath","checkedPaths","documentsByPath","overridesByPath","exportSettings","activeTemplate","templateIdsByPath","dimensionsByPath","cropsByPath","templateReferenceEpoch","templateSnapshots","templateSnapshotByPath"] as const;
+const sessionFields=["paths","activePath","checkedPaths","documentsByPath","overridesByPath","exportSettings","activeTemplate","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateReferenceEpoch","templateSnapshots","templateSnapshotByPath"] as const;
 
 /** Include only this project's records; never pack photos, fonts or local libraries. */
 export function projectSession(source: SessionSnapshot): SessionSnapshot {
   const result=Object.fromEntries(sessionFields.filter(key=>source[key]!==undefined).map(key=>[key,structuredClone(source[key])])) as SessionSnapshot;
   const paths=new Set(result.paths);
-  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","cropsByPath","templateSnapshotByPath"] as const) {
+  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateSnapshotByPath"] as const) {
     if(result[key]) Object.assign(result,{[key]:Object.fromEntries(Object.entries(result[key]!).filter(([path])=>paths.has(path)))});
   }
   if(result.checkedPaths)result.checkedPaths=result.checkedPaths.filter(path=>paths.has(path));

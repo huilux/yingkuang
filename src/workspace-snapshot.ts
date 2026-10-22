@@ -26,6 +26,7 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
   const overridesByPath: Record<string, PhotoAsset["overrides"]> = {};
   const templateIdsByPath: Record<string, string> = {};
   const dimensionsByPath: NonNullable<SessionSnapshot["dimensionsByPath"]> = {};
+  const fileNamesByPath: Record<string,string> = {};
   const cropsByPath: NonNullable<SessionSnapshot["cropsByPath"]> = {};
   const templateSnapshotByPath: Record<string,string> = {};
   const availablePaths = new Set(photos.map(photo => photo.path));
@@ -35,6 +36,7 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
     if (saved.overridesByPath?.[path]) overridesByPath[path] = saved.overridesByPath[path];
     if (saved.templateIdsByPath?.[path]) templateIdsByPath[path] = saved.templateIdsByPath[path];
     if (saved.dimensionsByPath?.[path]) dimensionsByPath[path] = saved.dimensionsByPath[path];
+    if (saved.fileNamesByPath?.[path]) fileNamesByPath[path] = saved.fileNamesByPath[path];
     if (saved.cropsByPath?.[path]) cropsByPath[path] = saved.cropsByPath[path];
     if (saved.templateSnapshotByPath?.[path])templateSnapshotByPath[path]=saved.templateSnapshotByPath[path];
   }
@@ -44,6 +46,7 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
     if (photo.overrides) overridesByPath[photo.path] = photo.overrides;
     if (templateByPhoto[photo.id]) templateIdsByPath[photo.path] = templateByPhoto[photo.id];
     dimensionsByPath[photo.path] = { width: photo.width, height: photo.height };
+    if (photo.fileName && photo.fileName !== photo.path.replace(/\\/g,'/').split('/').pop()) fileNamesByPath[photo.path] = photo.fileName;
     if (photo.crop) cropsByPath[photo.path] = photo.crop;
     if(templateSnapshotByPhoto[photo.id])templateSnapshotByPath[photo.path]=templateSnapshotByPhoto[photo.id];
   }
@@ -59,6 +62,7 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
     overridesByPath,
     templateIdsByPath,
     dimensionsByPath,
+    ...(Object.keys(fileNamesByPath).length ? {fileNamesByPath} : {}),
     cropsByPath,
     exportSettings,
     templateReferenceEpoch:referenceEpoch,

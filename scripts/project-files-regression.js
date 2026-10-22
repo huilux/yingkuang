@@ -83,7 +83,7 @@
     t.assert(disk.get('/projects/B.yingkuang.json')===beforeDisk&&localStorage.getItem(keys[0])===beforeBad,'Failed write changed disk or current work');
     failWrite=false;button('保存项目').click();await t.waitFor(()=>!host.querySelector('.project-dialog'),'Project retry save failed');
     t.assert(parsePhotoProject(disk.get('/projects/B.yingkuang.json')).session.paths.includes(moved),'Retry did not save the relocated original');
-    await manager();t.change(host.querySelector('[aria-label="项目名称"]'),'C新项目');await t.frame();button('新建空白项目').click();
+    await manager();button('新建空白项目').click();await t.frame();t.change(host.querySelector('[aria-label="项目名称"]'),'C新项目');await t.frame();button('创建项目').click();
     await t.waitFor(()=>session().projectInfo?.name==='C新项目'&&host.querySelector('.canvas-empty'),'Empty project was not created');
     t.assert(session().paths.length===0,'New project kept old photos');
     openPath=a;button('添加照片').click();await t.waitFor(()=>session().paths.includes(a)&&host.querySelector('.design-canvas'),'New project photo import failed');

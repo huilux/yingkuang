@@ -1,6 +1,7 @@
 import { relocateSessionPaths, type SessionSnapshot } from './session-storage.ts';
 import type { PhotoProject } from './project-files.ts';
 import type { EditorDocument, PhotoAsset } from './types.ts';
+import { expandTextPattern } from './text-options.ts';
 
 const parts=(path:string)=>path.replace(/\\/g,'/').split('/').filter(Boolean);
 const absolute=(path:string)=>path.startsWith('/')||/^[A-Za-z]:[\\/]/.test(path)||path.startsWith('\\\\');
@@ -36,12 +37,15 @@ export function matchRelocationPaths(missing:string[],candidates:string[],occupi
 export function validateRelocationDimensions(session:SessionSnapshot,pairs:{oldPath:string;photo:PhotoAsset}[]){
   return pairs.filter(({oldPath,photo})=>{const size=session.dimensionsByPath?.[oldPath];return !size||size.width===photo.width&&size.height===photo.height;});
 }
-export function projectDependencies(documents:EditorDocument[],availableFonts:string[],profile:PhotoAsset['profile'],missing:number){
+export function projectDependencies(documents:EditorDocument[],availableFonts:string[],profile:PhotoAsset['profile'],missing:number,fontLabels:Record<string,string>={}){
   const fonts=new Set<string>(),fields=new Set<string>();
   for(const document of documents)for(const layer of document.layers){
     for(const family of layer.fontFamily.split(',').map(name=>name.trim()))if(family.startsWith('YingkuangFont'))fonts.add(family);
     if(['profileName','profileCopyright','signatureImage'].includes(layer.source))fields.add(layer.source);
-    if(layer.source==='custom'&&layer.textOptions?.variables)for(const source of ['profileName','profileCopyright'])if(layer.customValue.includes(`{${source}`))fields.add(source);
+    if(layer.source==='custom'&&layer.textOptions?.variables)expandTextPattern(layer.customValue,source=>{
+      if(source==='profileName'||source==='profileCopyright')fields.add(source);
+      return 'value';
+    },layer.textOptions);
   }
-  return {missingOriginals:missing,customFonts:[...fonts].map(family=>({family,available:availableFonts.includes(family)})),personalFields:[...fields].map(source=>({source,available:!!(source==='profileName'?profile?.name:source==='profileCopyright'?profile?.copyright:profile?.signatureDataUrl)}))};
+  return {missingOriginals:missing,customFonts:[...fonts].map(family=>({family,label:fontLabels[family]??family,available:availableFonts.includes(family)})),personalFields:[...fields].map(source=>({source,available:!!(source==='profileName'?profile?.name?.trim():source==='profileCopyright'?profile?.copyright?.trim():profile?.signatureDataUrl)}))};
 }
