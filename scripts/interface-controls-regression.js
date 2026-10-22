@@ -83,7 +83,7 @@
     host.querySelector('#tab-watermark').click();await t.frame();host.querySelector('.layer-main').click();await t.frame();
     const ctx=await t.context(host), layers=ctx.world.find('.watermark-layer');
     const positions=layers.map(x=>({x:x.x(),y:x.y()}));
-    combo('所属区域').focus();await keypress(combo('所属区域'),'ArrowRight');await keypress(combo('所属区域'),'Delete');
+    await t.watermarkPage(host,'排版');combo('所属区域').focus();await keypress(combo('所属区域'),'ArrowRight');await keypress(combo('所属区域'),'Delete');
     t.assert(ctx.world.find('.watermark-layer').length===layers.length,'Combobox key deleted a watermark');
     layers.forEach((layer,index)=>{t.near(layer.x(),positions[index].x,'Combobox moved watermark X');t.near(layer.y(),positions[index].y,'Combobox moved watermark Y');});
     button('导出当前').click();await t.frame();assertAligned();

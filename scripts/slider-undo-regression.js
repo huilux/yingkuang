@@ -55,6 +55,7 @@
   root.querySelector('.layer-main').click(); await t.frame();
   await check('字号');
   await check('透明度');
+  await t.watermarkPage(root,'排版');
   const coordinate = root.querySelector('input[aria-label="X 坐标"]');
   coordinate.focus();
   t.assert(!shortcut(coordinate, 'z').defaultPrevented, 'Editor intercepted numeric text undo');

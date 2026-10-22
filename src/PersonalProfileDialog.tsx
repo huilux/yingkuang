@@ -39,7 +39,7 @@ export function PersonalProfileDialog({ profile, error, onSave, onReset, onClose
       <div className="signature-library">{draft.signatures.map(asset=><div className="signature-card" key={asset.id}><button type="button" aria-pressed={asset.id===draft.activeSignatureId} aria-label={`使用签名 ${asset.name}`} onClick={()=>setDraft({...draft,activeSignatureId:asset.id})}><img src={asset.dataUrl} alt={asset.name} /><span title={asset.name}>{asset.name}</span></button><button type="button" aria-label={`删除签名 ${asset.name}`} onClick={()=>setDraft({...draft,activeSignatureId:draft.activeSignatureId===asset.id?"":draft.activeSignatureId,signatures:draft.signatures.filter(item=>item.id!==asset.id)})}>删除</button></div>)}</div>
       <input className="visually-hidden" ref={input} type="file" accept="image/png" aria-label="选择 PNG 签名文件" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";void importImage(file);}} />
       <button className="button secondary" type="button" disabled={busy} onClick={()=>input.current?.click()}>{busy ? "正在处理签名…" : "导入 PNG 签名"}</button>
-      <p className="selection-note">支持透明背景，最多 12 张。导入时清除图片附加信息并将长边限制到 2048px；在「添加参数」中选择个人姓名、个人版权或图片签名。</p>
+      <p className="selection-note">支持透明背景，最多 12 张。导入时清除图片附加信息并将长边限制到 2048px；在「添加水印」中选择个人姓名、个人版权或图片签名。</p>
     </>}
     {issue && <p role="alert" className="field-message">{issue}</p>}
     <div className="dialog-footer"><button className="button secondary" type="button" disabled={busy} onClick={onClose}>取消</button><button className="button primary" type="button" disabled={busy || !!error} onClick={()=>{try{onSave(draft);onClose();}catch(error){setIssue(String(error));}}}>保存个人署名</button></div>

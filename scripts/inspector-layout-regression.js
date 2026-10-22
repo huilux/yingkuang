@@ -38,7 +38,7 @@
     t.assert(collapse.getAttribute('aria-expanded')==='false'&&!list.getClientRects().length,'Layer list did not collapse');
     t.assert(properties.clientHeight>height+100,'Collapsing layers did not free editing space');
     t.assert(document.activeElement===collapse,'Collapsing layers lost keyboard focus');
-    button('添加参数').click();await t.frame();
+    button('添加水印').click();await t.frame();
     t.assert(host.querySelector('.layer-add-menu')&&!list.getClientRects().length,'Add-parameter menu requires expanding layers');
     const menu=host.querySelector('.layer-add-menu').getBoundingClientRect();t.assert(menu.bottom<=innerHeight,'Collapsed layer picker escapes the viewport');
     host.querySelector('.layer-add-menu input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await t.frame();

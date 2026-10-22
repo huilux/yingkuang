@@ -94,8 +94,10 @@
       audit('.segmented button,.region-grid button','frame');
       await click(host.querySelector('#tab-watermark'));await click(host.querySelector('.selection-toolbar button'));
       audit('.inspector-property-nav button,.group-controls button,.align-grid button,.segmented button,.selection-toolbar button,.selected-layer-panel .danger-action,.font-import-button,.layer-heading-actions button,.layer-visibility','watermark');
+      await t.watermarkPage(host,'排版');
+      audit('.align-grid button,.segmented button','watermark layout');
       leftAligned('.layer-main','layers');
-      await click(button('添加参数'));
+      await click(button('添加水印'));
       audit('.parameter-categories button,.parameter-picker-heading button,.parameter-profile-link','parameter picker');
       leftAligned('.layer-add-options button','parameter options');
       t.change(host.querySelector('input[aria-label="搜索水印元素"]'),'no-matching-parameter');await t.frame();

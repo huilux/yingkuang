@@ -30,12 +30,13 @@
         const selectedIds=state==='single'?[current.layers[0].id]:current.layers.map(layer=>layer.id);
         await render(React.createElement('aside',{className:'inspector-panel',style:{width,height:'100%',flex:'none'}},React.createElement('div',{className:'inspector-tabs'}),React.createElement(LayerInspector,{...inspectorProps,document:current,selectedIds,editingGroupId:state==='editing'?'group':undefined})));
         const panel=host.querySelector('.selected-layer-panel'),group=panel.querySelector('.group-controls');
-        const buttons=[...group.querySelectorAll('button')];
+        const buttons=[...group?.querySelectorAll('button')??[]],lock=panel.querySelector('.layer-lock-action');
+        check(state!=='single'||!group,'Single selection retains an empty group toolbar');
         for(const button of buttons){
-          font(button,state==='single'?11:12,`${theme}/${width}/${state}/${button.textContent}`);
+          font(button,12,`${theme}/${width}/${state}/${button.textContent}`);
           check(button.scrollWidth<=button.clientWidth+1,'Group label overflows its button');
           const height=button.getBoundingClientRect().height;
-          check(height===(state==='single'?28:34),`Unexpected ${state} group button height: ${height}`);
+          check(height===34,`Unexpected ${state} group button height: ${height}`);
         }
         check(panel.scrollWidth<=panel.clientWidth+1,'Inspector has horizontal overflow');
         const title=panel.querySelector('h2'),remove=panel.querySelector('.danger-action');
@@ -44,8 +45,9 @@
         check(name.getBoundingClientRect().right<=row.querySelector('.layer-visibility').getBoundingClientRect().left,'Long layer name overlaps lock/visibility controls');
         check(name.textContent.includes(longName),'Layer name was truncated in the document instead of presentation');
         if(state==='multiple'){buttons[0].click();await t.frame();}
-        if(state==='locked')check(buttons[0].disabled&&buttons[buttons.length-1].getAttribute('aria-pressed')==='true','Locked selection lost its disabled/pressed states');
-        measurements.push({theme,width,state,font:getComputedStyle(buttons[0]).fontSize,height:buttons[0].getBoundingClientRect().height});
+        if(state==='locked')check(buttons[0].disabled&&lock.getAttribute('aria-pressed')==='true'&&!lock.disabled,'Locked selection lost its disabled fields or unlock action');
+        const action=buttons[0]??lock;
+        measurements.push({theme,width,state,font:getComputedStyle(action).fontSize,height:action.getBoundingClientRect().height});
       }
       const canvas=document.createElement('canvas');canvas.width=320;canvas.height=80;canvas.getContext('2d').fillText('Signature',10,40);
       const signature={id:'generated',name:longName,dataUrl:canvas.toDataURL()};
@@ -60,11 +62,11 @@
       let opened;
       await render(React.createElement(ProjectDialog,{dependencies:{missingOriginals:0,customFonts:[],personalFields:[]},onLocate:noop,onApplyRelink:noop,onCancelRelink:noop,onPortable:noop,dirty:false,busy:false,reading:false,status:'',error:'',recent,onSave:noop,onOpen:path=>{opened=path;},onNew:noop,onRemoveRecent:noop,onCancelRead:noop,onClose:noop}));
       const recentTitle=host.querySelector('.recent-projects h3'),recentButton=host.querySelector('.recent-projects button'),name=recentButton.querySelector('strong');
-      font(recentTitle,12,'Recent projects heading');font(recentButton,12,'Recent project action');
+      font(recentTitle,14,'Recent projects heading');font(recentButton,13,'Recent project action');
       check(host.querySelector('.compact-dialog-body').scrollWidth<=host.querySelector('.compact-dialog-body').clientWidth+1,'Long project name creates horizontal scrolling');
       check(recentButton.scrollWidth<=recentButton.clientWidth+1,'Long project name overlaps its remove action');
       const remove=host.querySelector('.recent-projects .icon-button').getBoundingClientRect();
-      check(remove.width===34&&remove.height===34,'Recent project remove button stretches to the row height');
+      check(remove.width===28&&remove.height===28,'Recent project remove button stretches to the row height');
       check(name.textContent===longName&&name.title===longName,'Truncated project name is not available in full');
       recentButton.click();await t.frame();check(opened===recent[0].path,'Project display changed the path passed to open');
     }

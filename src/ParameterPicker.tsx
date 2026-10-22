@@ -83,7 +83,7 @@ export function ParameterPicker({ photo, onAdd, onOpenProfile }: { photo?: Photo
   }
 
   return <div className="layer-add-wrap" ref={wrapper}>
-    <button className="parameter-picker-trigger" ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} title="添加文字、个人署名或照片参数" onClick={() => open ? close() : show()} onKeyDown={event => { if (!event.nativeEvent.isComposing && event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); show(); } }}><Plus aria-hidden="true" /> 添加参数</button>
+    <button className="parameter-picker-trigger" ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} title="添加文字、个人署名或照片参数" onClick={() => open ? close() : show()} onKeyDown={event => { if (!event.nativeEvent.isComposing && event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); show(); } }}><Plus aria-hidden="true" /> 添加水印</button>
     {open && <div id={id} className="layer-add-menu" role="dialog" aria-labelledby={`${id}-title`} onKeyDown={onKeyDown}>
       <div className="parameter-picker-heading"><strong id={`${id}-title`}>添加水印元素</strong><button className="icon-button" type="button" aria-label="关闭参数选择" onClick={close}><X aria-hidden="true" /></button></div>
       <input ref={search} autoFocus type="search" aria-label="搜索水印元素" placeholder="搜索全部：签名、作者、ISO…" value={query} onChange={event => setQuery(event.currentTarget.value)} />

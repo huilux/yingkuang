@@ -40,6 +40,7 @@
   // Use unequal text widths and measured rotated bounds, not centre intervals.
   const bounds = () => nodes.map(node => node.findOne('Text').getClientRect({ relativeTo: ctx.world })).sort((a,b) => a.x-b.x);
   const initialBounds = bounds();
+  await t.watermarkPage(document,'排版');
   const distribute = [...document.querySelectorAll('button')].find(button => button.textContent === '横向等间距');
   t.assert(!distribute.disabled, 'Three selected elements cannot distribute');
   distribute.click(); await t.frame();

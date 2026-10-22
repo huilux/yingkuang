@@ -13,6 +13,7 @@
  t.near(node.x(),before.x,'Tab navigation moved selected watermark',.001);
  t.near(node.y(),before.y,'Tab navigation moved selected watermark vertically',.001);
  document.getElementById('tab-watermark').click(); await t.frame();
+ await t.watermarkPage(document,'排版');
  for (const axis of ['X','Y']) {
   const input=document.querySelector(`input[aria-label="${axis} 坐标"]`);
   const oldValue=input.value;

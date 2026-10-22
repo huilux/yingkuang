@@ -31,7 +31,7 @@
     const input=()=>host.querySelector(`input[aria-label="${label}百分比"]`),slider=()=>host.querySelector(`input[aria-label="${label}"]`);
     const doc=path=>JSON.parse(localStorage.getItem(keys[0])).documentsByPath[path];
     const range=path=>doc(path).distributions?.find(rule=>rule.axis===axis)?.range;
-    const select=async(count=3)=>{host.querySelector('#tab-watermark').click();await t.frame();for(let i=0;i<count;i++)host.querySelector(`[aria-label="选择图层 范围${i}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:i>0}));await t.frame();};
+    const select=async(count=3)=>{host.querySelector('#tab-watermark').click();await t.frame();for(let i=0;i<count;i++)host.querySelector(`[aria-label="选择图层 范围${i}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:i>0}));await t.frame();await t.watermarkPage(host,'排版');};
     const setNumber=async(value,key='Enter')=>{input().focus();t.change(input(),value);await t.frame();input().dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));await t.frame();};
     const checkSpan=async(ratio,count=3)=>{
       const ctx=await t.context(host),dimension=axis==='x'?'width':'height';

@@ -7,6 +7,7 @@
   let start = t.screen(ctx,brand);
   t.mouse(ctx.content,'mousedown',start); t.mouse(window,'mouseup',start,0); await t.frame();
   await t.frame();
+  await t.watermarkPage(document,'排版');
   const region = [...document.querySelectorAll('label')].find(label => label.textContent.includes('所属区域')).querySelector('select');
   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(region, 'canvas');
   region.dispatchEvent(new Event('change', { bubbles: true })); await t.frame();

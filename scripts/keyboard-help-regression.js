@@ -38,7 +38,7 @@
     await press(document.activeElement,'Escape');t.assert(document.activeElement===canvas,'Help shortcut lost canvas focus');
     t.assert(host.querySelector('.layer-row.selected')?.textContent===selection,'Help changed the layer selection');
     const field=host.querySelector('[aria-label="字号数值"]');field.focus();await press(field,'?',{shiftKey:true});t.assert(!help(),'Typing a question mark in an input opened help');field.blur();
-    const combo=host.querySelector('[role="combobox"][aria-label="所属区域"]');combo.focus();await press(combo,'?',{shiftKey:true});t.assert(!help(),'Help intercepted combobox input');
+    await t.watermarkPage(host,'排版');const combo=host.querySelector('[role="combobox"][aria-label="所属区域"]');combo.focus();await press(combo,'?',{shiftKey:true});t.assert(!help(),'Help intercepted combobox input');
     canvas.focus();for(const extra of [{ctrlKey:true},{metaKey:true},{altKey:true},{repeat:true},{isComposing:true}]){await press(canvas,'?',extra);t.assert(!help(),'Modified, repeating or composing input opened help');}
     const ctx=await t.context(host),node=ctx.world.findOne('.watermark-layer');await t.centerNode(ctx,node);
     const grab=t.screen(ctx,node,{x:node.findOne('Text').width()/2-3,y:0});

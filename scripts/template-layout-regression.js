@@ -37,11 +37,11 @@
     root.render(React.createElement(App));
     await t.waitFor(()=>host.querySelector('.template-card-copy strong') && host.querySelector('.konvajs-content'),'Editor not ready');
     [...host.querySelectorAll('.template-card')].find(b=>b.textContent.includes(template.name)).click(); await t.frame();
-    await selectAll(); button('横向等间距').click(); await t.frame();
+    await selectAll(); await t.watermarkPage(host,'排版'); button('横向等间距').click(); await t.frame();
     host.querySelector('#tab-template').click(); await t.frame(); button('更新原模板').click(); await t.frame();
     host.querySelector('[aria-label="预览 layout-b.jpg"]').click(); await t.frame();
     [...host.querySelectorAll('.template-card')].find(b=>b.textContent.includes(template.name)).click(); await t.frame();
-    await selectAll();
+    await selectAll(); await t.watermarkPage(host,'排版');
     const ctx=await t.context(host);
     const positions=()=>[0,1,2].map(i=>ctx.world.findOne(n=>n.id()===`fixture-${i}`).x());
     const before=positions(); button('横向等间距').click(); await t.frame();

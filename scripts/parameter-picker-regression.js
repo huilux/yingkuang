@@ -18,7 +18,7 @@
   const node=ctx.world.findOne('.watermark-layer');await t.zoom(ctx,100);await t.centerNode(ctx,node);
   const point=t.screen(ctx,node);t.mouse(ctx.content,'mousedown',point);t.mouse(window,'mouseup',point,0);await t.frame();
   const selected=host.querySelectorAll('.layer-row.selected').length;t.assert(selected>0,'Select a visible watermark before opening picker');
-  const trigger=[...host.querySelectorAll('button')].find(button=>button.textContent.includes('添加参数'));
+  const trigger=[...host.querySelectorAll('button')].find(button=>button.textContent.includes('添加水印'));
   const open=async()=>{trigger.click();await t.waitFor(()=>host.querySelector('.layer-add-menu'),'Picker did not open');await t.frame();return host.querySelector('[aria-label="搜索水印元素"]');};
   let input=await open();t.assert(document.activeElement===input,'Search did not receive focus');
   key(input,'Escape');await t.frame();

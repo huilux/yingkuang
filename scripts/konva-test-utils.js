@@ -1,6 +1,12 @@
 // Browser integration helpers: use Konva's public scene API for observations,
 // but drive user actions through DOM mouse/wheel/input events.
 export const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+export async function watermarkPage(root, label) {
+  const tab = [...root.querySelectorAll('.inspector-property-nav [role="tab"]')].find(tab => tab.textContent === label);
+  assert(tab, `Watermark property tab missing: ${label}`);
+  tab.focus(); tab.click(); await frame();
+  assert(tab.getAttribute('aria-selected') === 'true' && root.querySelector(`[id="${tab.getAttribute('aria-controls')}"]`).getClientRects().length, `Watermark property page not visible: ${label}`);
+}
 export const assert = (condition, message) => { if (!condition) throw new Error(message); };
 // Export/batch tests need editable custom text regardless of published styles.
 export function withBrandFixture(document) {
@@ -145,19 +151,20 @@ export async function dragCheck(root = document) {
     mouse(ctx.content, 'mousedown', grab); await frame();
     mouse(window, 'mousemove', { x: grab.x + 1, y: grab.y + 1 }); await frame();
     near(screen(ctx, node).x, before.x, 'Click tremor moved watermark', 0.01);
-    const readout = root.querySelector('.coordinate-readout')?.textContent;
+    const coordinates = () => [...root.querySelectorAll('.coordinate-inputs input')].map(input => input.value).join(',');
+    const readout = coordinates();
     for (const [dx, dy] of [[8, 4], [16, 8], [24, 12]]) {
       mouse(window, 'mousemove', { x: grab.x + dx, y: grab.y + dy }); await frame();
       const moved = screen(ctx, node);
       maxDragError = Math.max(maxDragError, Math.hypot(moved.x - before.x - dx, moved.y - before.y - dy));
-      assert(root.querySelector('.coordinate-readout')?.textContent === readout, 'Drag wrote transient positions into the document');
+      assert(coordinates() === readout, 'Drag wrote transient positions into the document');
     }
     assert(backgroundDraws === 0, `Dragging redrew the background ${backgroundDraws} times`);
     const frozenScale = ctx.world.scaleX();
     wheel(ctx, { ctrlKey: true, deltaY: -80 }); await frame();
     near(ctx.world.scaleX(), frozenScale, 'Zoom changed coordinates during drag', 1e-9);
     mouse(window, 'mouseup', { x: grab.x + 24, y: grab.y + 12 }, 0); await frame();
-    assert(root.querySelector('.coordinate-readout')?.textContent !== readout, 'Drag end did not commit');
+    assert(coordinates() !== readout, 'Drag end did not commit');
     const undo = root.querySelector('button[aria-label="撤销"]');
     assert(!undo.disabled, 'Drag did not create an undo step');
     undo.click(); await frame();
@@ -246,6 +253,7 @@ export async function editingCheck() {
   let start = screen(ctx, node);
   mouse(ctx.content, 'mousedown', start); mouse(window, 'mouseup', start, 0); await frame();
   const undo = () => ctx.root.querySelector('button[aria-label="撤销"]').click();
+  await watermarkPage(ctx.root, '排版');
   const rotate = [...ctx.root.querySelectorAll('button')].find(button => button.textContent === '右转');
   assert(rotate, 'Rotation control missing');
   rotate.click(); await frame();

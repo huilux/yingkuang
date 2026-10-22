@@ -48,7 +48,7 @@
       const selectAll=async()=>{
         host.querySelector('#tab-watermark').click();await t.frame();
         for(const i of [2,1,0])host.querySelector(`[aria-label="选择图层 对齐${i}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:i!==2}));
-        await t.frame();
+        await t.frame();await t.watermarkPage(host,'排版');
       };
       const positions=ctx=>ids.map(id=>ctx.world.findOne(`#${id}`).position());
       const assertLine=ctx=>{
@@ -127,7 +127,7 @@
     try {
       const selected=design.layers.map(layer=>layer.id);
       await render(selected.slice(0,1));t.assert(!button('对齐成一行'),'Single selection exposes mutual alignment');
-      await render(selected);t.assert(!button('对齐成一行').disabled&&!button('对齐成一列').disabled,'Two visible elements cannot align');
+      await render(selected);await t.watermarkPage(host,'排版');t.assert(!button('对齐成一行').disabled&&!button('对齐成一列').disabled,'Two visible elements cannot align');
       button('对齐成一行').click();button('对齐成一列').click();
       t.assert(JSON.stringify(calls)===JSON.stringify([{action:'center-y',reference:'selection'},{action:'center-x',reference:'selection'}]),'Shortcut does not use selection centers');calls.length=0;
       design.layers[1].visible=false;await render(selected);

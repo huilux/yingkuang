@@ -25,7 +25,7 @@
   const button=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
   const picker=()=>host.querySelector('.layer-add-menu');
   const option=source=>picker()?.querySelector(`[data-parameter-source="${source}"]`);
-  const open=async()=>{button('添加参数').click();await t.waitFor(picker,'Category picker missing');return picker().querySelector('input');};
+  const open=async()=>{button('添加水印').click();await t.waitFor(picker,'Category picker missing');return picker().querySelector('input');};
   const key=async(target,key,extra={})=>{const event=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra});target.dispatchEvent(event);await t.frame();return event;};
   try{
     const {default:App}=await import(`/src/App.tsx?parameter-categories=${Date.now()}`);root.render(React.createElement(App));
@@ -63,7 +63,7 @@
     await key(picker().querySelector('input'),'Escape');
     for(const source of ['profileName','profileCopyright','signatureImage']){
       await open();option(source).click();await t.waitFor(()=>!picker(),'Adding personal reference left the picker open');
-      t.assert(document.activeElement===button('添加参数'),'Adding a personal reference lost focus');
+      t.assert(document.activeElement===button('添加水印'),'Adding a personal reference lost focus');
     }
     let state=session(),layers=state.documentsByPath[photos[0].path].layers;
     t.assert(layers.length===4&&['profileName','profileCopyright','signatureImage'].every(source=>layers.some(layer=>layer.source===source)),'Wrong personal sources were added');
