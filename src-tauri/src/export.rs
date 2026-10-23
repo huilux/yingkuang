@@ -3688,6 +3688,58 @@ mod tests {
         assert!(
             ((bounds.2 - bounds.0 + 1) as f32 - (bounds.3 - bounds.1 + 1) as f32 * 1.5).abs() < 3.0
         );
+        let mut filled = page.clone();
+        filled.contact_sheet.as_mut().unwrap().layout = serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":false,"useTemplate":false,"fit":"cover"})).unwrap();
+        let filled_image = render_item(&filled, &settings).unwrap().0;
+        for (left, top, color) in [
+            (20, 20, [255, 0, 0, 255]),
+            (410, 20, [0, 0, 255, 255]),
+            (20, 410, [0, 255, 0, 255]),
+        ] {
+            for (dx, dy) in [(0, 0), (369, 0), (0, 369), (369, 369)] {
+                assert_eq!(filled_image.get_pixel(left + dx, top + dy).0, color);
+            }
+        }
+        assert_eq!(filled_image.get_pixel(400, 205).0, [255, 255, 255, 255]);
+        let mut contained = filled.clone();
+        contained.contact_sheet.as_mut().unwrap().layout = serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":false,"useTemplate":false,"fit":"contain"})).unwrap();
+        let contained_image = render_item(&contained, &settings).unwrap().0;
+        assert_eq!(contained_image.get_pixel(20, 20).0, [255, 255, 255, 255]);
+        assert_eq!(contained_image.get_pixel(20, 205).0, [255, 0, 0, 255]);
+        // A pre-existing rotated crop remains the boundary of the additional center crop.
+        let bands = root.path().join("bands.png");
+        RgbaImage::from_fn(900, 300, |x, _| {
+            Rgba(if x < 300 {
+                [255, 0, 0, 255]
+            } else if x < 600 {
+                [0, 255, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            })
+        })
+        .save(&bands)
+        .unwrap();
+        let child = &mut filled.contact_sheet.as_mut().unwrap().items[0];
+        child.path = bands.to_string_lossy().into_owned();
+        child.crop = Some(PhotoCrop {
+            x: 0.0,
+            y: 0.5,
+            width: 1.0,
+            height: 0.5,
+            rotation: 90.0,
+        });
+        let cropped_image = render_item(&filled, &settings).unwrap().0;
+        assert_eq!(cropped_image.get_pixel(205, 30).0, [0, 255, 0, 255]);
+        assert_eq!(cropped_image.get_pixel(205, 205).0, [0, 0, 255, 255]);
+        assert_eq!(
+            filled.contact_sheet.as_ref().unwrap().items[0]
+                .crop
+                .as_ref()
+                .unwrap()
+                .height,
+            0.5
+        );
+        assert!(serde_json::from_value::<contact_sheet::Layout>(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":false,"fit":"stretch"})).is_err());
         let mut captioned = page.clone();
         let caption_layout=serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":true})).unwrap();
         captioned.contact_sheet.as_mut().unwrap().layout = caption_layout;

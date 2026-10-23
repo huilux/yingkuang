@@ -4,7 +4,7 @@ import { PersonalProfileContext } from "./use-personal-profile";
 import { calculateGeometry, layerPosition, photoOrientation, resolveLayerText } from "./editor-model";
 import { isVisible } from "./canvas-camera";
 import { rasterize } from "./use-preview-backdrop";
-import type { PhotoAsset, TemplateRecord } from "./types";
+import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 import { resolveBrowserLayout } from "./browser-layout";
 import { layoutWatermarkText, paintWatermarkText } from "./watermark-text";
 import { loadSignatureImage } from "./signature-image";
@@ -54,6 +54,11 @@ async function previewImage(template: TemplateRecord, activePhoto: PhotoAsset | 
   };
   const sourceDocument = template.layouts[photoOrientation(photo)] ?? template.layouts.landscape ?? template.layouts.portrait;
   if (!sourceDocument) return null;
+  return documentPreviewImage(sourceDocument, photo, signal);
+}
+
+export async function documentPreviewImage(sourceDocument: EditorDocument, photo: PhotoAsset, signal: AbortSignal) {
+  const source = photo.thumbnailDataUrl;
   await ensureFontsLoaded(sourceDocument.layers.filter(layer => layer.source !== "signatureImage" && isVisible(layer, sourceDocument.regions)).map(layer => layer.fontFamily));
   const document = resolveBrowserLayout(sourceDocument, photo);
   const geometry = calculateGeometry(photo, document);

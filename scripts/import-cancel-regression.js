@@ -21,6 +21,7 @@
   [...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='添加照片').click();await t.waitFor(()=>gates.length===2,'Import did not bound parallel inspection');
   const stop=[...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='停止后续导入');t.assert(stop,'Import stop control missing');stop.click();await t.frame();t.assert(stop.disabled,'Repeated stop was not disabled');
   gates.forEach(resolve=>resolve());await t.waitFor(()=>!host.querySelector('.import-progress'),'Cancelled import did not settle');
+  await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).paths.length===1,'Completed photo was not saved after cancellation');
   const snapshot=JSON.parse(localStorage.getItem(key));t.assert(calls.length===3&&peak===2,'Cancellation scheduled extra originals or exceeded two concurrent decodes');
   t.assert(snapshot.paths.length===1&&snapshot.paths[0]===paths[0],'Cancellation discarded completed photos or added late results');
   t.assert(host.querySelector('.status-bar').textContent.includes('已停止导入'),'Cancellation feedback missing');

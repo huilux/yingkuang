@@ -17,6 +17,42 @@ pub(super) struct Layout {
     gap: u32,
     background: String,
     caption: bool,
+    #[serde(default = "default_use_template")]
+    use_template: bool,
+    #[serde(default)]
+    fit: Fit,
+}
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Fit {
+    #[default]
+    Contain,
+    Cover,
+}
+fn default_use_template() -> bool {
+    true
+}
+fn source_item(item: &ExportItem, layout: &Layout) -> ExportItem {
+    let mut item = item.clone();
+    if !layout.use_template {
+        item.document.layers.clear();
+        let frame = &mut item.document.frame;
+        frame.frame_type = "solid".into();
+        frame.canvas_ratio = None;
+        frame.padding_x = 0.0;
+        frame.padding_y = 0.0;
+        frame.radius = 0.0;
+        frame.shadow = 0.0;
+        for region in [
+            &mut item.document.regions.top,
+            &mut item.document.regions.bottom,
+            &mut item.document.regions.left,
+            &mut item.document.regions.right,
+        ] {
+            region.enabled = false;
+        }
+    }
+    item
 }
 fn cell_size(layout: &Layout) -> (u32, u32, u32) {
     let caption = if layout.caption {
@@ -120,7 +156,8 @@ pub(super) fn preflight(
     validate(sheet)?;
     let (width, _, caption_height) = cell_size(&sheet.layout);
     for (index, item) in sheet.items.iter().enumerate() {
-        inspect_export_source(item, fonts).map_err(|error| format!("{}：{error}", item.path))?;
+        inspect_export_source(&source_item(item, &sheet.layout), fonts)
+            .map_err(|error| format!("{}：{error}", item.path))?;
         if sheet.layout.caption {
             caption(
                 item,
@@ -153,17 +190,47 @@ pub(super) fn render(
         ..settings.clone()
     };
     for (index, source) in sheet.items.iter().enumerate() {
-        let (source_width, source_height) = inspect_export_source(source, &mut renderer.fonts)?;
+        let mut source = source_item(source, l);
+        let (mut source_width, mut source_height) =
+            inspect_export_source(&source, &mut renderer.fonts)?;
+        let cover = !l.use_template && l.fit == Fit::Cover;
+        if cover {
+            // Crop before rendering so panoramic sources never allocate an oversized intermediate.
+            let ratio = cell_width as f64 / image_height as f64;
+            let fx = (source_height as f64 * ratio / source_width as f64).min(1.0);
+            let fy = (source_width as f64 / ratio / source_height as f64).min(1.0);
+            let crop = source.crop.get_or_insert(PhotoCrop {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+                rotation: 0.0,
+            });
+            crop.x += crop.width * (1.0 - fx) / 2.0;
+            crop.y += crop.height * (1.0 - fy) / 2.0;
+            crop.width *= fx;
+            crop.height *= fy;
+            source_width = (source_width as f64 * fx).round().max(1.0) as u32;
+            source_height = (source_height as f64 * fy).round().max(1.0) as u32;
+        }
         let geometry = calculate_geometry(source_width, source_height, &source.document);
         let fit = (cell_width as f32 / geometry.width).min(image_height as f32 / geometry.height);
         cell_settings.long_edge =
             (geometry.width.max(geometry.height) * fit).round().max(1.0) as u32;
-        let (image, _, _) = render_item_with_renderer(source, &cell_settings, renderer)?;
+        let (image, _, _) = render_item_with_renderer(&source, &cell_settings, renderer)?;
         let factor = (cell_width as f64 / image.width() as f64)
             .min(image_height as f64 / image.height() as f64)
             .min(1.0);
-        let width = (image.width() as f64 * factor).round().max(1.0) as u32;
-        let height = (image.height() as f64 * factor).round().max(1.0) as u32;
+        let width = if cover {
+            cell_width
+        } else {
+            (image.width() as f64 * factor).round().max(1.0) as u32
+        };
+        let height = if cover {
+            image_height
+        } else {
+            (image.height() as f64 * factor).round().max(1.0) as u32
+        };
         let image = resize_photo(image, width, height);
         let left = l.margin + (index as u32 % l.columns) * (cell_width + l.gap);
         let top = l.margin + (index as u32 / l.columns) * (cell_height + l.gap);
@@ -175,7 +242,7 @@ pub(super) fn render(
         );
         if l.caption {
             let (text, font_size) = caption(
-                source,
+                &source,
                 sheet.start_index + index,
                 cell_width,
                 (caption_height - 12) as f32,

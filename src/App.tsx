@@ -1,6 +1,6 @@
 import appIcon from "../src-tauri/icons/128x128.png";
 import { ContactSheetDialog } from "./ContactSheetDialog";
-import { buildContactSheetJobs, type ContactSheetLayout } from "./contact-sheet";
+import { buildContactSheetJobs, contactSheetDocument, type ContactSheetLayout } from "./contact-sheet";
 import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
 import { PhotoFilterFields } from "./PhotoFilters";
 import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
@@ -1411,17 +1411,20 @@ function App() {
     }
   }
 
-  async function prepareContactSheet(layout:ContactSheetLayout,range:'selected'|'all',preview=false){
-    let selected=range==='all'?photos:photos.filter(photo=>checkedIds.includes(photo.id));if(preview)selected=selected.slice(0,layout.columns*layout.rows);
+  async function prepareContactSheet(layout:ContactSheetLayout,range:'selected'|'all',page?:number){
+    let selected=range==='all'?photos:photos.filter(photo=>checkedIds.includes(photo.id));if(page!==undefined)selected=selected.slice(page*layout.columns*layout.rows,(page+1)*layout.columns*layout.rows);
     const settings={...exportSettings,size:'original' as const,targetKb:undefined,minQuality:undefined,metadata:'none' as const,includeGps:false,suffixMode:'custom' as const,suffix:'-联系表',range:'all' as const};
-    const plan=buildExportPlan({photos:selected,documents,activeId,checkedIds,settings});const issues=plan.issues.filter(issue=>issue.field!=='directory');if(issues.length)throw Error(issues[0].message);
+    const sheetDocuments=Object.fromEntries(selected.filter(photo=>documents[photo.id]).map(photo=>[photo.id,contactSheetDocument(documents[photo.id],layout.useTemplate)]));
+    const plan=buildExportPlan({photos:selected,documents:sheetDocuments,activeId,checkedIds,settings});const issues=plan.issues.filter(issue=>issue.field!=='directory');if(issues.length)throw Error(issues[0].message);
     await ensureFontsLoaded(plan.items.flatMap(item=>item.document.layers.filter(layer=>layer.source!=="signatureImage"&&isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
     const byPath=new Map(selected.map(photo=>[photo.path,photo]));
     for(const item of plan.items){const photo=byPath.get(item.path)!;const frozen={...photo,overrides:item.overrides,crop:item.crop};if(hasLayoutRules(item.document))item.document=resolveBrowserLayout(item.document,frozen);item.document=freezeExportText(item.document,frozen,true);}
-    return buildContactSheetJobs(plan.items,settings,layout);
+    const jobs=buildContactSheetJobs(plan.items,settings,layout);
+    if(page!==undefined)jobs[0].request.items[0].contactSheet!.startIndex=page*layout.columns*layout.rows;
+    return jobs;
   }
-  async function previewContactSheet(layout:ContactSheetLayout,range:'selected'|'all'){
-    setCompressionBusy(true);try{const jobs=await prepareContactSheet(layout,range,true);return await invoke<string>("preview_contact_sheet",{request:{...jobs[0].request,items:jobs[0].request.items.slice(0,1)}});}finally{setCompressionBusy(false);}
+  async function previewContactSheet(layout:ContactSheetLayout,range:'selected'|'all',page=0){
+    setCompressionBusy(true);try{const jobs=await prepareContactSheet(layout,range,page);return await invoke<string>("preview_contact_sheet",{request:{...jobs[0].request,items:jobs[0].request.items.slice(0,1)}});}finally{setCompressionBusy(false);}
   }
   async function exportContactSheet(layout:ContactSheetLayout,range:'selected'|'all'){
     setCompressionBusy(true);let jobs:ExportJob[];try{jobs=await prepareContactSheet(layout,range);}finally{setCompressionBusy(false);}await startExport(undefined,jobs);
@@ -1688,7 +1691,7 @@ function App() {
       </main>
 
       {showTemplateManager && <TemplateManager templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
-      {showContactSheet&&<ContactSheetDialog selected={selectedCount} total={photos.length} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={()=>void selectOutputDirectory()} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
+      {showContactSheet&&<ContactSheetDialog photos={photos} documents={documents} checkedIds={checkedIds} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={selectOutputDirectory} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
       {showBatchSync && <BatchSyncDialog count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onClose={()=>setShowBatchSync(false)} />}
