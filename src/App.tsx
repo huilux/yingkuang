@@ -27,6 +27,8 @@ import { createPhotoProject, parsePhotoProject, projectDigest, projectFilePath, 
 import { ProjectDialog } from "./ProjectDialog";
 import { inspectPhotoPaths, type InspectReport } from "./photo-inspection";
 import { PhotoList } from "./PhotoList";
+import { PhotoFilmstrip } from "./PhotoFilmstrip";
+import { WatermarkLayers } from "./WatermarkLayers";
 import { createProfiledPhotos } from "./profiled-photos";
 import { KeyboardHelp } from "./KeyboardHelp";
 import { importDirectoryKey, readImportDirectory, selectedImportDirectory } from "./import-location";
@@ -35,6 +37,8 @@ import { cropPixels } from "./photo-crop";
 import {
   ArrowCounterClockwise,
   ArrowClockwise,
+  CaretLeft,
+  CaretUp,
   Check,
   Copy,
   DownloadSimple,
@@ -152,7 +156,8 @@ const defaultExport: ExportSettings = {
 };
 
 type LoadState = "idle" | "loading" | "error";
-type InspectorTab = "template" | "frame" | "watermark";
+type InspectorTab = "frame" | "watermark";
+type LibraryTab = "template" | "elements";
 type Orientation = "landscape" | "portrait";
 type PreparedProject = {project:PhotoProject;path:string;photos:PhotoAsset[];failures:InspectReport["failures"]};
 type ProjectSwitch = {kind:"open";prepared:PreparedProject} | {kind:"new";name:string};
@@ -195,7 +200,8 @@ function App() {
   const personalProfile = usePersonalProfile();
   const interfaceSettings = useInterfaceSettings();
   const ui = interfaceSettings.value;
-  const interfaceStyle = {"--ui-text-scale":ui.textScale,"--library-width":ui.libraryWidth===264?undefined:`${ui.libraryWidth}px`,"--inspector-width":ui.inspectorWidth===332?undefined:`${ui.inspectorWidth}px`,"--library-column":ui.libraryVisible?undefined:"0px","--inspector-column":ui.inspectorVisible?undefined:"0px"} as CSSProperties;
+  const [libraryCollapsed, setLibraryCollapsed] = useState(false);
+  const interfaceStyle = {"--ui-text-scale":ui.textScale,"--library-width":ui.libraryWidth===240?undefined:`${ui.libraryWidth}px`,"--inspector-width":ui.inspectorWidth===332?undefined:`${ui.inspectorWidth}px`,"--library-column":!ui.libraryVisible?"0px":libraryCollapsed?"44px":undefined,"--inspector-column":ui.inspectorVisible?undefined:"0px"} as CSSProperties;
   const profile = useMemo(() => profileFields(personalProfile.profile), [personalProfile.profile]);
   const [sourcePhotos, setPhotos] = useState<PhotoAsset[]>(isNative ? [] : [demoPhoto]);
   const [withProfile]=useState(createProfiledPhotos);
@@ -245,7 +251,8 @@ function App() {
   const [showBatchSync, setShowBatchSync] = useState(false);
   const [loadState, setLoadState] = useState<LoadState>("idle");
   const [message, setMessage] = useState("");
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("template");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("frame");
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>("template");
   const [showTemplateDialog, setShowTemplateDialog] = useState(false);
   const [showTemplateManager, setShowTemplateManager] = useState(false);
   const [templateName, setTemplateName] = useState("");
@@ -1083,7 +1090,7 @@ function App() {
     const added = nextLayer(source, activeDocument?.layers.length ?? 0);
     updateDocument((draft) => { draft.layers.push(added); });
     setSelectedLayerIds([added.id]);
-    setInspectorTab("watermark");
+    setInspectorTab("watermark"); setLibraryTab("elements");
   }
 
   function deleteSelectedLayers() {
@@ -1508,7 +1515,7 @@ function App() {
       if (command && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); return; }
       if (command && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); return; }
       if (command && event.key.toLowerCase() === "a" && activeDocument) {
-        event.preventDefault(); setSelectedLayerIds(activeDocument.layers.filter(layer => isVisible(layer, activeDocument.regions)).map(layer => layer.id)); setInspectorTab("watermark"); return;
+        event.preventDefault(); setSelectedLayerIds(activeDocument.layers.filter(layer => isVisible(layer, activeDocument.regions)).map(layer => layer.id)); setInspectorTab("watermark"); setLibraryTab("elements"); return;
       }
       if (event.key === "Escape") { setSelectedLayerIds([]); return; }
       if (!selectedLayers.length || command || event.altKey) return;
@@ -1543,77 +1550,59 @@ function App() {
       </header>
 
       <main className="workbench">
-        <aside className="library-panel" aria-label="照片批次">
-          <div className="panel-heading library-heading">
-            <div><span>当前工作集</span><strong>照片 <em>{photos.length}</em></strong></div>
-          </div>
-          <div className="library-controls">
-            <div className="library-import-actions">
-              <button className="button secondary" type="button" onClick={() => handleImport()} disabled={loadState === "loading"}><Plus /> 添加照片</button>
-              <button className="button secondary" type="button" onClick={() => handleImport("folder")} disabled={loadState === "loading"}><FolderOpen /> 导入文件夹</button>
+        <aside className={`watermark-panel${libraryCollapsed ? " collapsed" : ""}`} aria-label="模板与水印元素">
+          <div className="resource-heading">
+            <div className="resource-tabs" role="tablist" aria-label="模板与元素" hidden={libraryCollapsed} onKeyDown={event => {
+              const tabs: LibraryTab[] = ["template", "elements"];
+              const index = tabs.indexOf(libraryTab);
+              const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[1]
+                : event.key === "ArrowLeft" || event.key === "ArrowRight" ? tabs[1 - index] : null;
+              if (next) { event.preventDefault(); event.stopPropagation(); setLibraryTab(next); document.getElementById(`tab-${next}`)?.focus(); }
+            }}>
+              <button id="tab-template" role="tab" aria-controls="panel-template" aria-selected={libraryTab === "template"} tabIndex={libraryTab === "template" ? 0 : -1} onClick={() => setLibraryTab("template")}><Stack /> 模板</button>
+              <button id="tab-elements" role="tab" aria-controls="panel-elements" aria-selected={libraryTab === "elements"} tabIndex={libraryTab === "elements" ? 0 : -1} onClick={() => setLibraryTab("elements")}><TextT /> 元素</button>
             </div>
-            {importing && <div className="import-progress" role="status"><span>{importStopping ? "正在停止后续导入…" : "正在读取照片，已完成的照片会保留"}</span><button className="button secondary" type="button" disabled={importStopping} onClick={() => { importCancelRequested.current = true; setImportStopping(true); }}>停止后续导入</button></div>}
-            <p className="library-drop-hint">{isNative ? "也可将照片或文件夹拖入窗口" : "也可将照片拖入窗口"}</p>
-            <label className="library-template-select"><span>新照片使用模板</span><SelectControl aria-label="新照片使用模板" value={defaultTemplateId} onChange={(event) => setDefaultTemplateId(event.currentTarget.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</SelectControl><small>仅影响之后导入的照片</small></label>
-            {!!photos.length && <details className="photo-filters">
-              <summary>查找与筛选{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}</summary>
-              <PhotoFilterFields value={photoFilter} onChange={setPhotoFilter} />
-            </details>}
-            {filtersActive && <div className="photo-filter-status"><p role="status">显示 {visiblePhotos.length} / {photos.length} 张{activePhoto && !visiblePhotoIds.has(activePhoto.id) ? "，当前编辑照片在筛选外" : ""}</p><button type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>}
-            <div className="photo-selection-summary"><strong>已勾选 {selectedCount} / {photos.length}</strong><span>{hiddenSelectedCount ? `含筛选外 ${hiddenSelectedCount} 张` : "用于批量应用与导出"}</span></div>
-            <div className="photo-selection-actions" role="group" aria-label="照片批量选择">
-              <button type="button" disabled={!visiblePhotos.length} onClick={() => setCheckedIds(current => selectVisiblePhotos(current, visiblePhotos.map(photo => photo.id), "all"))}>{filtersActive ? "全选结果" : "全选"}</button>
-              <button type="button" disabled={!visiblePhotos.length} onClick={() => setCheckedIds(current => selectVisiblePhotos(current, visiblePhotos.map(photo => photo.id), "invert"))}>{filtersActive ? "反选结果" : "反选"}</button>
-              <button type="button" disabled={!visibleSelectedCount} onClick={() => setCheckedIds(current => selectVisiblePhotos(current, visiblePhotos.map(photo => photo.id), "none"))}>{filtersActive ? "取消结果" : "取消选择"}</button>
-            </div>
-            {activeDocument && checkedIds.some((id) => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => applyCurrentCanvas(checkedIds)}>将当前画布应用到已勾选 {selectedCount} 张</button>}
-            {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }}>选择同步内容…</button>}
-            {Object.values(storageErrors).some(Boolean) && <div className="storage-notice" role="alert">{Object.entries(storageErrors).filter(([, error]) => error).map(([scope, error]) => <div key={scope}><p>{error}</p>{isNative && (scope === "session" || scope === "templates") && <button className="button secondary" type="button" disabled={!sessionReady || loadState === "loading"} onClick={() => beginStorageRecovery(scope)}>备份并恢复{scope === "session" ? "工作记录" : "模板库"}</button>}{scope === "defaultTemplate" && <button className="button secondary" type="button" onClick={retryDefaultTemplateSave}>重试保存默认模板</button>}</div>)}</div>}
-            {!!missingPhotos.length && <details className="missing-photos"><summary>{missingPhotos.length} 张原图暂不可用，编辑已保留</summary><p>选择移动后的原图，或恢复原路径后重新导入。</p>{missingPhotos.map(item => <div key={item.path}><strong>{item.path.split(/[\\/]/).pop()}</strong><small title={item.path}>{item.path}</small><small>{item.reason}</small><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`重新定位 ${item.path.split(/[\\/]/).pop()}`} onClick={() => void selectReplacementPhoto(item.path)}><FolderOpen /> 重新定位原图</button><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`移除缺失记录 ${item.path.split(/[\\/]/).pop()}`} onClick={() => setPendingRemoval({ ids: [], missingPaths: [item.path] })}>移除记录</button>{relinkError?.path === item.path && <small className="field-message" role="alert">{relinkError.message}</small>}</div>)}</details>}
+            <button className="layer-list-toggle" type="button" aria-label={libraryCollapsed ? "展开左侧面板" : "收起左侧面板"} title={libraryCollapsed ? "展开左侧面板" : "收起左侧面板"} aria-expanded={!libraryCollapsed} aria-controls="resource-content" onClick={() => setLibraryCollapsed(value => !value)}><CaretLeft aria-hidden="true" /></button>
           </div>
-          <PhotoList photos={visiblePhotos} activeId={activePhoto?.id} empty={!photos.length ? (
-              <button className="library-empty" type="button" onClick={() => handleImport()}><ImageSquare /><strong>还没有照片</strong><span>添加照片或导入整个文件夹</span></button>
-            ) : <div className="photo-filter-empty"><strong>没有匹配的照片</strong><p>试试缩短文件名，或清除方向筛选。</p></div>} renderPhoto={photo=>(
-              <div key={photo.id} className={`photo-row ${photo.id === activePhoto?.id ? "active" : ""} ${checkedSet.has(photo.id) ? "checked" : ""}`}>
-                <button type="button" className="photo-check-button" aria-label={`${checkedSet.has(photo.id) ? "取消勾选" : "勾选"} ${photo.fileName}`} aria-pressed={checkedSet.has(photo.id)} onClick={event => toggleChecked(photo.id,event.shiftKey)}><span className="check-control">{checkedSet.has(photo.id) && <Check weight="bold" />}</span></button>
-                <button type="button" className="photo-open-button" aria-label={`预览 ${photo.fileName}`} aria-current={photo.id === activePhoto?.id ? "true" : undefined} onClick={() => activatePhoto(photo.id)}><img src={photo.thumbnailDataUrl} alt="" loading="lazy" decoding="async" /><span className="photo-row-copy"><strong title={photo.fileName}>{photo.fileName}</strong><small>{formatPixels(photo)}</small></span></button>
-              </div>
-            )}/>
-          <div className="library-footer">
-            <button className="library-remove-button" type="button" disabled={!selectedCount || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: checkedIds, missingPaths: [] })}><Trash /> 移除已选</button>
-            <button className="library-clear-button" type="button" disabled={(!photos.length && !missingPhotos.length) || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: photos.map(photo => photo.id), missingPaths: missingPhotos.map(photo => photo.path) })}>清空批次</button>
+          <div className="resource-content" id="resource-content" hidden={libraryCollapsed}>
+            {libraryTab === "template" && !libraryCollapsed && <div className="inspector-scroll resource-page" id="panel-template" role="tabpanel" aria-labelledby="tab-template">
+              <TemplatePreviewScope><section className="inspector-section template-section">
+                <div className="section-heading"><strong>选择模板</strong><TemplatePreviewRetry className="template-manage-link" /><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
+                <p className="section-help">{activePhoto ? "点击预览，将样式套用到当前照片。" : "点击模板可设置新照片的默认样式。"}</p>
+                <label className="library-template-select"><span>新照片使用模板</span><SelectControl aria-label="新照片使用模板" value={defaultTemplateId} onChange={(event) => setDefaultTemplateId(event.currentTarget.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</SelectControl><small>仅影响之后导入的照片</small></label>
+                <div className="template-list">{templates.map((template) => <button className={`template-card ${activeTemplate === template.id ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong>{template.name}</strong><small>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
+                {activePhoto && <><p className="template-source-note">当前照片基于“{activeTemplateRecord?.name ?? "已删除的模板"}”。画布调整仅影响这张照片。</p><div className="template-actions"><button type="button" disabled={!activeTemplateRecord} onClick={updateCurrentTemplate}><FloppyDisk /> 更新原模板</button><button type="button" onClick={() => { setTemplateName(`${activeTemplateRecord?.name ?? "相框"} 副本`); setShowTemplateDialog(true); }}><Copy /> 另存为模板</button></div></>}
+              </section></TemplatePreviewScope>
+            </div>}
+            <div className="resource-page" id="panel-elements" role="tabpanel" aria-labelledby="tab-elements" hidden={libraryTab !== "elements"}>
+              <WatermarkLayers document={activeDocument} photo={activePhoto} selectedIds={selectedLayerIds} visible={!libraryCollapsed && libraryTab === "elements"}
+                onOpenProfile={() => setShowPersonalProfile(true)}
+                onSelect={(id, extend) => { if (!activeDocument) return; setSelectedLayerIds(current => selectGroupedLayer(activeDocument, current, id, extend, false, editingGroupId)); setInspectorTab("watermark"); setLibraryTab("elements"); }}
+                onSelectionChange={ids => { setSelectedLayerIds(ids); if (ids.length) { setInspectorTab("watermark"); setLibraryTab("elements"); } }}
+                onPatch={updateLayers} onAdd={addLayer} />
+            </div>
           </div>
         </aside>
 
         <section className="editor-panel">
-          <EditorWorkspace key={workspaceEpoch} photo={activePhoto} document={activeDocument} loading={loadState === "loading"} onImport={() => handleImport()} onCrop={() => { commitTransaction(); setShowCrop(true); }} onToggleSnap={() => setSnapEnabled(value => !value)} editorRef={editorRef} editingGroupId={editingGroupId} selectedLayerIds={selectedLayerIds} snapEnabled={snapEnabled} onSelectionChange={(ids) => { setSelectedLayerIds(ids); if (ids.length) setInspectorTab("watermark"); }} onLayersCommit={updateLayers} onArrangeCommit={arrangeLayers} />
+          <EditorWorkspace key={workspaceEpoch} photo={activePhoto} document={activeDocument} loading={loadState === "loading"} onImport={() => handleImport()} onCrop={() => { commitTransaction(); setShowCrop(true); }} onToggleSnap={() => setSnapEnabled(value => !value)} editorRef={editorRef} editingGroupId={editingGroupId} selectedLayerIds={selectedLayerIds} snapEnabled={snapEnabled} onSelectionChange={(ids) => { setSelectedLayerIds(ids); if (ids.length) { setInspectorTab("watermark"); setLibraryTab("elements"); } }} onLayersCommit={updateLayers} onArrangeCommit={arrangeLayers} />
 
           <div className={`status-bar ${loadState === "error" ? "error" : ""}`}><span>{message || (selectedLayers.length ? `已选：${selectedLayers.length === 1 ? selectedLayers[0].name : `${selectedLayers.length} 个元素`}` : activePhoto ? `${activePhoto.fileName}  ${activePhoto.megapixels.toFixed(1)} MP` : "准备就绪")}</span><div className="status-actions">{isNative && photos.length > 0 && <span className="save-status" title={projectInfo?.path}>{sessionPersistError.current ? "自动保存失败" : transactionStart.current ? "正在编辑" : projectInfo ? projectDirty ? "会话已保留 · 项目有修改" : "项目已保存" : "会话已保留 · 未保存项目"}</span>}<span>{activePhoto ? `${formatPixels(activePhoto)}  sRGB  预览` : "完全本地处理"}</span><button type="button" aria-label="快捷键帮助" title="快捷键帮助（?）" onClick={() => { if (editorRef.current?.isInteracting()) return; commitTransaction(); setShowKeyboardHelp(true); }}><Keyboard aria-hidden="true" /><span>快捷键</span></button></div></div>
         </section>
 
         <aside className="inspector-panel" aria-label="编辑参数">
           <div className="inspector-tabs" role="tablist" aria-label="编辑工具" onKeyDown={(event) => {
-            const tabs: InspectorTab[] = ["template", "frame", "watermark"];
+            const tabs: InspectorTab[] = ["frame", "watermark"];
             const index = tabs.indexOf(inspectorTab);
             const next = event.key === "ArrowRight" ? tabs[(index + 1) % tabs.length]
               : event.key === "ArrowLeft" ? tabs[(index + tabs.length - 1) % tabs.length]
                 : event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[tabs.length - 1] : null;
             if (next) { event.preventDefault(); setInspectorTab(next); document.getElementById(`tab-${next}`)?.focus(); }
           }}>
-            <button id="tab-template" role="tab" aria-selected={inspectorTab === "template"} tabIndex={inspectorTab === "template" ? 0 : -1} type="button" className={inspectorTab === "template" ? "active" : ""} onClick={() => setInspectorTab("template")}><Stack /> 模板</button>
             <button id="tab-frame" role="tab" aria-selected={inspectorTab === "frame"} tabIndex={inspectorTab === "frame" ? 0 : -1} type="button" className={inspectorTab === "frame" ? "active" : ""} onClick={() => setInspectorTab("frame")}><FrameCorners /> 相框</button>
-            <button id="tab-watermark" role="tab" aria-selected={inspectorTab === "watermark"} tabIndex={inspectorTab === "watermark" ? 0 : -1} type="button" className={inspectorTab === "watermark" ? "active" : ""} onClick={() => setInspectorTab("watermark")}><TextT /> 水印</button>
+            <button id="tab-watermark" role="tab" aria-selected={inspectorTab === "watermark"} tabIndex={inspectorTab === "watermark" ? 0 : -1} type="button" className={inspectorTab === "watermark" ? "active" : ""} onClick={() => { setInspectorTab("watermark"); setLibraryTab("elements"); }}><TextT /> 水印</button>
           </div>
-          {inspectorTab === "template" ? (
-            <div className="inspector-scroll" id="panel-template" role="tabpanel" aria-labelledby="tab-template">
-              <TemplatePreviewScope><section className="inspector-section template-section">
-                <div className="section-heading"><strong>选择模板</strong><TemplatePreviewRetry className="template-manage-link" /><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
-                <p className="section-help">{activePhoto ? "选择后套用到当前照片。新照片默认模板在左侧设置。" : "点击模板可设置新照片的默认样式。"}</p>
-                <div className="template-list">{templates.map((template) => <button className={`template-card ${activeTemplate === template.id ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong>{template.name}</strong><small>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
-                {activePhoto && <><p className="template-source-note">当前照片基于“{activeTemplateRecord?.name ?? "已删除的模板"}”。画布调整仅影响这张照片。</p><div className="template-actions"><button type="button" disabled={!activeTemplateRecord} onClick={updateCurrentTemplate}><FloppyDisk /> 更新原模板</button><button type="button" onClick={() => { setTemplateName(`${activeTemplateRecord?.name ?? "相框"} 副本`); setShowTemplateDialog(true); }}><Copy /> 另存为模板</button></div></>}
-              </section></TemplatePreviewScope>
-            </div>
-          ) : activeDocument && inspectorTab === "frame" ? (
+          {activeDocument && inspectorTab === "frame" ? (
             <div className="inspector-scroll" id="panel-frame" role="tabpanel" aria-labelledby="tab-frame">
               <section className="inspector-section">
                 <div className="section-heading"><strong>相框外观</strong><span>实时预览</span></div>
@@ -1634,13 +1623,53 @@ function App() {
           ) : activeDocument ? (
             <LayerInspector document={activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
               onOpenProfile={()=>setShowPersonalProfile(true)} editingGroupId={editingGroupId} onGroup={createLayerGroup} onUngroup={removeLayerGroup} onEditGroup={toggleGroupEditing}
-              onSelect={(id, extend) => setSelectedLayerIds(current => selectGroupedLayer(activeDocument, current, id, extend, false, editingGroupId))}
-              onSelectionChange={setSelectedLayerIds} onPatch={updateLayers} onAdd={addLayer} onDelete={deleteSelectedLayers}
+              onPatch={updateLayers} onDelete={deleteSelectedLayers}
               onStart={beginTransaction} onEnd={commitTransaction} onOverride={updatePhotoOverride}
               onRange={changeDistributionRange} onClearRange={clearDistributionRange}
               onArrange={(action, reference) => editorRef.current?.arrange(action, reference)} />
           ) : <div className="inspector-empty" id={`panel-${inspectorTab}`} role="tabpanel" aria-labelledby={`tab-${inspectorTab}`}>导入照片后开始设置</div>}
         </aside>
+        <PhotoFilmstrip count={photos.length}
+          imports={<div className="library-import-actions">
+            <button className="button secondary" type="button" onClick={() => handleImport()} disabled={loadState === "loading"}><Plus /> 添加照片</button>
+            <button className="button secondary" type="button" onClick={() => handleImport("folder")} disabled={loadState === "loading"}><FolderOpen /> 导入文件夹</button>
+          </div>}
+          selection={<>
+            <div className="photo-selection-summary"><strong>已勾选 {selectedCount} / {photos.length}</strong>{hiddenSelectedCount > 0 && <span>含筛选外 {hiddenSelectedCount} 张</span>}</div>
+            <div className="photo-selection-actions" role="group" aria-label="照片批量选择">
+              <button type="button" disabled={!visiblePhotos.length} onClick={() => setCheckedIds(current => selectVisiblePhotos(current, visiblePhotos.map(photo => photo.id), "all"))}>{filtersActive ? "全选结果" : "全选"}</button>
+              <button type="button" disabled={!visiblePhotos.length} onClick={() => setCheckedIds(current => selectVisiblePhotos(current, visiblePhotos.map(photo => photo.id), "invert"))}>{filtersActive ? "反选结果" : "反选"}</button>
+              <button type="button" disabled={!visibleSelectedCount} onClick={() => setCheckedIds(current => selectVisiblePhotos(current, visiblePhotos.map(photo => photo.id), "none"))}>{filtersActive ? "取消结果" : "取消选择"}</button>
+            </div>
+          </>}
+          actions={<>
+            {activeDocument && checkedIds.some((id) => id !== activeId) && <button className="library-batch-button" type="button" aria-label={`将当前画布应用到已勾选 ${selectedCount} 张`} title={`将当前画布应用到已勾选 ${selectedCount} 张`} onClick={() => applyCurrentCanvas(checkedIds)}>应用画布</button>}
+            {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }}>选择同步内容…</button>}
+            {!!photos.length && <details className="photo-filters">
+              <summary>筛选{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}<CaretUp aria-hidden="true" /></summary>
+              <div className="photo-filter-popover"><PhotoFilterFields value={photoFilter} onChange={setPhotoFilter} />
+                {filtersActive && <div className="photo-filter-status"><p role="status">显示 {visiblePhotos.length} / {photos.length} 张{activePhoto && !visiblePhotoIds.has(activePhoto.id) ? "，当前编辑照片在筛选外" : ""}</p><button type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>}
+              </div>
+            </details>}
+            <div className="library-footer">
+              <button className="library-remove-button" type="button" disabled={!selectedCount || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: checkedIds, missingPaths: [] })}><Trash /> 移除已选</button>
+              <button className="library-clear-button" type="button" disabled={(!photos.length && !missingPhotos.length) || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: photos.map(photo => photo.id), missingPaths: missingPhotos.map(photo => photo.path) })}>清空批次</button>
+            </div>
+          </>}
+          notice={(importing || Object.values(storageErrors).some(Boolean) || !!missingPhotos.length) && <>
+            {importing && <div className="import-progress" role="status"><span>{importStopping ? "正在停止后续导入…" : "正在读取照片，已完成的照片会保留"}</span><button className="button secondary" type="button" disabled={importStopping} onClick={() => { importCancelRequested.current = true; setImportStopping(true); }}>停止后续导入</button></div>}
+            {Object.values(storageErrors).some(Boolean) && <div className="storage-notice" role="alert">{Object.entries(storageErrors).filter(([, error]) => error).map(([scope, error]) => <div key={scope}><p>{error}</p>{isNative && (scope === "session" || scope === "templates") && <button className="button secondary" type="button" disabled={!sessionReady || loadState === "loading"} onClick={() => beginStorageRecovery(scope)}>备份并恢复{scope === "session" ? "工作记录" : "模板库"}</button>}{scope === "defaultTemplate" && <button className="button secondary" type="button" onClick={retryDefaultTemplateSave}>重试保存默认模板</button>}</div>)}</div>}
+            {!!missingPhotos.length && <details className="missing-photos"><summary>{missingPhotos.length} 张原图暂不可用，编辑已保留</summary><p>选择移动后的原图，或恢复原路径后重新导入。</p>{missingPhotos.map(item => <div key={item.path}><strong>{item.path.split(/[\\/]/).pop()}</strong><small title={item.path}>{item.path}</small><small>{item.reason}</small><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`重新定位 ${item.path.split(/[\\/]/).pop()}`} onClick={() => void selectReplacementPhoto(item.path)}><FolderOpen /> 重新定位原图</button><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`移除缺失记录 ${item.path.split(/[\\/]/).pop()}`} onClick={() => setPendingRemoval({ ids: [], missingPaths: [item.path] })}>移除记录</button>{relinkError?.path === item.path && <small className="field-message" role="alert">{relinkError.message}</small>}</div>)}</details>}
+          </>}>
+          <PhotoList photos={visiblePhotos} activeId={activePhoto?.id} empty={!photos.length ? (
+              <button className="library-empty" type="button" onClick={() => handleImport()}><ImageSquare /><strong>还没有照片</strong><span>添加照片或导入整个文件夹</span></button>
+            ) : <div className="photo-filter-empty"><strong>没有匹配的照片</strong><p>试试缩短文件名，或清除方向筛选。</p></div>} renderPhoto={photo=>(
+              <div key={photo.id} className={`photo-row ${photo.id === activePhoto?.id ? "active" : ""} ${checkedSet.has(photo.id) ? "checked" : ""}`}>
+                <button type="button" className="photo-check-button" aria-label={`${checkedSet.has(photo.id) ? "取消勾选" : "勾选"} ${photo.fileName}`} aria-pressed={checkedSet.has(photo.id)} onClick={event => toggleChecked(photo.id,event.shiftKey)}><span className="check-control">{checkedSet.has(photo.id) && <Check weight="bold" />}</span></button>
+                <button type="button" className="photo-open-button" aria-label={`预览 ${photo.fileName}`} aria-current={photo.id === activePhoto?.id ? "true" : undefined} onClick={() => activatePhoto(photo.id)}><img src={photo.thumbnailDataUrl} alt="" loading="lazy" decoding="async" /><span className="photo-row-copy"><strong title={photo.fileName}>{photo.fileName}</strong><small>{formatPixels(photo)}</small></span></button>
+              </div>
+            )}/>
+        </PhotoFilmstrip>
       </main>
 
       {showTemplateManager && <TemplateManager templates={templates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} defaultTemplateId={defaultTemplateId} photo={activePhoto} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}

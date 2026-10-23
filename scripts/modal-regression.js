@@ -1,6 +1,8 @@
 (async () => {
   const t = await import('/scripts/konva-test-utils.js');
   const root = document.querySelector('#root');
+  root.querySelector('#tab-template').click();
+  await t.frame();
   const trigger = [...root.querySelectorAll('button')].find(button => button.textContent.trim() === '管理模板库');
   const key = (name, shiftKey = false) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true }));
   trigger.focus(); trigger.click();

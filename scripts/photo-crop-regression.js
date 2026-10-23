@@ -72,7 +72,7 @@
     t.assert(Number(field('选区宽度').value) === 3000 && Number(field('左侧位置').value) === 1500, 'Per-photo crop was overwritten');
     host.querySelector('.crop-viewport').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await t.frame();
     t.assert(!host.querySelector('.crop-dialog'), 'Escape did not cancel crop');
-    button('将当前画布应用到已勾选 2 张').click(); await t.frame();
+    button('应用画布').click(); await t.frame();
     t.assert(snapshot().cropsByPath['/a.png'].width === .25 && snapshot().cropsByPath['/b.png'].width === .5, 'Batch style application copied crop');
     host.querySelector('[aria-label="预览 a.png"]').click(); await t.frame();
     button('重新套用')?.click(); await t.frame(); t.assert(snapshot().cropsByPath['/a.png'].width === .25, 'Template application reset crop');

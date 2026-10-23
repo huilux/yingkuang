@@ -121,7 +121,7 @@
     const root=createRoot(host),calls=[];
     const noop=()=>{};
     const render=async selected=>{
-      root.render(React.createElement(LayerInspector,{document:structuredClone(design),photo:photos[0],selectedIds:selected,onSelect:noop,onSelectionChange:noop,onPatch:noop,onAdd:noop,onDelete:noop,onStart:noop,onEnd:noop,onOverride:noop,onArrange:(action,reference)=>calls.push({action,reference}),onRange:noop,onClearRange:noop}));await t.frame();
+      root.render(React.createElement(LayerInspector,{document:structuredClone(design),photo:photos[0],selectedIds:selected,onPatch:noop,onDelete:noop,onStart:noop,onEnd:noop,onOverride:noop,onArrange:(action,reference)=>calls.push({action,reference}),onRange:noop,onClearRange:noop}));await t.frame();
     };
     const button=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
     try {

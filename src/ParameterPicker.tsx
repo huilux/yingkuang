@@ -7,6 +7,7 @@ export function ParameterPicker({ photo, onAdd, onOpenProfile }: { photo?: Photo
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ParameterCategory>("common");
+  const [position, setPosition] = useState({left:8,top:8});
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -27,9 +28,12 @@ export function ParameterPicker({ photo, onAdd, onOpenProfile }: { photo?: Photo
     };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("focusin", dismiss);
+    const resize=()=>setOpen(false);
+    window.addEventListener("resize",resize);
     return () => {
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("focusin", dismiss);
+      window.removeEventListener("resize",resize);
     };
   }, [open]);
 
@@ -39,6 +43,8 @@ export function ParameterPicker({ photo, onAdd, onOpenProfile }: { photo?: Photo
   }
 
   function show() {
+    const bounds=trigger.current?.getBoundingClientRect();
+    if(bounds)setPosition({left:Math.max(8,Math.min(innerWidth-348,bounds.left)),top:Math.min(bounds.bottom+8,innerHeight-200)});
     setQuery(""); setCategory("common"); setOpen(true);
     search.current?.focus();
   }
@@ -84,7 +90,7 @@ export function ParameterPicker({ photo, onAdd, onOpenProfile }: { photo?: Photo
 
   return <div className="layer-add-wrap" ref={wrapper}>
     <button className="parameter-picker-trigger" ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} title="添加文字、个人署名或照片参数" onClick={() => open ? close() : show()} onKeyDown={event => { if (!event.nativeEvent.isComposing && event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); show(); } }}><Plus aria-hidden="true" /> 添加水印</button>
-    {open && <div id={id} className="layer-add-menu" role="dialog" aria-labelledby={`${id}-title`} onKeyDown={onKeyDown}>
+    {open && <div id={id} className="layer-add-menu" style={{position:"fixed",left:position.left,top:position.top,right:"auto",width:Math.min(340,innerWidth-16),maxHeight:Math.min(520,innerHeight-position.top-10)}} role="dialog" aria-labelledby={`${id}-title`} onKeyDown={onKeyDown}>
       <div className="parameter-picker-heading"><strong id={`${id}-title`}>添加水印元素</strong><button className="icon-button" type="button" aria-label="关闭参数选择" onClick={close}><X aria-hidden="true" /></button></div>
       <input ref={search} autoFocus type="search" aria-label="搜索水印元素" placeholder="搜索全部：签名、作者、ISO…" value={query} onChange={event => setQuery(event.currentTarget.value)} />
       <div className="parameter-categories" role="group" aria-label="参数分类">{parameterCategories.map(item => <button key={item.id} type="button" aria-pressed={!searching && category === item.id} onClick={() => { setCategory(item.id); setQuery(""); }}>{item.label}</button>)}</div>

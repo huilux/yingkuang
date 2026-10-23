@@ -9,7 +9,7 @@
  const tab = document.getElementById('tab-watermark'); tab.focus();
  tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
  await t.frame();
- t.assert(document.getElementById('tab-template').getAttribute('aria-selected') === 'true','Tab did not change');
+ t.assert(document.getElementById('tab-frame').getAttribute('aria-selected') === 'true','Tab did not change');
  t.near(node.x(),before.x,'Tab navigation moved selected watermark',.001);
  t.near(node.y(),before.y,'Tab navigation moved selected watermark vertically',.001);
  document.getElementById('tab-watermark').click(); await t.frame();

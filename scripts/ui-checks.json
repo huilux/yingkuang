@@ -89,6 +89,7 @@
     "distribution-direction-regression.js",
     "crop-loading-regression.js",
     "photo-rotation-interaction-regression.js",
+    "workspace-layout-regression.js",
     "theme-layout-regression.js"
   ]
 }

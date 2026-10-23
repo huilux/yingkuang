@@ -52,10 +52,10 @@
       offsets.push({area,label,x,y});counts[area]=(counts[area]||0)+1;
     }
   }
-  function leftAligned(selector,area){
+  function contentAligned(selector,area,alignment='left'){
     const controls=[...host.querySelectorAll(selector)];check(controls.length>0,`${area}: missing content controls`);
     for(const control of controls){
-      check(getComputedStyle(control).textAlign==='left',`${area}: content alignment changed`);
+      check(getComputedStyle(control).textAlign===alignment,`${area}: content alignment changed`);
       check(getComputedStyle(control).fontFamily===getComputedStyle(document.documentElement).fontFamily,`${area}: action font leaked into content`);
     }
   }
@@ -87,19 +87,19 @@
     for(const currentTheme of ['dark','light']){
       document.documentElement.dataset.theme=currentTheme;
       const before=JSON.stringify(session().documentsByPath);
-      audit('.header-actions button,.library-import-actions button,.photo-selection-actions button,.library-footer button,.canvas-toolbar button,.inspector-tabs button','workspace');
-      leftAligned('.photo-open-button','photo list');
-      await click(host.querySelector('#tab-template'));leftAligned('.template-card','template cards');
+      audit('.header-actions button,.library-import-actions button,.photo-selection-actions button,.library-footer button,.canvas-toolbar button,.inspector-tabs button,.resource-tabs button,.resource-heading > button,.filmstrip-actions > button','workspace');
+      contentAligned('.photo-open-button','photo list','center');
+      await click(host.querySelector('#tab-template'));contentAligned('.template-card','template cards');
       await click(host.querySelector('#tab-frame'));
       audit('.segmented button,.region-grid button','frame');
       await click(host.querySelector('#tab-watermark'));await click(host.querySelector('.selection-toolbar button'));
       audit('.inspector-property-nav button,.group-controls button,.align-grid button,.segmented button,.selection-toolbar button,.selected-layer-panel .danger-action,.font-import-button,.layer-heading-actions button,.layer-visibility','watermark');
       await t.watermarkPage(host,'排版');
       audit('.align-grid button,.segmented button','watermark layout');
-      leftAligned('.layer-main','layers');
+      contentAligned('.layer-main','layers');
       await click(button('添加水印'));
       audit('.parameter-categories button,.parameter-picker-heading button,.parameter-profile-link','parameter picker');
-      leftAligned('.layer-add-options button','parameter options');
+      contentAligned('.layer-add-options button','parameter options');
       t.change(host.querySelector('input[aria-label="搜索水印元素"]'),'no-matching-parameter');await t.frame();
       audit('.parameter-picker-empty button','empty parameter search');
       await click(button('清除搜索'));
@@ -117,7 +117,7 @@
       audit('.personal-profile-dialog .button,.personal-profile-dialog .icon-button,.signature-card > button:last-child','personal profile');
       await click(button('取消'));
       await click(host.querySelector('[aria-label="项目管理"]'));
-      audit('.project-dialog .button,.project-dialog .icon-button','project');leftAligned('.recent-projects > div > button:first-child','recent projects');
+      audit('.project-dialog .button,.project-dialog .icon-button','project');contentAligned('.recent-projects > div > button:first-child','recent projects');
       auditProjectInk();
       await click(host.querySelector('[aria-label="关闭项目窗口"]'));
       check(JSON.stringify(session().documentsByPath)===before,'Inspecting controls changed document data');

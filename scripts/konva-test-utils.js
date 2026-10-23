@@ -1,6 +1,12 @@
 // Browser integration helpers: use Konva's public scene API for observations,
 // but drive user actions through DOM mouse/wheel/input events.
 export const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+export async function photoFilters(root = document) {
+  const filters = root.querySelector('.photo-filters');
+  assert(filters, 'Photo filters missing');
+  if (!filters.open) { filters.querySelector('summary').click(); await frame(); }
+  assert(root.querySelector('.photo-filter-popover').getClientRects().length, 'Photo filters are not visible');
+}
 export async function watermarkPage(root, label) {
   const tab = [...root.querySelectorAll('.inspector-property-nav [role="tab"]')].find(tab => tab.textContent === label);
   assert(tab, `Watermark property tab missing: ${label}`);

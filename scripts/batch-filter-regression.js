@@ -4,8 +4,9 @@
  const moduleUrl=name=>performance.getEntriesByType('resource').find(e=>e.name.includes(`/deps/${name}.js?`)).name;
  const {default:React}=await import(moduleUrl('react'));
  const {default:{createRoot}}=await import(moduleUrl('react-dom_client'));
- const keys=['yingkuang-session-v2','yingkuang-templates-v3','yingkuang-templates-v1','yingkuang-default-template-v1'];
+ const keys=['yingkuang-session-v2','yingkuang-templates-v3','yingkuang-templates-v1','yingkuang-default-template-v1','yingkuang-ui-preferences-v1'];
  const saved=keys.map(key=>[key,localStorage.getItem(key)]); keys.forEach(key=>localStorage.removeItem(key));
+ localStorage.setItem('yingkuang-ui-preferences-v1',JSON.stringify({version:1,textScale:1.3,libraryWidth:240,inspectorWidth:332,libraryVisible:true,inspectorVisible:true}));
  const fixtures=Array.from({length:200},(_,i)=>({id:`photo-${i}`,path:`/fixtures/photo-${i}.jpg`,fileName:`旅行-${String(i).padStart(3,'0')}-${'长文件名'.repeat(15)}.JPG`,width:i%3===1?4000:6000,height:i%3===0?4000:6000,megapixels:24,thumbnailDataUrl:'/demo.jpg',metadata:{camera:'CAMERA'}}));
  localStorage.setItem(keys[0],JSON.stringify({paths:fixtures.map(p=>p.path),activePath:fixtures[0].path,checkedPaths:fixtures.map(p=>p.path)}));
  const extra={...fixtures[0],id:'new-photo',path:'/fixtures/new-photo.jpg',fileName:'新导入.jpg'};
@@ -19,8 +20,8 @@
   await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='200'&&!host.querySelector('[aria-label="项目管理"]').disabled,'200 photos did not restore',15000);
   t.assert(host.querySelectorAll('.photo-row').length<40,'Large batch mounted every photo row');
   const list=host.querySelector('.photo-list');
-  t.assert(list.scrollWidth===list.clientWidth,'Long filenames cause horizontal overflow');
-  list.scrollTop=list.scrollHeight;list.dispatchEvent(new Event('scroll'));await t.frame();
+  t.assert([...host.querySelectorAll('.photo-row')].every(row=>row.scrollWidth<=row.clientWidth+1),'Long filenames overflow their horizontal cards');
+  list.scrollLeft=list.scrollWidth;list.dispatchEvent(new Event('scroll'));await t.frame();
   const last=host.querySelector('[data-photo-id="photo-199"] .photo-open-button');t.assert(last,'Last photo was not rendered after scrolling');last.focus();last.click();await t.frame();
   t.assert(host.querySelector('.project-title').textContent.includes('旅行-199'),'Last photo is not reachable');
   const originalDocuments=JSON.stringify(JSON.parse(localStorage.getItem(keys[0])).documentsByPath);
@@ -31,10 +32,12 @@
   const query=host.querySelector('[aria-label="搜索照片文件名"]');
   const setDirection=async value=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(direction,value);direction.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();};
   await setDirection('portrait');
-  t.assert(list.clientHeight>=132,'Expanded controls leave no usable photo list');
-  t.assert(host.querySelector('.library-footer').getBoundingClientRect().bottom<=host.querySelector('.library-panel').getBoundingClientRect().bottom+1,'Removal controls are clipped');
+  t.assert(list.clientHeight>=50,'Expanded controls leave no usable photo strip');
+  const popup=host.querySelector('.photo-filter-popover').getBoundingClientRect();
+  t.assert(popup.left>=0&&popup.top>=0&&popup.right<=innerWidth&&popup.bottom<=innerHeight,'Large-text photo filter popup is clipped after toolbar wrapping');
   t.assert(host.querySelectorAll('.photo-row').length===67,'Portrait filter has wrong count');
   t.assert(host.querySelector('.photo-selection-summary').textContent.includes('筛选外 133 张'),'Hidden selection count is missing');
+  t.assert(host.querySelector('.photo-selection-summary span').getClientRects().length,'Hidden selection count is present in the DOM but not visible');
   button('取消结果').click();await t.frame();
   t.assert(host.querySelector('.photo-selection-summary strong').textContent.includes('133 / 200'),'Clearing visible selection changed hidden choices');
   button('全选结果').click();await t.frame();

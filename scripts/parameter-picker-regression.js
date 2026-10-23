@@ -35,8 +35,9 @@
   key(input,'ArrowDown');await t.frame();
   let options=[...host.querySelectorAll('.layer-add-options [data-parameter-source]')];
   t.assert(document.activeElement===options[0],'Search ArrowDown did not reach first option');
-  const menu=host.querySelector('.layer-add-menu'),panel=host.querySelector('.inspector-panel');
-  t.assert(menu.getBoundingClientRect().left>=panel.getBoundingClientRect().left && menu.getBoundingClientRect().right<=panel.getBoundingClientRect().right,'Picker is clipped by inspector');
+  const menu=host.querySelector('.layer-add-menu'),bounds=menu.getBoundingClientRect();
+  t.assert(bounds.left>=0&&bounds.right<=innerWidth&&bounds.top>=0&&bounds.bottom<=innerHeight&&bounds.width>=320,'Picker does not fit outside the narrow element column');
+  t.assert(menu.contains(document.elementFromPoint(bounds.right-4,bounds.top+4)),'Element column clips the floating picker');
   t.assert(menu.scrollWidth<=menu.clientWidth+1,'Long metadata overflows picker');
   key(document.activeElement,'End');await t.frame();
   t.assert(document.activeElement===options[options.length-1],'End did not reach last option');
