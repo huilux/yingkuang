@@ -47,6 +47,7 @@
     t.assert(submit.disabled, 'Invalid long edge did not block export');
     t.assert(dialog.textContent.includes('800–30000'), 'Long-edge validation is not visible');
     t.change(longEdge, 1200);
+    dialog.querySelector('#export-tab-naming').click(); await t.frame();
     const suffix = [...dialog.querySelectorAll('label')].find(label => label.textContent.includes('文件名后缀')).querySelector('input');
     t.change(suffix, '../escape');
     await t.frame();

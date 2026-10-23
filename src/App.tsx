@@ -257,6 +257,7 @@ function App() {
   const [showTemplateManager, setShowTemplateManager] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [showExport, setShowExport] = useState(false);
+  const [exportTab, setExportTab] = useState<"image" | "naming">("image");
   const [showCrop, setShowCrop] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
@@ -1455,9 +1456,23 @@ function App() {
   }
 
   function openExport(range: ExportSettings["range"]) {
+    setExportTab("image");
     setExportSettings((current) => ({ ...current, range }));
     setExportIssues([]);
     setShowExport(true);
+  }
+
+  function editExportIssue() {
+    const field = visibleExportIssues[0]?.field;
+    setExportTab(field === "suffix" ? "naming" : "image");
+    requestAnimationFrame(() => {
+      const presetIssue = selectedExportPresets.length > 0 && (field === "longEdge" || field === "quality" || field === "suffix");
+      const selector = presetIssue ? '.preset-multiple-toggle'
+        : field === "suffix" ? '[aria-label="文件名后缀"]'
+        : field === "longEdge" ? '[role="combobox"][aria-label="成品尺寸"]'
+        : field === "quality" ? '.export-compression summary' : '.directory-picker';
+      exportBody.current?.querySelector<HTMLElement>(selector)?.focus();
+    });
   }
 
   const exportBatchPlan = useMemo(() => showExport ? buildPresetBatch({
@@ -1701,16 +1716,18 @@ function App() {
             <div className="export-dialog-header"><div><span>{exportSettings.range === "current" ? "单张导出" : "批量导出"}</span><h2 id="export-title">导出 {exportPlan.items.length} 张照片</h2></div><button data-export-close className="icon-button" type="button" aria-label="关闭" disabled={exportChecking} onClick={closeExport}><X /></button></div>
             <div className="export-body" ref={exportBody}>
               <fieldset className="export-main" disabled={exportChecking}>
-                <section className="export-section">
-                  <h3>输出位置与范围</h3>
-                  <Segmented label="导出范围" value={exportSettings.range} options={[{ value: "current", label: "当前" }, { value: "selected", label: `已选 ${selectedCount}` }, { value: "all", label: `全部 ${photos.length}` }]} onChange={(range) => setExportSettings((value) => ({ ...value, range }))} />
-                  {hiddenExportCount > 0 && <p className="export-filter-notice">本次包括筛选结果之外的 {hiddenExportCount} 张照片；筛选仅改变列表显示。</p>}
-                  <label className={`field ${exportPlan.issues.some((issue) => issue.field === "directory") ? "field-error" : ""}`}><span>输出文件夹</span><button className="directory-picker" type="button" aria-label="选择输出文件夹" aria-describedby={exportDirectoryId} title={exportSettings.directory || undefined} onClick={() => void selectOutputDirectory()}><FolderOpen /><span id={exportDirectoryId}>{exportSettings.directory || "选择本地文件夹"}</span></button></label>
-                </section>
+                <div className="export-settings-tabs" hidden={selectedExportPresets.length>0} role="tablist" aria-label="导出设置" onKeyDown={event => {
+                  const next = event.key === "Home" ? "image" : event.key === "End" ? "naming" : event.key === "ArrowLeft" || event.key === "ArrowRight" ? exportTab === "image" ? "naming" : "image" : null;
+                  if (next) { event.preventDefault(); event.stopPropagation(); setExportTab(next); document.getElementById(`export-tab-${next}`)?.focus(); }
+                }}>
+                  <button id="export-tab-image" type="button" role="tab" aria-selected={exportTab === "image"} aria-controls="export-panel-image" tabIndex={exportTab === "image" ? 0 : -1} onClick={() => setExportTab("image")}>图像设置</button>
+                  <button id="export-tab-naming" type="button" role="tab" aria-selected={exportTab === "naming"} aria-controls="export-panel-naming" tabIndex={exportTab === "naming" ? 0 : -1} onClick={() => setExportTab("naming")}>命名与隐私</button>
+                </div>
+                <div className="export-preset-area" hidden={exportTab !== "image" && !selectedExportPresets.length}>
                 <ExportPresetControls library={exportPresets} settings={exportSettings} onSettings={setExportSettings} selected={selectedExportPresets} onSelected={setSelectedExportPresets} />
-                <div hidden={selectedExportPresets.length>0}>
-                <section className="export-section">
-                  <h3>文件与尺寸</h3>
+                </div>
+                <div className="export-current-settings" hidden={selectedExportPresets.length>0}>
+                <section className="export-section" id="export-panel-image" role="tabpanel" aria-labelledby="export-tab-image" hidden={exportTab !== "image"}>
                   <div className="export-grid">
                     <label className="field"><span>格式</span><SelectControl aria-label="格式" value={exportSettings.format} onChange={(event) => { const format = event.currentTarget.value as "jpeg" | "png"; setExportSettings((value) => ({ ...value, format, ...(format==="png"?{targetKb:undefined}:{}) })); }}><option value="jpeg">JPEG</option><option value="png">PNG</option></SelectControl></label>
                     <label className="field"><span>成品尺寸</span><SelectControl aria-label="成品尺寸" value={exportSettings.size} onChange={(event) => { const size = event.currentTarget.value as ExportSettings["size"]; setExportSettings((value) => ({ ...value, size, ...(size==="exact"?{width:value.width??2400,height:value.height??3000}:{}) })); }}><option value="original">保持主照片像素</option><option value="long-edge">指定成品长边</option><option value="exact">精确宽高像素</option></SelectControl></label>
@@ -1720,17 +1737,23 @@ function App() {
                   {exportSettings.size === "long-edge" && <label className="check-field"><input type="checkbox" checked={exportSettings.noUpscale} onChange={event => { const noUpscale = event.currentTarget.checked; setExportSettings(value => ({ ...value, noUpscale })); }} /><span><strong>不放大小图</strong><small>主照片保持原像素或缩小，含边框的成品不超过指定长边</small></span></label>}
                   {exportSettings.format === "jpeg" ? (
                     <><SliderRow label="JPEG 质量" value={exportSettings.quality} min={1} max={100} onChange={(quality) => setExportSettings((value) => ({ ...value, quality }))} />
+                    <details className="export-compression" open={exportSettings.targetKb!==undefined || undefined}><summary>文件大小与压缩预览{exportSettings.targetKb!==undefined ? ` · 上限 ${exportSettings.targetKb} KiB` : ""}</summary><div>
                     <label className="check-field"><input type="checkbox" aria-label="限制 JPEG 文件大小" checked={exportSettings.targetKb!==undefined} onChange={event=>{const checked=event.currentTarget.checked;setExportSettings(value=>({...value,targetKb:checked?500:undefined,minQuality:value.minQuality??Math.min(40,value.quality)}));}}/><span>限制 JPEG 文件大小</span></label>
                     {exportSettings.targetKb!==undefined&&<div className="export-grid"><label className="field"><span>目标大小 · KiB</span><input className="text-input" type="number" min="16" max="100000" step="1" aria-label="JPEG 目标大小" value={exportSettings.targetKb} onChange={event=>{const targetKb=Number(event.currentTarget.value);setExportSettings(value=>({...value,targetKb}));}}/></label><label className="field"><span>最低允许质量</span><input className="text-input" type="number" min="1" max={exportSettings.quality} step="1" aria-label="JPEG 最低质量" value={exportSettings.minQuality??40} onChange={event=>{const minQuality=Number(event.currentTarget.value);setExportSettings(value=>({...value,minQuality}));}}/></label></div>}
-                    {isNative&&<CompressionPreview fingerprint={JSON.stringify([exportBatchPlan.jobs[0]?.request.items[0],exportBatchPlan.jobs[0]?.request.settings])} disabled={compressionBusy||exportChecking||exportPlan.issues.some(issue=>issue.field!=="directory")} onGenerate={generateCompressionPreview}/>}</>
+                    {isNative&&<CompressionPreview fingerprint={JSON.stringify([exportBatchPlan.jobs[0]?.request.items[0],exportBatchPlan.jobs[0]?.request.settings])} disabled={compressionBusy||exportChecking||exportPlan.issues.some(issue=>issue.field!=="directory")} onGenerate={generateCompressionPreview}/>}
+                    </div></details></>
                   ) : (
                     <Segmented label="PNG 压缩" value={exportSettings.pngCompression} options={[{ value: "fast", label: "快速" }, { value: "standard", label: "标准" }, { value: "small", label: "更小" }]} onChange={(pngCompression) => setExportSettings((value) => ({ ...value, pngCompression }))} />
                   )}
+                </section>
+                <div id="export-panel-naming" role="tabpanel" aria-labelledby="export-tab-naming" hidden={exportTab !== "naming"}>
+                <section className="export-section">
+                  <h3>文件命名</h3>
                   <label className="check-field"><input type="checkbox" checked={exportSettings.suffixMode === "template"} onChange={event => { const suffixMode = event.currentTarget.checked ? "template" : "custom"; setExportSettings(value => ({ ...value, suffixMode })); }} /><span>使用相框名称</span></label>
                   <div className="export-grid">
                     <label className={`field ${exportPlan.issues.some((issue) => issue.field === "suffix") ? "field-error" : ""}`}>
                       <span>文件名后缀</span>
-                      <input className="text-input" readOnly={exportSettings.suffixMode === "template"} value={exportSettings.suffixMode === "template" ? exportPlan.items[0]?.outputSuffix ?? "-相框" : exportSettings.suffix} aria-invalid={exportPlan.issues.some((issue) => issue.field === "suffix")} onChange={event => { const suffix = event.currentTarget.value; setExportSettings(value => ({ ...value, suffix })); }} />
+                      <input className="text-input" aria-label="文件名后缀" readOnly={exportSettings.suffixMode === "template"} value={exportSettings.suffixMode === "template" ? exportPlan.items[0]?.outputSuffix ?? "-相框" : exportSettings.suffix} aria-invalid={exportPlan.issues.some((issue) => issue.field === "suffix")} onChange={event => { const suffix = event.currentTarget.value; setExportSettings(value => ({ ...value, suffix })); }} />
                       <small className="field-hint">{exportSettings.suffixMode === "template" ? "按每张照片的模板命名；保留字符替换为下划线，过长名称自动截短" : "可留空；不能含 /、\\ 或系统保留字符"}</small>
                       {exportPlan.issues.filter((issue) => issue.field === "suffix").map((issue) => <small className="field-message" key={issue.message}>{issue.message}</small>)}
                     </label>
@@ -1743,18 +1766,27 @@ function App() {
                   <label className={`check-field ${exportSettings.metadata === "none" ? "disabled" : ""}`}><input type="checkbox" checked={exportSettings.includeGps} disabled={exportSettings.metadata === "none"} onChange={(event) => { const includeGps = event.currentTarget.checked; setExportSettings((value) => ({ ...value, includeGps })); }} /><span><strong>保留 GPS 位置</strong><small>默认关闭，避免在分享照片时暴露拍摄地点</small></span></label>
                 </section>
                 </div>
+                </div>
               </fieldset>
               <aside className="export-review" aria-label="导出摘要">
-                <div><span>待导出</span><strong>{exportPlan.items.length} 张</strong></div>
+                <fieldset className="export-destination" disabled={exportChecking}>
+                  <h3>导出到</h3>
+                  <Segmented label="导出范围" value={exportSettings.range} options={[{ value: "current", label: "当前" }, { value: "selected", label: `已选 ${selectedCount}` }, { value: "all", label: `全部 ${photos.length}` }]} onChange={(range) => setExportSettings((value) => ({ ...value, range }))} />
+                  {hiddenExportCount > 0 && <p className="export-filter-notice">本次包括筛选结果之外的 {hiddenExportCount} 张照片；筛选仅改变列表显示。</p>}
+                  <label className={`field ${exportPlan.issues.some((issue) => issue.field === "directory") ? "field-error" : ""}`}><span>输出文件夹</span><button className="directory-picker" type="button" aria-label="选择输出文件夹" aria-describedby={exportDirectoryId} title={exportSettings.directory || undefined} onClick={() => void selectOutputDirectory()}><FolderOpen /><span id={exportDirectoryId}>{exportSettings.directory || "选择本地文件夹"}</span></button></label>
+                </fieldset>
+                <div className="export-output-summary">
+                <h3>输出预览</h3>
                 {selectedExportPresets.length>0 && <div className="multi-export-summary"><strong>{exportBatchPlan.jobs.length} 个规格 · 共 {exportBatchPlan.jobs.reduce((sum,job)=>sum+job.request.items.length,0)} 份成品</strong>{exportBatchPlan.jobs.map((job,index)=><p key={index}><strong>{job.name}</strong><small>{job.request.settings.format.toUpperCase()} · {job.request.settings.size==="original"?"原始像素":job.request.settings.size==="exact"?`${job.request.settings.width} × ${job.request.settings.height}`:`${job.request.settings.longEdge}px 长边`}</small></p>)}</div>}
                 <div><span>文件名示例</span><code>{exportPlan.sampleFileName}</code></div>
-                {exportPlan.sampleDimensions && <div><span>样例成品</span><strong>{exportPlan.sampleDimensions} px</strong></div>}
-                {!!exportPlan.estimatedPixels && <small>预计处理 {(exportPlan.estimatedPixels / 1_000_000).toFixed(1)} 百万像素；实际耗时还受格式与磁盘速度影响。</small>}
-                {!!visibleExportIssues.length && <div className="export-issues" role="alert"><strong><WarningCircle /> 请先处理</strong>{visibleExportIssues.map((issue, index) => <small key={`${issue.field}-${index}`}>{issue.message}</small>)}</div>}
+                {exportPlan.sampleDimensions && <div><span>样例成品</span><strong>{exportBatchPlan.jobs[0]?.request.settings.format.toUpperCase()} · {exportPlan.sampleDimensions} px</strong></div>}
+                {!selectedExportPresets.length && <div><span>元数据与隐私</span><strong>{exportSettings.metadata === "none" ? "不保留元数据" : exportSettings.metadata === "basic" ? "基础拍摄信息" : "受支持的拍摄信息"} · {exportSettings.metadata !== "none" && exportSettings.includeGps ? "保留 GPS" : "不保留 GPS"}</strong></div>}
+                </div>
+                {!!visibleExportIssues.length && <div className="export-issues" role="alert"><strong><WarningCircle /> 请先处理</strong><button className="restore-field" type="button" disabled={exportChecking} onClick={editExportIssue}>返回修改设置</button>{visibleExportIssues.map((issue, index) => <small key={`${issue.field}-${index}`}>{issue.message}</small>)}</div>}
                 {!visibleExportIssues.length && <div className="export-ready"><Check /> 设置可用，开始前还会检查原图与输出目录。</div>}
               </aside>
             </div>
-            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div>{!!visibleExportIssues.length && <button className="button secondary" type="button" disabled={exportChecking} onClick={() => { exportBody.current?.scrollTo({ top: 0 }); exportBody.current?.querySelector<HTMLButtonElement>(".directory-picker")?.focus({ preventScroll: true }); }}>返回修改设置</button>}<button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || visibleExportIssues.length > 0} onClick={() => void startExport()}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
+            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div><button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || visibleExportIssues.length > 0} onClick={() => void startExport()}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
           </section>
         </Modal>
       )}

@@ -49,7 +49,7 @@
     t.assert(issues.scrollWidth<=issues.clientWidth+1,'Long filename overflows the preflight error panel');
     t.assert(issues.querySelectorAll('small').length===20,'Preflight lost a same-name source error');
     t.assert(issues.textContent.includes('/source-0/')&&issues.textContent.includes('/source-19/'),'Same-name sources are not distinguishable');
-    const body=host.querySelector('.export-body');
+    const body=host.querySelector('.export-review');
     body.scrollTop=body.scrollHeight;await t.frame();
     const last=issues.querySelector('small:last-child').getBoundingClientRect();
     t.assert(last.bottom<=body.getBoundingClientRect().bottom+1&&last.bottom>body.getBoundingClientRect().top,'Last preflight error cannot be reached by scrolling');
@@ -58,6 +58,7 @@
     button('返回修改设置').click();await t.frame();
     t.assert(body.scrollTop===0&&document.activeElement.classList.contains('directory-picker'),'Return to settings did not restore the top and keyboard focus');
     t.assert(requests.length===0 && !host.querySelector('.progress-dialog'),'Failed preflight started image processing');
+    host.querySelector('#export-tab-naming').click();await t.frame();
     const suffix=[...host.querySelectorAll('.export-dialog label')].find(label=>label.textContent.includes('文件名后缀')).querySelector('input');
     suffix.scrollIntoView({block:'center'});await t.frame();
     t.change(suffix,'');await t.frame();

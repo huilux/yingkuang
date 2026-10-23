@@ -107,6 +107,7 @@
     t.assert(nativeValue('成品尺寸')==='exact'&&host.querySelector('[aria-label="精确成品宽度"]')&&host.querySelector('[aria-label="精确成品高度"]'),'End did not select exact dimensions');assertAligned();
     combo('成品尺寸').focus();await keypress(combo('成品尺寸'),'ArrowDown');await keypress(combo('成品尺寸'),'Home');await keypress(combo('成品尺寸'),'ArrowDown');await keypress(combo('成品尺寸'),'Enter');
     t.assert(nativeValue('成品尺寸')==='long-edge'&&host.querySelector('.export-dialog input[type="number"]'),'Size selection did not reveal long edge');assertAligned();
+    host.querySelector('#export-tab-naming').click();await t.frame();
     const suffix=[...host.querySelectorAll('label')].find(x=>x.textContent.startsWith('文件名后缀')).querySelector('input');
     t.change(suffix,'/');await t.frame();assertAligned();
     t.assert(suffix.closest('.field').classList.contains('field-error'),'Invalid suffix not shown');
@@ -120,7 +121,8 @@
     t.assert(!host.querySelector('.select-menu'),'Tab did not dismiss');
     combo('元数据').click();await t.frame();suffix.focus();await t.frame();
     t.assert(!host.querySelector('.select-menu'),'External focus did not dismiss');
-    const scrollBody=host.querySelector('.export-body');
+    host.querySelector('#export-tab-image').click();await t.frame();
+    const scrollBody=host.querySelector('.export-main');
     // Guarantee a scrollable fixture; font metrics and native viewport sizes vary.
     scrollBody.style.maxHeight='240px';
     combo('格式').scrollIntoView({block:'center'});await t.frame();combo('格式').click();await t.frame();

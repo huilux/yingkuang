@@ -56,6 +56,7 @@
     await composingKey(quality,'Enter');t.assert(host.querySelector('.export-dialog')&&input('JPEG 质量').value==='85','IME Enter committed export quality');end(quality);
     await press(quality,'Escape');t.assert(host.querySelector('.export-dialog')&&quality.value==='85'&&document.activeElement===input('JPEG 质量'),'Ordinary quality cancellation changed focus or closed export');
     // The modal boundary must also protect ordinary text controls, which do not use NumericInput.
+    host.querySelector('#export-tab-naming').click();await t.frame();
     const suffix=[...host.querySelectorAll('.export-dialog label')].find(item=>item.textContent.startsWith('文件名后缀')).querySelector('input');suffix.focus();t.change(suffix,'-ime');await t.frame();start(suffix);
     await composingKey(suffix,'Escape');t.assert(host.querySelector('.export-dialog')&&suffix.value==='-ime','Composing Escape in text bypassed the modal guard');end(suffix);
     await press(suffix,'Escape');await t.waitFor(()=>!host.querySelector('.export-dialog'),'Ordinary Escape no longer closes export');

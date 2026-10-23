@@ -34,7 +34,8 @@
     "fixed-output-regression.js",
     "jpeg-target-regression.js",
     "contact-sheet-regression.js",
-    "export-dialog-layout-regression.js"
+    "export-dialog-layout-regression.js",
+    "export-settings-layout-regression.js"
   ],
   "extended": [
     "konva-canvas-regression.js",

@@ -59,12 +59,13 @@ export function ExportPresetControls({library,settings,onSettings,selected,onSel
   function downloadRaw() {
     const link=document.createElement("a"),url=URL.createObjectURL(new Blob([localStorage.getItem(exportPresetsKey)??""],{type:"application/json"}));link.href=url;link.download="映框-导出预设-恢复备份.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
-  return <section className="export-section export-preset-controls">
-    <div className="preset-section-heading"><h3>导出预设</h3>{!library.error && <button className="preset-disclosure" type="button" aria-expanded={managing} aria-controls={manageId} onClick={()=>setManaging(value=>!value)}>管理预设<CaretDown aria-hidden="true" /></button>}</div>
+  return <section className="export-section export-preset-controls" aria-label="导出预设">
     {library.error ? <div role="alert"><p>{library.error}；仍可使用当前设置导出。</p><button className="button secondary" type="button" onClick={downloadRaw}>导出原始记录</button><button className="button secondary" type="button" onClick={library.reset}>清空损坏记录并重建</button></div> : <>
-      <label className="field"><span>应用一套预设</span><SelectControl aria-label="导出预设" value={active} onChange={event=>apply(event.currentTarget.value)}><option value="">当前设置</option>{library.presets.map(preset=><option key={preset.id} value={preset.id}>{preset.name}</option>)}</SelectControl>
-        {activePreset && <small className={`preset-applied-state${modified?" modified":""}`} role="status">{modified?`已调整“${activePreset.name}”的设置；原预设保持不变`:`已应用“${activePreset.name}”`}</small>}
-      </label>
+      <div className="preset-toolbar">
+        <label className="field"><span>导出预设</span><SelectControl aria-label="导出预设" value={active} onChange={event=>apply(event.currentTarget.value)}><option value="">当前设置</option>{library.presets.map(preset=><option key={preset.id} value={preset.id}>{preset.name}</option>)}</SelectControl></label>
+        <button className="preset-disclosure" type="button" aria-expanded={managing} aria-controls={manageId} onClick={()=>setManaging(value=>!value)}>管理预设<CaretDown aria-hidden="true" /></button>
+      </div>
+      {activePreset && <small className={`preset-applied-state${modified?" modified":""}`} role="status">{modified?`已调整“${activePreset.name}”的设置；原预设保持不变`:`已应用“${activePreset.name}”`}</small>}
       <div className="preset-disclosure-panel preset-management" id={manageId} hidden={!managing}>
         <p className="field-hint">将当前设置保存为常用配置。预设不保存输出目录和照片范围。</p>
         <label className="field"><span>预设名称</span><input className="text-input" aria-label="导出预设名称" placeholder="例如：旅行分享" maxLength={60} value={name} onChange={event=>{setName(event.currentTarget.value);setFeedback("");}} /></label>
