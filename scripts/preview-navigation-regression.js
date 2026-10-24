@@ -76,7 +76,7 @@
     t.assert(button('撤销').disabled===undo,'Comparison changed edit history');
     t.assert(button('选择图层 导航文字').getAttribute('aria-pressed')==='true','Preview lost the edit selection');
     t.near(editor.world.x(),camera.x,'Editor camera x');t.near(editor.world.y(),camera.y,'Editor camera y');t.near(editor.world.scaleX(),camera.scale,'Editor camera scale',.001);
-    [...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();await t.waitFor(()=>host.querySelector('.export-dialog'),'Post-preview export missing');
+    await t.openExport(host, 'current');await t.waitFor(()=>host.querySelector('.export-dialog'),'Post-preview export missing');
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Post-preview export did not run');
     t.assert(exported.items[0].path===photos[0].path&&exported.items[0].document.layers.length===1,'Export used the comparison image instead of the edited active photo');
     return {continuousPreview:true,keyboardFocusAfterNavigation:true,toolbarFocusPreserved:true,escapeAfterNavigation:true,boundaries:true,originalWithoutCropOrFrame:true,holdAndToggleComparison:true,blurRecovery:true,inputGuards:true,imageOnlyFullscreen:true,editingStatePreserved:true,exportUnchanged:true};

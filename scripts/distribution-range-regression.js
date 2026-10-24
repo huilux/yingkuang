@@ -77,7 +77,7 @@
       t.mouse(ctx.content,'mousedown',start);t.mouse(window,'mousemove',{x:start.x+8,y:start.y+4});await t.frame();t.mouse(window,'mousemove',{x:start.x+20,y:start.y+10});await t.frame();t.mouse(window,'mouseup',{x:start.x+20,y:start.y+10},0);await t.frame();
       points.forEach((point,i)=>{const next=ctx.world.findOne(item=>item.id()===`range-${i}`).position();t.near(next.x-point.x,20/scale,'Dragging ranged group changed x delta',.01);t.near(next.y-point.y,10/scale,'Dragging ranged group changed y delta',.01);});
       t.near(range('range-b.jpg').ratio,.65,'Dragging lost fixed range',1e-9);
-      const expected=doc('range-b.jpg');button('导出当前').click();
+      const expected=doc('range-b.jpg');await t.openExport(host, 'current');
       await t.waitFor(()=>host.querySelector('.export-dialog'),'Export dialog missing');
       [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();
       await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export did not receive document');

@@ -106,7 +106,7 @@
       await click(host.querySelector('[aria-label="关闭参数选择"]'));
       await click(button('裁切与旋转'));await t.waitFor(()=>host.querySelector('.crop-dialog'),'Crop missing');
       audit('.crop-dialog button:not(.select-trigger)','crop');await click(host.querySelector('.crop-dialog [aria-label="关闭裁切窗口"]')??button('取消'));
-      await click(button('导出当前'));await t.waitFor(()=>host.querySelector('.export-dialog'),'Export missing');
+      await t.openExport(host, 'current');await t.waitFor(()=>host.querySelector('.export-dialog'),'Export missing');
       audit('.export-dialog .button,.export-dialog .icon-button,.export-dialog .segmented button','export');
       await click(host.querySelector('.export-dialog [aria-label="关闭"]'));
       await click(host.querySelector('#tab-template'));

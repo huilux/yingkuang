@@ -101,7 +101,7 @@
         positions(ctx).forEach((point,i)=>t.near(Math.hypot(point.x-onB[i].x,point.y-onB[i].y),0,'Repeating alignment on photo B moved saved layout',.001));
         root.unmount();root=createRoot(host);root.render(React.createElement(App));
         await t.waitFor(()=>host.querySelector('.design-canvas'),'Restored line editor missing');await selectAll();ctx=await t.context(host);assertLine(ctx);
-        [...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();
+        await t.openExport(host, 'current');
         await t.waitFor(()=>host.querySelector('[role="dialog"]'),'Line export dialog missing');
         [...host.querySelectorAll('[role="dialog"] button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Aligned document was not exported');
         const output=exported.items[0].document, outputGeometry=calculateGeometry(photos[1],output);

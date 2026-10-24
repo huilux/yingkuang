@@ -62,7 +62,7 @@
   coordinate.blur(); await t.frame();
   root.querySelector('#tab-frame').click(); await t.frame();
   const before = root.querySelector('input[aria-label="模糊程度"]').value;
-  [...root.querySelectorAll('button')].find(button => button.textContent.includes('导出当前')).click();
+  await t.openExport(root, 'current');
   await t.frame();
   const quality = root.querySelector('input[aria-label="JPEG 质量"]');
   // A previous flow may have saved PNG. Choose JPEG for the modal guard check.

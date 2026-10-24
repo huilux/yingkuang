@@ -30,7 +30,7 @@
     const { default: App } = await import(`/src/App.tsx?export-workflow=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
     await t.waitFor(() => host.querySelector('.design-canvas'), 'Photo was not restored');
-    const trigger = [...host.querySelectorAll('button')].find(button => button.textContent.includes('导出当前'));
+    const trigger = [...host.querySelectorAll('button')].find(button => button.textContent.includes('导出'));
     trigger.focus();
     trigger.click();
     await t.waitFor(() => host.querySelector('.export-dialog'), 'Export dialog did not open');

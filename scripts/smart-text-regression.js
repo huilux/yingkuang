@@ -23,7 +23,7 @@
   const ctx=await t.context(host);await document.fonts.ready;await t.frame();const layer=design.layers[0],resolved=resolveLayerText(layer,photos[0]),wrapped=layoutWatermarkText(layer,resolved);
   t.assert(wrapped.width<=400.1&&wrapped.text.split('\n').length>2,'Long caption was not wrapped within its width');
   const node=ctx.world.findOne('#smart-caption').findOne('Text');t.near(node.width(),wrapped.width,'Canvas wrapper width',.2);t.near(node.height(),wrapped.height,'Canvas wrapper height',.2);
-  button('批量导出').click();await t.frame();button('预检并开始导出').click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Smart text did not export');
+  button('导出').click();await t.frame();button('预检并开始导出').click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Smart text did not export');
   t.assert(exported.items.length===2,'Export omitted a photo');for(const [i,item] of exported.items.entries()){
    const output=item.document.layers[0];t.assert(!output.textOptions&&output.source==='custom'&&!output.customValue.includes('{camera}'),'Native request retained executable-looking template markers');
    const flattened=output.customValue.replace(/\n/g,'');t.assert(flattened.includes(i?'ISO12800':'ISO100')&&flattened.includes(i?'2026-10-20':'2026-10-19'),`Photo-specific variables/date format were not frozen: ${JSON.stringify(output)}`);
@@ -35,7 +35,7 @@
   const shrunk=layoutWatermarkText(session().documentsByPath[photos[0].path].layers[0],resolved);t.assert(shrunk.fontSize<32&&shrunk.width<=700.1,'Unwrapped caption did not shrink');
   host.querySelector('[aria-label="预览 smart-b.jpg"]').click();await t.frame();host.querySelector('#tab-watermark').click();await t.frame();host.querySelector('[aria-label="选择图层 智能文字"]').click();await t.frame();host.querySelector('.smart-text-controls').open=true;
   const caption=host.querySelector('[aria-label="文字内容"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(caption,'{lens}');caption.dispatchEvent(new Event('input',{bubbles:true}));await t.frame();await select('文字参数缺失策略','error');
-  button('批量导出').click();await t.frame();t.assert(host.querySelector('.export-issues')?.textContent.includes('缺少参数')&&calls===1,'Required missing parameter was not blocked');host.querySelector('[data-export-close]').click();await t.frame();
+  button('导出').click();await t.frame();t.assert(host.querySelector('.export-issues')?.textContent.includes('缺少参数')&&calls===1,'Required missing parameter was not blocked');host.querySelector('[data-export-close]').click();await t.frame();
   return {variablesAndDatesFrozen:true,optionalMissingOmitted:true,wrapFits:true,shrinkFits:true,authorTemplateUnchanged:true,requiredMissingBlocks:true,perPhotoMetadata:true};
  }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();

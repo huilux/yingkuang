@@ -44,7 +44,7 @@
     const grab=t.screen(ctx,node,{x:node.findOne('Text').width()/2-3,y:0});
     t.mouse(ctx.content,'mousedown',grab);await t.frame();t.mouse(window,'mousemove',{x:grab.x+24,y:grab.y+12});await t.frame();
     await press(canvas,'?',{shiftKey:true});t.assert(!help(),'Help opened during a canvas drag');await press(canvas,'Escape');t.mouse(window,'mouseup',grab,0);await t.frame();
-    [...host.querySelectorAll('button')].find(item=>item.textContent.trim()==='导出当前').click();await t.frame();
+    await t.openExport(host, 'current');await t.frame();
     const cancel=host.querySelector('[data-export-close]');await press(cancel,'?',{shiftKey:true});t.assert(!help()&&host.querySelector('.export-dialog'),'Help opened over another dialog');cancel.click();await t.frame();
     t.assert(stored()===original,'Help or cancelling a drag changed the document: '+stored());
     t.assert(host.querySelector('[aria-label="撤销"]').disabled,'Help or cancelling a drag changed history');

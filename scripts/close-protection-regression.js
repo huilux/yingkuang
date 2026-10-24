@@ -34,7 +34,7 @@
     await emit('tauri://close-requested');await t.waitFor(()=>destroyed===1,'System close did not exit a clean project');
     t.assert(!dialog(),'Clean saved project asked to save again');
    }else if(scenario==='export'){
-    button('导出当前').click();await t.frame();button('预检并开始导出').click();await t.waitFor(()=>finishExport&&host.querySelector('.progress-dialog'),'Export did not begin');
+    await t.openExport(host, 'current');await t.frame();button('预检并开始导出').click();await t.waitFor(()=>finishExport&&host.querySelector('.progress-dialog'),'Export did not begin');
     host.querySelector('[aria-label="关闭窗口"]').click();await t.waitFor(dialog,'Export close guard missing');
     t.assert(dialog().textContent.includes('正在')&&destroyed===0,'Running export was terminated');button('返回应用').click();await t.frame();
     host.querySelector('[aria-label="关闭窗口"]').click();await t.waitFor(dialog,'Second export close guard missing');button('停止后续导出并等待退出').click();await t.frame();t.assert(destroyed===0,'Waiting for export exited early');

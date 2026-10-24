@@ -16,7 +16,7 @@
       localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'/output/'+ 'long-folder/'.repeat(15),range:'current',suffixMode:'custom',suffix:'-edited',metadata:'basic'}}));
       root=createRoot(host);root.render(React.createElement(App));
       await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Export layout fixture missing');
-      [...host.querySelectorAll('button')].find(node=>node.textContent.includes('导出当前')).click();await t.frame();
+      await t.openExport(host, 'current');await t.frame();
       const dialog=host.querySelector('.export-dialog'),main=host.querySelector('.export-main'),review=host.querySelector('.export-review'),footer=host.querySelector('.export-dialog-footer');
       inside(dialog,host,'Export dialog');inside(footer,dialog,'Fixed export actions');
       for(const label of ['导出预设','格式','成品尺寸','JPEG 质量'])inside(host.querySelector(`[role="combobox"][aria-label="${label}"],input[type="range"][aria-label="${label}"]`),main,label);
@@ -46,7 +46,7 @@
     localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'/output',range:'current',size:'original'}}));
     root=createRoot(host);root.render(React.createElement(App));
     await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Large-photo export fixture missing');
-    [...host.querySelectorAll('button')].find(node=>node.textContent.includes('导出当前')).click();await t.frame();
+    await t.openExport(host, 'current');await t.frame();
     const modify=()=>[...host.querySelectorAll('button')].find(node=>node.textContent==='返回修改设置');
     t.assert(host.querySelector('.export-issues').textContent.includes('2.56 亿'),'Large original did not trigger the pixel limit');
     modify().click();await t.frame();

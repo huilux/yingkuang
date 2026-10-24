@@ -1,6 +1,19 @@
 // Browser integration helpers: use Konva's public scene API for observations,
 // but drive user actions through DOM mouse/wheel/input events.
 export const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+export async function openExport(root = document, range = "current") {
+  root.querySelector('[aria-label="导出照片"]').click();
+  await waitFor(() => root.querySelector('.export-dialog'), 'Export dialog missing');
+  const field = [...root.querySelectorAll('.export-dialog fieldset')].find(node => node.querySelector('legend')?.textContent === '导出范围');
+  field.querySelectorAll('button')[["current", "selected", "all"].indexOf(range)].click();
+  await frame();
+}
+export async function photoActionMenu(root, label) {
+  const trigger = root.querySelector(`summary[aria-label="${label}"]`);
+  assert(trigger, 'Photo action menu missing: ' + label);
+  trigger.click(); await frame();
+  assert(trigger.parentElement.open, 'Photo action menu did not open: ' + label);
+}
 export async function photoFilters(root = document) {
   const filters = root.querySelector('.photo-filters');
   assert(filters, 'Photo filters missing');
@@ -88,7 +101,7 @@ export async function canvasCheck() {
     assert(ctx.viewport.scrollWidth === ctx.viewport.clientWidth && ctx.viewport.scrollHeight === ctx.viewport.clientHeight, 'Zoom introduced DOM scrolling');
   }
   await fit(ctx);
-  assert([...ctx.root.querySelectorAll('button')].some(button => button.textContent.includes('导出当前')), 'Export entry disappeared');
+  assert([...ctx.root.querySelectorAll('button')].some(button => button.textContent.includes('导出')), 'Export entry disappeared');
   return { fixedViewport: true, clipped: true, layers: 3 };
 }
 

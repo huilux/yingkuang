@@ -100,7 +100,7 @@
     const preview=await t.context(host.querySelector('.result-preview-dialog'));
     assertNodes(preview,automatic,rotatedPhoto,'Rotated result preview');
     button('关闭成品预览').click();await t.frame();
-    textButton('导出当前').click();await t.frame();
+    await t.openExport(host, 'current');await t.frame();
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();
     await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export missing');
     t.assert(exportComparable(exported.items[0].document,automatic,rotatedPhoto)===comparable(automatic),'Export does not use automatic portrait layout');
@@ -136,7 +136,7 @@
     const ungroupedEditor=await t.context(host);assertNodes(ungroupedEditor,ungrouped,photo,'Ungrouped main canvas');
     button('打开成品预览').click();await t.waitFor(()=>host.querySelector('.result-preview-dialog'),'Ungrouped preview missing');
     assertNodes(await t.context(host.querySelector('.result-preview-dialog')),ungrouped,photo,'Ungrouped preview');button('关闭成品预览').click();await t.frame();
-    exported=undefined;textButton('导出当前').click();await t.frame();
+    exported=undefined;await t.openExport(host, 'current');await t.frame();
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Ungrouped export missing');
     t.assert(exportComparable(exported.items[0].document,ungrouped,photo)===comparable(ungrouped),'Export restored groups or changed the ungrouped layout');
     assertNodes(ungroupedEditor,exported.items[0].document,photo,'Ungrouped export positions');

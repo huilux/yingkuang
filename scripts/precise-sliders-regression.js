@@ -50,7 +50,7 @@
     t.assert(input('左右基础留白').value==='3.125'&&JSON.stringify(stored(1))===initial,'Switching photos copied the previous photo style');
     host.querySelector(`[aria-label="预览 ${photos[0].fileName}"]`).click();await t.frame();
     t.assert(JSON.stringify(stored())===final&&input('左右基础留白').value==='5.3','Returning to the photo lost the precise edits');
-    button('导出当前').click();await t.waitFor(()=>input('JPEG 质量'),'Quality number field missing');await edit('JPEG 质量',85.6);
+    await t.openExport(host, 'current');await t.waitFor(()=>input('JPEG 质量'),'Quality number field missing');await edit('JPEG 质量',85.6);
     t.assert(input('JPEG 质量').value==='86'&&JSON.stringify(stored())===final,'Export quality accepts fractions or changes the background document');
     button('预检并开始导出').click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Precise document export missing');
     t.assert(exported.settings.quality===86&&JSON.stringify(exported.items[0].document)===final,'Export snapshot differs from the precise canvas document');

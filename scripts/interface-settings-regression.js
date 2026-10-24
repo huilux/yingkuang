@@ -13,10 +13,10 @@
  const setScale=async value=>{const select=host.querySelector('select[aria-label="界面字号"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,String(value));select.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();};
  try{
   const {default:App}=await import(`/src/App.tsx?interface-settings=${Date.now()}`);root.render(React.createElement(App));await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Workspace did not restore');
-  const before=JSON.stringify(JSON.parse(localStorage.getItem(keys[1])).documentsByPath),font=parseFloat(getComputedStyle(button('批量导出')).fontSize);
+  const before=JSON.stringify(JSON.parse(localStorage.getItem(keys[1])).documentsByPath),font=parseFloat(getComputedStyle(button('导出')).fontSize);
   await open();await setScale(1.3);check('显示左侧面板').click();check('显示属性侧栏').click();button('保存界面设置').click();await t.frame();
   t.assert(getComputedStyle(host.querySelector('.watermark-panel')).display==='none'&&getComputedStyle(host.querySelector('.photo-filmstrip')).display!=='none'&&getComputedStyle(host.querySelector('.inspector-panel')).display==='none','Sidebars did not collapse');
-  t.assert(parseFloat(getComputedStyle(button('批量导出')).fontSize)>font,'UI font size did not increase');
+  t.assert(parseFloat(getComputedStyle(button('导出')).fontSize)>font,'UI font size did not increase');
   await open();check('显示属性侧栏').click();t.change(host.querySelector('[aria-label="属性侧栏宽度"]'),280);await t.frame();button('保存界面设置').click();await t.frame();
   t.near(host.querySelector('.inspector-panel').getBoundingClientRect().width,280,'Small inspector width setting was ignored',1);
   await open();check('显示属性侧栏').click();button('保存界面设置').click();await t.frame();

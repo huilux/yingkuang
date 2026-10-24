@@ -50,7 +50,7 @@
     host.querySelector('[aria-label="重做"]').click();await t.frame();t.assert(session().cropsByPath[photo.path].rotation===12.5,'Crop redo failed');
     const canvas=host.querySelector('.design-canvas');canvas.focus();await press(canvas,'s',{ctrlKey:true});await t.waitFor(()=>project&&!host.querySelector('.project-dialog'),'Saving the crop project failed');
     t.assert(project.session.cropsByPath[photo.path].rotation===12.5,'Project save missed the crop after IME editing');
-    const documentBefore=JSON.stringify(session().documentsByPath[photo.path]);button('导出当前').click();await t.waitFor(()=>input('JPEG 质量数值'),'Export controls missing');
+    const documentBefore=JSON.stringify(session().documentsByPath[photo.path]);await t.openExport(host, 'current');await t.waitFor(()=>input('JPEG 质量数值'),'Export controls missing');
     const quality=input('JPEG 质量数值');quality.focus();t.change(quality,91);await t.frame();start(quality);
     await composingKey(quality,'Escape');t.assert(host.querySelector('.export-dialog')&&quality.value==='91'&&input('JPEG 质量').value==='85','IME Escape closed export or committed/discarded the quality draft');
     await composingKey(quality,'Enter');t.assert(host.querySelector('.export-dialog')&&input('JPEG 质量').value==='85','IME Enter committed export quality');end(quality);
@@ -60,7 +60,7 @@
     const suffix=[...host.querySelectorAll('.export-dialog label')].find(item=>item.textContent.startsWith('文件名后缀')).querySelector('input');suffix.focus();t.change(suffix,'-ime');await t.frame();start(suffix);
     await composingKey(suffix,'Escape');t.assert(host.querySelector('.export-dialog')&&suffix.value==='-ime','Composing Escape in text bypassed the modal guard');end(suffix);
     await press(suffix,'Escape');await t.waitFor(()=>!host.querySelector('.export-dialog'),'Ordinary Escape no longer closes export');
-    button('导出当前').click();await t.waitFor(()=>input('JPEG 质量数值'),'Export did not reopen');input('JPEG 质量数值').focus();t.change(input('JPEG 质量数值'),91);await t.frame();await press(input('JPEG 质量数值'),'Enter');
+    await t.openExport(host, 'current');await t.waitFor(()=>input('JPEG 质量数值'),'Export did not reopen');input('JPEG 质量数值').focus();t.change(input('JPEG 质量数值'),91);await t.frame();await press(input('JPEG 质量数值'),'Enter');
     t.assert(document.activeElement===input('JPEG 质量')&&input('JPEG 质量').value==='91','Ordinary quality confirmation failed');
     button('预检并开始导出').click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export after IME editing failed');
     t.assert(exported.settings.quality===91&&exported.items[0].crop.rotation===12.5&&JSON.stringify(exported.items[0].document)===documentBefore,'IME handling changed the export snapshot');

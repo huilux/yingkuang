@@ -86,7 +86,7 @@
     await t.watermarkPage(host,'排版');combo('所属区域').focus();await keypress(combo('所属区域'),'ArrowRight');await keypress(combo('所属区域'),'Delete');
     t.assert(ctx.world.find('.watermark-layer').length===layers.length,'Combobox key deleted a watermark');
     layers.forEach((layer,index)=>{t.near(layer.x(),positions[index].x,'Combobox moved watermark X');t.near(layer.y(),positions[index].y,'Combobox moved watermark Y');});
-    button('导出当前').click();await t.frame();assertAligned();
+    await t.openExport(host, 'current');await t.frame();assertAligned();
     const chrome=host.querySelector('[data-window-chrome]');
     t.assert(!chrome.inert&&!chrome.closest('[inert]'),'Modal disabled native window controls');
     host.querySelector('[aria-label="最小化窗口"]').click();await t.frame();

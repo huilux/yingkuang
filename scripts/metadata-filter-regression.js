@@ -20,7 +20,7 @@
   t.assert(session().checkedPaths.length===5&&session().checkedPaths.includes(photos[149].path),'Shift selection lost hidden selection or range');
   host.querySelector('[aria-label="取消勾选 photo-4.jpg"]').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));await t.frame();t.assert(session().checkedPaths.length===2&&session().checkedPaths.includes(photos[2].path),'Shift uncheck range failed');
   t.assert(host.querySelector('.photo-list').clientHeight>=50,'Expanded metadata filters leave no photo strip');
-  button('批量导出').click();await t.frame();t.assert(host.querySelector('.export-filter-notice').textContent.includes('1'),'Hidden selection not disclosed for export');host.querySelector('[data-export-close]').click();await t.frame();
+  button('导出').click();await t.frame();t.assert(host.querySelector('.export-filter-notice').textContent.includes('1'),'Hidden selection not disclosed for export');host.querySelector('[data-export-close]').click();await t.frame();
   button('清除筛选').click();await t.frame();t.assert(host.querySelector('.virtual-photo-list')&&host.querySelectorAll('.photo-row').length<40,'Clear filter broke virtualization');t.assert(JSON.stringify(session().paths)===order&&JSON.stringify(session().documentsByPath)===original,'Filtering/sorting changed project order or edits');
   return {combinedMetadataFilters:true,numericSort:true,shiftRangeSelectAndUnselect:true,hiddenSelectionPreserved:true,projectOrderAndEditsPreserved:true,virtualizedAfterReset:true};
  }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}

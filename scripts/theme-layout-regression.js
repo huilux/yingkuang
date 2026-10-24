@@ -54,6 +54,7 @@
     } finally { Storage.prototype.setItem = setItem; }
     await choose('system');
     t.assert(document.documentElement.dataset.theme === (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), 'System theme not resolved');
+    await t.photoActionMenu(document, '更多照片移除操作');
     [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '清空批次').click();
     await t.frame();
     [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '确认移除').click();

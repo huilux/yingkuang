@@ -38,7 +38,7 @@
         const { default: App } = await import(`/src/App.tsx?export-improvements=${mode}-${Date.now()}`);
         root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
         await t.waitFor(() => host.querySelector('.design-canvas'), 'Small photo not restored');
-        button('导出当前').click();
+        await t.openExport(host, 'current');
         await t.waitFor(() => host.querySelector('.export-dialog'));
         const noUpscale = [...host.querySelectorAll('label')].find(label => label.textContent.includes('不放大小图')).querySelector('input');
         if (mode === 'success') {

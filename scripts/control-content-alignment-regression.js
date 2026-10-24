@@ -5,7 +5,7 @@
   const root = document.querySelector('#root');
   const failures = [];
   const measurements = [];
-  for (const label of ['导出当前', '批量导出']) {
+  for (const label of ['导出']) {
     const button = [...root.querySelectorAll('.header-actions .button')].find(button => button.textContent.trim() === label);
     const text = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
     const range = document.createRange(); range.selectNodeContents(text);
@@ -25,7 +25,7 @@
     const contentLeft = Math.min(textBox.left, icon.left), contentRight = Math.max(textBox.right, icon.right);
     t.near((contentLeft + contentRight) / 2, box.left + box.width / 2, `${label} content not horizontally centered`, .5);
   }
-  [...root.querySelectorAll('.header-actions .button')].find(button => button.textContent.trim() === '导出当前').click(); await t.frame();
+  await t.openExport(root, 'current'); await t.frame();
   const size = root.querySelector('.export-dialog select[aria-label="成品尺寸"]'), savedSize = size.value;
   size.value = 'long-edge'; size.dispatchEvent(new Event('change', {bubbles:true})); await t.frame();
   for (const label of root.querySelectorAll('.export-dialog .check-field')) {

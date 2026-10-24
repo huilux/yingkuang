@@ -64,7 +64,7 @@
     t.assert(saved().templateIdsByPath[moved] === 'wide-float', 'Template association was lost');
     t.assert(saved().dimensionsByPath[moved].width === 300, 'New dimensions were not saved');
     t.assert(saved().cropsByPath[moved]?.x === .1 && saved().cropsByPath[moved]?.rotation === -103.7 && !saved().cropsByPath[old], 'Crop was not relocated');
-    button('导出当前').click(); await t.waitFor(() => host.querySelector('.export-dialog'));
+    await t.openExport(host, 'current'); await t.waitFor(() => host.querySelector('.export-dialog'));
     button('预检并开始导出').click(); await t.waitFor(() => host.querySelector('.result-dialog'));
     t.assert(exports[0].items[0].path === moved && exports[0].items[0].document.frame.paddingX === 17 && exports[0].items[0].overrides.camera === 'Recovered Camera', 'Export did not use the recovered original and edits');
     t.assert(exports[0].items[0].crop?.width === .5 && exports[0].items[0].crop?.rotation === -103.7, 'Export lost relocated crop');

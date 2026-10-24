@@ -76,7 +76,7 @@
     return context.getImageData(0,0,result.width,result.height).data;
   }
   async function assertExportMatchesEditor(editor,photo){
-    exported=undefined;[...host.querySelectorAll('.header-actions button')].find(item=>item.textContent.includes('导出当前')).click();await t.frame();
+    exported=undefined;await t.openExport(host, 'current');await t.frame();
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export missing');
     const output=exported.items[0],geometry=calculateGeometry({...photo,crop:output.crop},output.document);
     for(const layer of output.document.layers.filter(layer=>layer.visible)){
@@ -231,7 +231,7 @@
     button('关闭成品预览',dialog()).click();await t.frame();finishLate();finishLate=undefined;await t.frame();
     t.assert(!dialog()&&!host.querySelector('.editor-panel').inert,'Late photo response reopened or blocked editor');
     await open();button('关闭成品预览',dialog()).click();await t.frame();
-    host.querySelector('.library-clear-button').click();await t.frame();
+    await t.photoActionMenu(host, '更多照片移除操作');host.querySelector('.library-clear-button').click();await t.frame();
     [...host.querySelectorAll('.compact-dialog button')].find(item=>item.textContent.includes('确认移除')).click();await t.frame();
     t.assert(button('打开成品预览').disabled,'Empty batch opens preview');
     host.querySelector('.app-shell').focus();keydown(host.querySelector('.app-shell'),'F11');await t.frame();t.assert(!dialog()&&!nativeFullscreen,'Empty batch shortcut opens fullscreen');

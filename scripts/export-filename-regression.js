@@ -38,7 +38,7 @@
     const { default: App } = await import(`/src/App.tsx?filename-preflight=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2, 'Photos were not restored');
-    button('导出当前').click();
+    await t.openExport(host, 'current');
     await t.waitFor(() => host.querySelector('.export-dialog'), 'Export settings missing');
     button('预检并开始导出').click();
     await t.waitFor(() => host.querySelector('.export-dialog')?.textContent.includes('请缩短'), 'Filename error is not shown');

@@ -46,7 +46,7 @@
   t.assert(host.querySelector('.photo-selection-summary strong').textContent.includes('133 / 200'),'Inverting results changed hidden choices');
   button('反选结果').click();await t.frame();
   t.assert(host.querySelector('.photo-selection-summary strong').textContent.includes('200 / 200'),'Inverting visible selection lost hidden choices');
-  button('批量导出').click();await t.frame();
+  button('导出').click();await t.frame();
   t.assert(host.querySelector('#export-title').textContent.includes('200'),'Export range silently follows filter');
   t.assert(host.querySelector('.export-filter-notice').textContent.includes('133'),'Export does not explain hidden photos');
   host.querySelector('[data-export-close]').click();await t.frame();

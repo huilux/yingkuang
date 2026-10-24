@@ -82,7 +82,7 @@
     t.assert(session().templateIdsByPath[moved]===templateB.id&&!session().templateIdsByPath[missing],'Relink lost template association');
     t.assert(!('templateSnapshots' in session())&&!('templateSnapshotByPath' in session()),'Old project snapshots survived migration');
     t.assert(session().cropsByPath[moved].rotation===90&&session().overridesByPath[moved].camera==='B restored','Relink lost crop or text override');
-    [...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();await t.waitFor(()=>host.querySelector('.export-dialog'),'Project export missing');button('预检并开始导出').click();await t.waitFor(()=>host.querySelector('.result-dialog'),'Project export result missing');
+    await t.openExport(host, 'current');await t.waitFor(()=>host.querySelector('.export-dialog'),'Project export missing');button('预检并开始导出').click();await t.waitFor(()=>host.querySelector('.result-dialog'),'Project export result missing');
     t.assert(exported.items[0].path===moved&&exported.items[0].outputSuffix==='-Global modified'&&exported.items[0].crop.rotation===90,'Export ignored current library name or relocated crop');button('关闭').click();await t.frame();
     const beforeBad=localStorage.getItem(keys[0]);await manager();openPath='/projects/bad.yingkuang.json';button('打开项目文件').click();await t.waitFor(()=>host.querySelector('.project-dialog [role="alert"]')?.textContent.includes('打开项目失败'),'Corrupt project error missing');
     t.assert(localStorage.getItem(keys[0])===beforeBad,'Corrupt project erased current work');t.assert(host.querySelector('.workbench').inert,'Project error removed the modal interaction boundary');

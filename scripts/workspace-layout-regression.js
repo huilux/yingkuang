@@ -20,6 +20,34 @@
   try{
     const {default:App}=await import(`/src/App.tsx?workspace-layout=${Date.now()}`);root.render(React.createElement(App));
     await t.waitFor(()=>host.querySelectorAll('.photo-row').length===20&&!host.querySelector('[aria-label="项目管理"]').disabled,'Workspace fixture did not restore',15000).catch(error=>{throw new Error(String(error)+' rows='+host.querySelectorAll('.photo-row').length+' '+host.innerText.slice(0,1000));});
+    t.assert(host.querySelectorAll('.header-actions [aria-label="导出照片"]').length===1&&!/导出当前|批量导出/.test(host.querySelector('.header-actions').textContent),'Export still has duplicate toolbar entries');
+    const action=text=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()===text);
+    const exportRange=()=>[...host.querySelectorAll('.export-dialog fieldset')].find(field=>field.querySelector('legend')?.textContent==='导出范围');
+    for(const range of ['selected','all','current']){
+      host.querySelector('[aria-label="导出照片"]').click();await t.frame();
+      t.assert(exportRange().querySelector('button[aria-pressed="true"]').textContent===(range==='selected'?'已选 1':range==='all'?'全部 20':'当前'),'Unified export lost its remembered range');
+      exportRange().querySelectorAll('button')[range==='selected'?2:0].click();await t.frame();host.querySelector('[data-export-close]').click();await t.frame();
+    }
+    await t.openExport(host,'selected');host.querySelector('[data-export-close]').click();await t.frame();action('取消选择').click();await t.frame();
+    host.querySelector('[aria-label="导出照片"]').click();await t.frame();t.assert(exportRange().querySelector('button[aria-pressed="true"]').textContent==='当前','Empty selected range opens an unusable export');host.querySelector('[data-export-close]').click();await t.frame();
+    host.querySelector('.photo-check-button').click();await t.frame();
+    for(const label of ['更多照片导入方式','更多照片移除操作']){
+      const trigger=host.querySelector(`summary[aria-label="${label}"]`);trigger.focus();trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));await t.frame();
+      const menu=trigger.parentElement,panel=menu.querySelector('.photo-action-options'),bounds=panel.getBoundingClientRect();
+      t.assert(menu.open&&panel.contains(document.activeElement)&&bounds.left>=0&&bounds.right<=innerWidth&&bounds.top>=0&&bounds.bottom<=innerHeight,'Photo menu cannot be reached by keyboard or escapes viewport');
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await t.frame();t.assert(!menu.open&&document.activeElement===trigger,'Escape does not close the photo menu and restore focus');
+    }
+    await t.photoActionMenu(host,'更多照片移除操作');await t.photoFilters(host);t.assert(!host.querySelector('.library-footer details').open,'Photo menus overlap each other');
+    host.querySelector('.canvas-toolbar button').focus();await t.frame();t.assert(!host.querySelector('.photo-filters').open,'Leaving the toolbar leaves its menu open');
+    const beforeRemoval=localStorage.getItem(key);await t.photoActionMenu(host,'更多照片移除操作');host.querySelector('.library-clear-button').focus();host.querySelector('.library-clear-button').click();await t.frame();
+    t.assert(!host.querySelector('.library-footer details').open&&host.querySelector('[aria-labelledby="remove-title"]'),'Clear bypasses confirmation or leaves its menu open');action('取消').click();await t.frame();t.assert(localStorage.getItem(key)===beforeRemoval,'Cancelling clear changed the batch');
+    t.assert(document.activeElement===host.querySelector('summary[aria-label="更多照片移除操作"]'),'Cancelling clear lost keyboard focus');
+    for(const command of [{ctrlKey:true},{metaKey:true}]){
+      const trigger=host.querySelector('summary[aria-label="更多照片移除操作"]');trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'s',...command,bubbles:true,cancelable:true}));
+      await t.waitFor(()=>host.querySelector('.project-dialog'),'Photo menu swallowed the save shortcut');
+      host.querySelector('[aria-label="关闭项目窗口"]').click();await t.frame();
+    }
     t.assert(host.querySelector('.watermark-panel #tab-template')&&!host.querySelector('.inspector-panel #tab-template'),'Templates are not in the left panel');
     host.querySelector('#tab-template').focus();
     host.querySelector('#tab-template').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));await t.frame();
@@ -29,6 +57,11 @@
     t.assert(longLabel.textContent===design.layers[39].name,'Element name was truncated in the document instead of presentation');
     host.querySelector('[aria-label="选择图层 元素0"]').click();await t.frame();
     const original=documents(),left=rect('.watermark-panel'),canvas=rect('.editor-panel'),right=rect('.inspector-panel'),film=rect('.photo-filmstrip');
+    await t.photoActionMenu(host,'更多照片移除操作');
+    const removalTrigger=host.querySelector('summary[aria-label="更多照片移除操作"]');removalTrigger.focus();
+    for(const key of ['ArrowLeft','ArrowRight','Delete','Backspace'])removalTrigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    await t.frame();t.assert(documents()===original,'Photo action menu keys edited the selected watermark');
+    removalTrigger.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await t.frame();
     host.querySelector('#tab-template').click();await t.frame();
     t.assert(host.querySelector('#tab-watermark').getAttribute('aria-selected')==='true'&&host.querySelector('.selected-layer-panel').getClientRects().length,'Browsing templates replaced the right-side properties');
     host.querySelector('#tab-elements').click();await t.frame();

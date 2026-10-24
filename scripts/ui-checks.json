@@ -76,6 +76,7 @@
     "inspector-layout-regression.js",
     "control-sizing-regression.js",
     "button-alignment-regression.js",
+    "button-visibility-regression.js",
     "parameter-categories-regression.js",
     "inspector-navigation-regression.js",
     "numeric-input-regression.js",

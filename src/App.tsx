@@ -1458,9 +1458,9 @@ function App() {
     setExportIssues([]);
   }
 
-  function openExport(range: ExportSettings["range"]) {
+  function openExport() {
     setExportTab("image");
-    setExportSettings((current) => ({ ...current, range }));
+    setExportSettings((current) => ({ ...current, range: photos.length === 1 || (current.range === "selected" && !selectedCount) ? "current" : current.range }));
     setExportIssues([]);
     setShowExport(true);
   }
@@ -1518,6 +1518,8 @@ function App() {
     return () => window.removeEventListener("keydown", viewShortcut);
   }, [showContactSheet, showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, showBatchSync, interfaceSettings.open, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
 
+  const clearBatchDisabled = (!photos.length && !missingPhotos.length) || loadState === "loading" || exportRunning;
+
   return (
     <PersonalProfileContext.Provider value={profile}><div ref={appShell} style={interfaceStyle} className={`app-shell ${ui.libraryVisible ? "" : "hide-library"} ${ui.inspectorVisible ? "" : "hide-inspector"} ${ui.textScale > 1 ? "large-ui-text" : ""} ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
       if (event.defaultPrevented) return;
@@ -1562,8 +1564,7 @@ function App() {
           <button className="icon-button" type="button" aria-label="重做" disabled={!canRedo} onClick={redo}><ArrowClockwise /></button>
           <span className="header-divider" />
           <button className="button secondary" type="button" aria-label="打开成品预览" title="成品预览（F11 直接全屏预览）" disabled={!activePhoto || !activeDocument} onClick={() => { if (editorRef.current?.isInteracting()) return; commitTransaction(); setStartPreviewFullscreen(false); setShowPreview(true); }}><Eye aria-hidden="true" /> 预览</button>
-          <button className="button secondary" type="button" onClick={() => openExport("current")} disabled={!activePhoto}><ImageSquare /> 导出当前</button>
-          <button className="button primary" type="button" onClick={() => openExport(exportSettings.range === "current" ? "selected" : exportSettings.range)} disabled={!photos.length}><DownloadSimple /> 批量导出</button>
+          <button className="button primary" type="button" aria-label="导出照片" onClick={openExport} disabled={!photos.length}><DownloadSimple /> 导出</button>
         </div>
       </header>
 
@@ -1587,8 +1588,8 @@ function App() {
               <TemplatePreviewScope><section className="inspector-section template-section">
                 <div className="section-heading"><strong>选择模板</strong><TemplatePreviewRetry className="template-manage-link" /><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
                 <p className="section-help">{activePhoto ? "点击预览，将样式套用到当前照片。" : "点击模板可设置新照片的默认样式。"}</p>
-                <label className="library-template-select"><span>新照片使用模板</span><SelectControl aria-label="新照片使用模板" value={defaultTemplateId} onChange={(event) => setDefaultTemplateId(event.currentTarget.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</SelectControl><small>仅影响之后导入的照片</small></label>
-                <div className="template-list">{templates.map((template) => <button className={`template-card ${activeTemplate === template.id ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong>{template.name}</strong><small>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
+                {!!photos.length && <label className="library-template-select"><span>新照片使用模板</span><SelectControl aria-label="新照片使用模板" value={defaultTemplateId} onChange={(event) => setDefaultTemplateId(event.currentTarget.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</SelectControl><small>仅影响之后导入的照片</small></label>}
+                <div className="template-list">{templates.map((template) => <button className={`template-card ${activeTemplate === template.id ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong title={template.name}>{template.name}</strong><small title={template.description}>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
                 {activePhoto && <><p className="template-source-note">当前照片基于“{activeTemplateRecord?.name ?? "已删除的模板"}”。画布调整仅影响这张照片。</p><div className="template-actions"><button type="button" disabled={!activeTemplateRecord} onClick={updateCurrentTemplate}><FloppyDisk /> 更新原模板</button><button type="button" onClick={() => { setTemplateName(`${activeTemplateRecord?.name ?? "相框"} 副本`); setShowTemplateDialog(true); }}><Copy /> 另存为模板</button></div></>}
               </section></TemplatePreviewScope>
             </div>}
@@ -1650,7 +1651,10 @@ function App() {
         <PhotoFilmstrip count={photos.length}
           imports={<div className="library-import-actions">
             <button className="button secondary" type="button" onClick={() => handleImport()} disabled={loadState === "loading"}><Plus /> 添加照片</button>
-            <button className="button secondary" type="button" onClick={() => handleImport("folder")} disabled={loadState === "loading"}><FolderOpen /> 导入文件夹</button>
+            <details className="photo-action-menu" data-photo-menu>
+              <summary aria-label="更多照片导入方式" title="更多照片导入方式" aria-disabled={loadState === "loading"} tabIndex={loadState === "loading" ? -1 : 0} onClick={event => { if (loadState === "loading") event.preventDefault(); }}><CaretUp aria-hidden="true" /></summary>
+              <div className="photo-action-options"><button type="button" disabled={loadState === "loading"} onClick={event => { const menu = event.currentTarget.closest("details")!; menu.open = false; menu.querySelector("summary")?.focus(); handleImport("folder"); }}><FolderOpen /> 导入文件夹</button></div>
+            </details>
           </div>}
           selection={<>
             <div className="photo-selection-summary"><strong>已勾选 {selectedCount} / {photos.length}</strong>{hiddenSelectedCount > 0 && <span>含筛选外 {hiddenSelectedCount} 张</span>}</div>
@@ -1661,8 +1665,8 @@ function App() {
             </div>
           </>}
           actions={<>
-            {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }}>批量复制设置…</button>}
-            {!!photos.length && <details className="photo-filters">
+            {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }}>批量复制设置</button>}
+            {!!photos.length && <details className="photo-filters" data-photo-menu>
               <summary>筛选{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}<CaretUp aria-hidden="true" /></summary>
               <div className="photo-filter-popover"><PhotoFilterFields value={photoFilter} onChange={setPhotoFilter} />
                 {filtersActive && <div className="photo-filter-status"><p role="status">显示 {visiblePhotos.length} / {photos.length} 张{activePhoto && !visiblePhotoIds.has(activePhoto.id) ? "，当前编辑照片在筛选外" : ""}</p><button type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>}
@@ -1670,7 +1674,10 @@ function App() {
             </details>}
             <div className="library-footer">
               <button className="library-remove-button" type="button" disabled={!selectedCount || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: checkedIds, missingPaths: [] })}><Trash /> 移除已选</button>
-              <button className="library-clear-button" type="button" disabled={(!photos.length && !missingPhotos.length) || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: photos.map(photo => photo.id), missingPaths: missingPhotos.map(photo => photo.path) })}>清空批次</button>
+              <details className="photo-action-menu" data-photo-menu>
+                <summary aria-label="更多照片移除操作" title="更多照片移除操作" aria-disabled={clearBatchDisabled} tabIndex={clearBatchDisabled ? -1 : 0} onClick={event => { if (clearBatchDisabled) event.preventDefault(); }}><CaretUp aria-hidden="true" /></summary>
+                <div className="photo-action-options"><button className="library-clear-button" type="button" disabled={clearBatchDisabled} onClick={event => { const menu = event.currentTarget.closest("details")!; menu.open = false; menu.querySelector("summary")?.focus(); setPendingRemoval({ ids: photos.map(photo => photo.id), missingPaths: missingPhotos.map(photo => photo.path) }); }}><Trash /> 清空批次</button></div>
+              </details>
             </div>
           </>}
           notice={(importing || Object.values(storageErrors).some(Boolean) || !!missingPhotos.length) && <>

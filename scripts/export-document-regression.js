@@ -44,7 +44,7 @@
     const { default: App } = await import(`/src/App.tsx?export-document=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
     await t.waitFor(() => host.querySelector('.design-canvas'), 'Photo was not restored');
-    [...host.querySelectorAll('button')].find(button => button.textContent.includes('导出当前')).click();
+    await t.openExport(host, 'current');
     await t.waitFor(() => host.querySelector('[role="dialog"]'), 'Export dialog did not open');
     [...host.querySelectorAll('[role="dialog"] button')].find(button => button.textContent.includes('开始导出')).click();
     await t.waitFor(() => exported && host.querySelector('.result-dialog'), 'Export IPC was not called');

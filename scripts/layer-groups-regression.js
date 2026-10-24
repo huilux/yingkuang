@@ -75,7 +75,7 @@
     host.querySelector('#tab-watermark').click();await t.frame();await select(0);
     t.assert(host.querySelectorAll('.layer-row.selected').length===3&&button('解锁所选'),'Group and locks did not survive restart');
     ctx=await t.context(host);const geometry=calculateGeometry(photo,stored());
-    [...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();
+    await t.openExport(host, 'current');
     await t.waitFor(()=>host.querySelector('[role="dialog"]'),'Group export dialog missing');
     [...host.querySelectorAll('[role="dialog"] button')].find(item=>item.textContent.includes('开始导出')).click();
     await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Group export did not start');

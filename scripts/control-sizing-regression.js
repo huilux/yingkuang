@@ -53,7 +53,7 @@
       await render(React.createElement(PersonalProfileDialog,{profile,error:'',onSave:noop,onReset:noop,onClose:noop}));
       font(host.querySelector('h2'),16,'Personal profile title');
       for(const element of host.querySelectorAll('.field,.text-input,.signature-card button'))font(element,12,'Personal profile field/card');
-      const card=host.querySelector('.signature-card');check(card.scrollWidth<=card.clientWidth+1,'Signature card overflows horizontally');
+      const card=host.querySelector('.signature-card:not(.signature-none)');check(card.scrollWidth<=card.clientWidth+1,'Signature card overflows horizontally');
       check(card.querySelector('span').textContent===longName&&JSON.stringify(profile)===profileBefore,'Signature display changed stored data');
       const recent=[{name:longName,path:'/projects/'+longName+'.yingkuang.json',updatedAt:1}];
       let opened;

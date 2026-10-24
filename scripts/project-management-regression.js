@@ -80,7 +80,7 @@
     t.assert(await projectDigest(session()) === session().projectInfo.savedDigest, '打开项目补齐可选字段后被误判为有未保存修改');
     t.assert(host.querySelector('.photo-row-copy strong').textContent === 'Original.JPG', '同名文件避让改变了照片的显示名称');
     t.assert(resolveLayerText(portableDoc.layers[0], { fileName: host.querySelector('.photo-row-copy strong').textContent, metadata: {} }) === 'Original.JPG', '文件名水印改变了');
-    button('导出当前').click(); await t.waitFor(() => host.querySelector('.export-dialog'), '迁移后没有打开导出');
+    await t.openExport(host, 'current'); await t.waitFor(() => host.querySelector('.export-dialog'), '迁移后没有打开导出');
     t.assert(host.querySelector('.export-dialog code').textContent.startsWith('Original (2)'), '导出文件名示例没有使用避让后的磁盘文件名');
     button('预检并开始导出').click(); await t.waitFor(() => host.querySelector('.result-dialog'), '迁移后导出未完成');
     t.assert(exported.items[0].document.layers[0].source === 'custom' && exported.items[0].document.layers[0].customValue === 'Original.JPG', '原生导出水印使用了避让后的物理文件名');

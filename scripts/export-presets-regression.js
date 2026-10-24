@@ -24,7 +24,7 @@
   },{shouldMockEvents:true});
   const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2500';document.body.append(host);let root=createRoot(host);
   const button=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
-  const openExport=async()=>{[...host.querySelectorAll('button')].find(item=>item.textContent.includes('导出当前')).click();await t.waitFor(()=>host.querySelector('.export-dialog'),'Preset dialog missing');};
+  const openExport=async()=>{await t.openExport(host, 'current');await t.waitFor(()=>host.querySelector('.export-dialog'),'Preset dialog missing');};
   try{
     const {default:App}=await import(`/src/App.tsx?export-presets=${Date.now()}`);root.render(React.createElement(App));
     await t.waitFor(()=>host.querySelector('.design-canvas'),'Preset editor missing');await openExport();
