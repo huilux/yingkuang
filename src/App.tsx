@@ -994,7 +994,7 @@ function App() {
     if (activeId && targetIds.includes(activeId)) currentDocument.current = cloneDocument(source);
     setTemplateByPhoto((current) => ({ ...current, ...Object.fromEntries(targetIds.filter((id) => validIds.has(id)).map((id) => [id, activeTemplate])) }));
     setSelectedLayerIds([]);
-    setMessage(`已将当前画布应用到 ${targetIds.length} 张照片`);
+    setMessage(`已将整套画布复制到 ${targetIds.length} 张照片`);
   }
 
   function applySelectiveBatch(options: BatchSyncOptions) {
@@ -1013,7 +1013,7 @@ function App() {
     }
     const skipped = changes.reduce((total,{result}) => total + result.skipped,0);
     setShowBatchSync(false);
-    setMessage(`已同步 ${changed.length} 张照片${skipped ? `，跳过 ${skipped} 个未匹配或锁定图层` : ""}`);
+    setMessage(`已将设置复制到 ${changed.length} 张照片${skipped ? `，跳过 ${skipped} 个未匹配或锁定的水印元素` : ""}`);
   }
 
   function updateCurrentTemplate() {
@@ -1661,8 +1661,7 @@ function App() {
             </div>
           </>}
           actions={<>
-            {activeDocument && checkedIds.some((id) => id !== activeId) && <button className="library-batch-button" type="button" aria-label={`将当前画布应用到已勾选 ${selectedCount} 张`} title={`将当前画布应用到已勾选 ${selectedCount} 张`} onClick={() => applyCurrentCanvas(checkedIds)}>应用画布</button>}
-            {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }}>选择同步内容…</button>}
+            {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }}>批量复制设置…</button>}
             {!!photos.length && <details className="photo-filters">
               <summary>筛选{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}<CaretUp aria-hidden="true" /></summary>
               <div className="photo-filter-popover"><PhotoFilterFields value={photoFilter} onChange={setPhotoFilter} />
@@ -1694,7 +1693,7 @@ function App() {
       {showContactSheet&&<ContactSheetDialog photos={photos} documents={documents} checkedIds={checkedIds} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={selectOutputDirectory} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
-      {showBatchSync && <BatchSyncDialog count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onClose={()=>setShowBatchSync(false)} />}
+      {showBatchSync && <BatchSyncDialog count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onApplyAll={()=>{applyCurrentCanvas(checkedIds.filter(id=>id!==activeId));setShowBatchSync(false);}} onClose={()=>setShowBatchSync(false)} />}
       {interfaceSettings.open && <InterfaceSettingsDialog settings={interfaceSettings} />}
       {showPersonalProfile && <PersonalProfileDialog profile={personalProfile.profile} error={personalProfile.error} onSave={personalProfile.save} onReset={personalProfile.reset} onClose={()=>setShowPersonalProfile(false)} />}
       {showKeyboardHelp && <KeyboardHelp native={isNative} onClose={() => setShowKeyboardHelp(false)} />}

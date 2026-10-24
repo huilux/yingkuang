@@ -12,12 +12,18 @@
   source.layers.find(layer => layer.id === 'brand').customValue = 'CURRENT UNSAVED';
   const other = t.withBrandFixture(createDefaultDocument());
   other.layers.find(layer => layer.id === 'brand').customValue = 'SECOND ORIGINAL';
+  other.layers.find(layer => layer.id === 'brand').locked = true;
+  other.layers.push({...other.layers[0],id:'target-only',name:'额外元素',locked:true});
+  const crops={'first.jpg':{x:0,y:0,width:1,height:1,rotation:90},'second.jpg':{x:.1,y:.1,width:.8,height:.8,rotation:-90}};
+  const overrides={'first.jpg':{iso:'ISO100'},'second.jpg':{iso:'ISO800'}};
   localStorage.setItem(key, JSON.stringify({
     paths: ['first.jpg', 'second.jpg'],
     activePath: 'first.jpg',
     checkedPaths: ['first.jpg', 'second.jpg'],
     documentsByPath: { 'first.jpg': source, 'second.jpg': other },
     activeTemplate: 'blur-bottom',
+    templateIdsByPath:{'first.jpg':'blur-bottom','second.jpg':'solid-white'},
+    cropsByPath:crops,overridesByPath:overrides,
   }));
   mockIPC((command, args) => command === 'inspect_images_resilient' ? {
     items: args.paths.map(path => ({
@@ -31,7 +37,7 @@
       metadata: {},
     })),
     failures: [],
-  } : undefined, { shouldMockEvents: true });
+  } : command==='load_editor_photo'?'/demo.jpg':undefined, { shouldMockEvents: true });
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;z-index:1000';
   document.body.append(host);
@@ -40,15 +46,26 @@
     const { default: App } = await import(`/src/App.tsx?current-canvas-batch=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2, 'Two photos were not restored');
-    const action = [...host.querySelectorAll('button')].find(button => button.getAttribute('aria-label')?.includes('将当前画布应用'));
-    t.assert(action, 'Current-canvas batch action is missing');
+    const button=text=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()===text);
+    t.assert(!button('应用画布'),'The duplicate canvas action is still visible');
+    const action = button('批量复制设置…');
+    t.assert(action, 'Unified batch copy action is missing');
     action.click();
     await t.frame();
+    t.assert(button('指定设置').getAttribute('aria-pressed')==='true','Opening copy settings unexpectedly replaces complete layouts by default');
+    button('整套画布').click();await t.frame();
+    t.assert(!host.querySelector('.batch-sync-fields')&&host.querySelector('.batch-copy-summary').textContent.includes('已锁定'),'Whole-canvas scope is unclear or still shows partial options');
+    button('取消').click();await t.frame();
+    t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath['second.jpg'].layers.find(layer=>layer.id==='brand').customValue==='SECOND ORIGINAL','Cancel copied a whole canvas');
+    action.click();await t.frame();button('整套画布').click();await t.frame();button('复制到 1 张照片').click();await t.frame();
     const session = JSON.parse(localStorage.getItem(key));
     const first = session.documentsByPath['first.jpg'].layers.find(layer => layer.id === 'brand').customValue;
     const second = session.documentsByPath['second.jpg'].layers.find(layer => layer.id === 'brand').customValue;
     t.assert(first === 'CURRENT UNSAVED' && second === 'CURRENT UNSAVED',
       `Batch action copied a saved template instead of the canvas: ${first}, ${second}`);
+    t.assert(JSON.stringify(session.documentsByPath['first.jpg'])===JSON.stringify(session.documentsByPath['second.jpg']),'Whole copy left extra/locked target elements or omitted current layout');
+    t.assert(session.templateIdsByPath['second.jpg']==='blur-bottom','Whole copy did not use the source template');
+    t.assert(JSON.stringify(session.cropsByPath)===JSON.stringify(crops)&&JSON.stringify(session.overridesByPath)===JSON.stringify(overrides),'Whole copy changed individual crops/rotations or manual values');
     const undo = host.querySelector('button[aria-label="撤销"]');
     t.assert(undo && !undo.disabled, 'Batch apply did not create an undo step');
     host.querySelectorAll('.photo-open-button')[1].click();
@@ -58,11 +75,13 @@
     const undone = JSON.parse(localStorage.getItem(key));
     t.assert(undone.documentsByPath['first.jpg'].layers.find(layer => layer.id === 'brand').customValue === 'CURRENT UNSAVED', 'Undo changed the source document');
     t.assert(undone.documentsByPath['second.jpg'].layers.find(layer => layer.id === 'brand').customValue === 'SECOND ORIGINAL', 'Undo did not restore the second document after switching photos');
+    t.assert(undone.templateIdsByPath['second.jpg']==='solid-white'&&undone.documentsByPath['second.jpg'].layers.some(layer=>layer.id==='target-only'&&layer.locked),'Undo lost target template or locked/extra elements');
     host.querySelector('button[aria-label="重做"]').click();
     await t.frame();
     const redone = JSON.parse(localStorage.getItem(key));
     t.assert(redone.documentsByPath['second.jpg'].layers.find(layer => layer.id === 'brand').customValue === 'CURRENT UNSAVED', 'Redo did not restore the batch operation');
-    return { copiedCurrentCanvas: true, targets: 2, undoAfterPhotoSwitch: true, redoBatch: true };
+    t.assert(redone.templateIdsByPath['second.jpg']==='blur-bottom'&&JSON.stringify(redone.cropsByPath)===JSON.stringify(crops),'Redo lost copied template or individual crops');
+    return { unifiedEntry:true, copiedCurrentCanvas: true, targets: 1, replacesLockedAndExtra:true,cropsAndManualValuesPreserved:true,undoAfterPhotoSwitch: true, redoBatch: true };
   } finally {
     root.unmount();
     host.remove();

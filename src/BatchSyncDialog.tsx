@@ -1,19 +1,38 @@
 import { useId, useState } from "react";
 import { Modal } from "./Modal";
+import { Segmented } from "./EditorControls";
 import { defaultBatchSyncOptions, type BatchSyncOptions } from "./batch-sync";
 
-export function BatchSyncDialog({count,hidden,selectedIds,onApply,onClose}:{count:number;hidden:number;selectedIds:string[];onApply:(options:BatchSyncOptions)=>void;onClose:()=>void}) {
+export function BatchSyncDialog({count,hidden,selectedIds,onApply,onApplyAll,onClose}:{count:number;hidden:number;selectedIds:string[];onApply:(options:BatchSyncOptions)=>void;onApplyAll:()=>void;onClose:()=>void}) {
   const title=useId(),[options,setOptions]=useState(defaultBatchSyncOptions),[selectionOnly,setSelectionOnly]=useState(false);
-  const fields:[keyof Omit<BatchSyncOptions,'layerIds'>,string][]=[['frame','相框外观与基础留白'],['regions','四边参数区'],['style','图层字体、字号、颜色与透明度'],['position','图层位置、方向与排版规则'],['content','图层文字内容与参数来源'],['visibility','图层显示状态'],['overrides','当前照片的手动参数覆盖值']];
+  const [mode,setMode]=useState<'custom'|'all'>('custom');
+  const fields:[keyof Omit<BatchSyncOptions,'layerIds'>,string,string][]=[
+    ['frame','相框外观','背景、留白、圆角、阴影和画布比例。'],
+    ['regions','四边文字区域','照片四边区域的开关、大小、边距和排版方向。'],
+    ['style','字体与外观','字体、字号、字重、颜色和透明度；图片签名只复制尺寸和透明度。'],
+    ['position','位置与排列','元素的位置、旋转方向，以及对齐和等间距规则。'],
+    ['content','文字内容与参数项','复制自定义文字、显示的参数（如 ISO、快门）；各照片的参数数值默认保留。'],
+    ['visibility','显示状态','让对应元素与当前照片保持相同的显示或隐藏状态。'],
+    ['overrides','手动填写的参数值','复制对应参数的手动填写值；当前照片没有手动值时，会清除其他照片中该参数的手动值。'],
+    ['addMissing','补上缺少的水印元素','其他照片没有对应元素时，新增完整元素，包括文字、样式和位置。'],
+    ['includeLocked','也修改已锁定的元素','允许以上设置应用到其他照片中已锁定的对应元素。'],
+  ];
   const patch=(key:keyof BatchSyncOptions,value:boolean)=>setOptions(current=>({...current,[key]:value}));
-  const canApply=fields.some(([key])=>options[key])||options.addMissing;
+  const canApply=mode==='all'||fields.some(([key])=>key!=='includeLocked'&&options[key]);
+  const choices=(items:typeof fields)=>items.map(([key,label,hint])=><label className="check-field" key={key}><input type="checkbox" aria-label={label} aria-describedby={`${title}-${key}-hint`} checked={!!options[key]} onChange={event=>patch(key,event.currentTarget.checked)} /><span><strong>{label}</strong><small id={`${title}-${key}-hint`}>{hint}</small></span></label>);
+  const selectionLabel=selectedIds.length?`仅复制选中的 ${selectedIds.length} 个水印元素`:'仅复制选中的水印元素';
   return <Modal onClose={onClose}><section className="compact-dialog batch-sync-dialog" role="dialog" aria-modal="true" aria-labelledby={title}>
-    <div className="compact-dialog-header"><h2 id={title}>选择同步内容</h2></div>
-    <div className="compact-dialog-body"><p>以当前画布为来源，同步到其他已勾选的 {count} 张照片。{hidden>0?`其中 ${hidden} 张在当前筛选外。`:''}各张照片的裁切与旋转保持原样。</p>
-      <fieldset className="batch-sync-fields"><legend>同步哪些内容</legend>{fields.map(([key,label])=><label className="check-field" key={key}><input type="checkbox" checked={!!options[key]} onChange={event=>patch(key,event.currentTarget.checked)} /><span>{label}</span></label>)}</fieldset>
-      <label className="check-field"><input type="checkbox" disabled={!selectedIds.length} checked={selectionOnly} onChange={event=>setSelectionOnly(event.currentTarget.checked)} /><span>只同步当前选中的 {selectedIds.length} 个图层</span></label>
-      <details><summary>未匹配与锁定图层</summary><label className="check-field"><input type="checkbox" checked={options.addMissing} onChange={event=>patch('addMissing',event.currentTarget.checked)} /><span>新增目标中缺少的来源图层</span></label><label className="check-field"><input type="checkbox" checked={options.includeLocked} onChange={event=>patch('includeLocked',event.currentTarget.checked)} /><span>允许同步到锁定图层</span></label></details>
-      <p className="field-hint">同一模板的对应图层会匹配；没有匹配的图层默认跳过。未勾选的内容保留各照片自己的设置，本次同步可一次撤销。</p>
-    </div><footer><button className="button secondary" type="button" onClick={onClose}>取消</button><button className="button primary" type="button" disabled={!canApply||count===0} onClick={()=>onApply({...options,...(selectionOnly?{layerIds:selectedIds}:{})})}>同步到 {count} 张照片</button></footer>
+    <div className="compact-dialog-header"><h2 id={title}>批量复制设置</h2></div>
+    <div className="compact-dialog-body"><p>将当前照片的设置复制到其他已勾选的 <strong>{count}</strong> 张照片。{hidden>0?`其中 ${hidden} 张在当前筛选外，也会参与复制。`:''}</p>
+      <Segmented label="复制方式" value={mode} options={[{value:'custom',label:'指定设置'},{value:'all',label:'整套画布'}]} onChange={setMode}/>
+      {mode==='all'?<div className="batch-copy-summary"><strong>完整复制当前编辑后的画布</strong><ul><li>相框、四边文字区域，以及全部水印的文字、样式、位置与排列。</li><li>替换其他照片的原有水印，包括已锁定或多出的元素。</li><li>其他照片改用当前照片的模板，已有裁切、旋转和手动参数值保留。</li></ul></div>:<>
+      <fieldset className="batch-sync-fields"><legend>相框与留白</legend>{choices(fields.slice(0,2))}</fieldset>
+      <fieldset className="batch-sync-fields"><legend>水印元素</legend><p>默认只修改能对应上的元素，通常是使用同一模板的照片。</p>{choices(fields.slice(2,6))}
+        <label className={`check-field ${selectedIds.length?'':'disabled'}`}><input type="checkbox" aria-label={selectionLabel} aria-describedby={`${title}-selection-hint`} disabled={!selectedIds.length} checked={selectionOnly} onChange={event=>setSelectionOnly(event.currentTarget.checked)} /><span><strong>{selectionLabel}</strong><small id={`${title}-selection-hint`}>{selectedIds.length?'只限制水印元素；上方勾选的相框与留白仍会复制。':'先在水印面板中选中元素，即可只复制这些元素的设置。'}</small></span></label>
+      </fieldset>
+      <details><summary>更多复制选项</summary>{choices(fields.slice(6))}</details>
+      </>}
+      <p className="field-hint">{mode==='all'?'整套画布会替换目标照片的排版，可一次撤销；原图保持不变。':'复制会覆盖勾选的对应设置，可一次撤销。各照片的裁切和旋转保持原样；锁定或找不到对应的元素默认跳过。'}</p>
+    </div><footer><button className="button secondary" type="button" onClick={onClose}>取消</button><button className="button primary" type="button" disabled={!canApply||count===0} onClick={()=>mode==='all'?onApplyAll():onApply({...options,...(selectionOnly?{layerIds:selectedIds}:{})})}>复制到 {count} 张照片</button></footer>
   </section></Modal>;
 }
