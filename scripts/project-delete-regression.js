@@ -58,7 +58,15 @@
   const recent = () => JSON.parse(localStorage.getItem(keys[1]));
   const decision = () => host.querySelector('.project-delete-dialog');
   const manager = async () => { host.querySelector('[aria-label="项目管理"]').click(); await t.waitFor(() => host.querySelector('.project-dialog'), 'Project manager missing'); };
-  const request = async name => { host.querySelector(`[aria-label="删除项目文件 ${name}"]`).click(); await t.waitFor(decision, 'Delete confirmation missing'); };
+  const menu = async label => {
+    const trigger=host.querySelector(`summary[aria-label="${label}"]`);trigger.focus();trigger.click();await t.frame();
+    const details=trigger.closest('details');t.assert(details.open,'Project menu did not open');
+    const bounds=details.querySelector('.project-menu-options').getBoundingClientRect();
+    t.assert(bounds.left>=0&&bounds.right<=innerWidth&&bounds.top>=0&&bounds.bottom<=innerHeight,'Project menu overflows the window');
+    return trigger;
+  };
+  const request = async name => { await menu(`项目操作 ${name}`);host.querySelector(`[aria-label="删除项目文件 ${name}"]`).click(); await t.waitFor(decision, 'Delete confirmation missing'); };
+  const requestCurrent = async () => { await menu('当前项目更多操作');host.querySelector('[aria-label="删除当前项目文件"]').click(); await t.waitFor(decision, 'Current project delete confirmation missing'); };
   const finishDelete = async () => { await t.waitFor(() => !decision() && host.querySelector('.project-dialog').getAttribute('aria-busy') === 'false', 'Delete did not finish'); };
   try {
     const { default: App } = await import(`/src/App.tsx?project-delete=${Date.now()}`);
@@ -71,7 +79,24 @@
     t.assert(editedX !== design.layers[0].x, 'Fixture failed to create an undoable edit');
     const before = await projectDigest(session()), beforeSession = localStorage.getItem(keys[0]);
     await manager();
-    host.querySelector('[aria-label="移除最近项目记录 项目 C"]').click(); await t.frame();
+    const currentRow=host.querySelector('[aria-label="打开最近项目 项目 A"]').closest('.recent-project-row');
+    t.assert(currentRow.textContent.includes('当前项目')&&!currentRow.querySelector('.project-delete-action'),'Current project has duplicate delete entries');
+    t.assert(button('保存项目').getClientRects().length&&button('另存项目').getClientRects().length&&button('打开项目文件').getClientRects().length,'Frequent project actions are hidden in a menu');
+    let trigger=await menu('项目操作 项目 C');
+    trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));await t.frame();
+    t.assert(document.activeElement===host.querySelector('[aria-label="从最近列表移除 项目 C"]'),'Menu arrow navigation did not focus the first action');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await t.frame();
+    t.assert(!trigger.closest('details').open&&document.activeElement===trigger&&host.querySelector('.project-dialog'),'Escape did not close only the menu and return focus');
+    await menu('项目操作 项目 C');host.querySelector('[aria-label="项目名称"]').focus();await t.frame();
+    t.assert(!trigger.closest('details').open,'Focus outside left a stale project menu open');
+    await menu('项目操作 项目 C');trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));await t.frame();
+    host.querySelector('.project-section-heading h3').dispatchEvent(new Event('pointerdown',{bubbles:true}));await t.frame();
+    t.assert(!trigger.closest('details').open&&document.activeElement===trigger,'Clicking empty space left focus in a hidden menu');
+    await menu('项目操作 项目 C');await menu('当前项目更多操作');
+    t.assert(host.querySelectorAll('.project-menu[open]').length===1,'Project menus are not exclusive');
+    host.querySelector('[aria-label="项目名称"]').dispatchEvent(new Event('pointerdown',{bubbles:true}));await t.frame();
+    t.assert(!host.querySelector('.project-menu[open]'),'Click outside did not close the project menu');
+    await menu('项目操作 项目 C');host.querySelector('[aria-label="从最近列表移除 项目 C"]').click(); await t.frame();
     t.assert(disk.has(fileC) && deletions.length === 0 && !recent().some(item => item.path === fileC), 'Removing a recent entry deleted a disk file');
     await request('项目 B');
     t.assert(deletions.length === 0 && disk.has(fileB), 'File deleted before confirmation');
@@ -79,6 +104,7 @@
     t.assert(document.activeElement === button('取消删除'), 'Delete confirmation did not focus Cancel');
     button('取消删除').click(); await t.frame();
     t.assert(!decision() && deletions.length === 0 && localStorage.getItem(keys[0]) === beforeSession, 'Cancel changed the file or current edits');
+    t.assert(document.activeElement===host.querySelector('summary[aria-label="项目操作 项目 B"]'),'Cancel did not return focus to the visible project menu trigger');
     await request('项目 B'); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await t.frame();
     t.assert(!decision() && host.querySelector('.project-dialog') && deletions.length === 0, 'Escape deleted the file or closed the project manager');
     await request('项目 B'); failDelete = true; host.querySelector('[aria-label="确认删除项目文件"]').click();
@@ -90,7 +116,9 @@
     await request('失效项目'); host.querySelector('[aria-label="确认删除项目文件"]').click(); await finishDelete();
     t.assert(!recent().some(item => item.path === missingFile) && host.querySelector('.project-feedback').textContent.includes('已不存在'), 'Missing project did not clear its stale entry');
     t.change(host.querySelector('[aria-label="项目名称"]'), '项目 A 草稿'); await t.frame();
-    host.querySelector('[aria-label="删除当前项目文件"]').click(); await t.waitFor(decision, 'Current project delete confirmation missing');
+    await menu('项目操作 项目 A');host.querySelector('[aria-label="从最近列表移除 项目 A"]').click();await t.frame();
+    t.assert(!recent().some(item=>item.path===fileA)&&disk.has(fileA),'Removing the current recent entry deleted the file');
+    await requestCurrent();
     failDelete = true; host.querySelector('[aria-label="确认删除项目文件"]').click();
     await t.waitFor(() => decision()?.querySelector('[role="alert"]')?.textContent.includes('Test access denied'), 'Current delete failure missing');
     t.assert(disk.has(fileA) && session().projectInfo.path === fileA && await projectDigest(session()) === before, 'Failed current delete detached or discarded work');
@@ -123,7 +151,7 @@
     t.assert(writes.length === 1 && writes[0] === newFile && !disk.has(fileA) && saved.session.documentsByPath[path].layers[0].x === editedX && saved.session.documentsByPath[missing], 'Resave lost current or missing-original edits or recreated the deleted file');
     t.assert(session().projectInfo.path === newFile && saved.name === '项目 A 草稿', 'Resave did not attach the new project file');
     const resaved = await projectDigest(session()); disk.delete(newFile);
-    await manager(); host.querySelector('[aria-label="删除当前项目文件"]').click(); await t.waitFor(decision, 'Missing current project confirmation missing');
+    await manager(); await requestCurrent();
     host.querySelector('[aria-label="确认删除项目文件"]').click(); await finishDelete();
     t.assert(session().projectInfo.path === '' && await projectDigest(session()) === resaved, 'Missing current file did not detach safely');
     return { cancelAndEscapeSafe: true, cancelFocusedByDefault: true, removeRecentKeepsFile: true, failedDeleteKeepsFileAndState: true, retryDelete: true, unrelatedProjectUnaffected: true, missingRecordsCleaned: true, busyDeleteNotDuplicated: true, currentEditsAndNameDraftPreserved: true, missingOriginalsAndEditsPreserved: true, undoRedoPreserved: true, restartKeepsDetachedSession: true, resaveRequiresNewLocation: true, missingCurrentDetaches: true };

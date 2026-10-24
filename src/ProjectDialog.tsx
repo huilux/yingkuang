@@ -1,7 +1,7 @@
 import type { projectDependencies } from "./project-migration";
 import type { PhotoAsset } from "./types";
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { ArrowSquareOut, CheckCircle, FilePlus, FloppyDisk, FolderOpen, Trash, WarningCircle, X } from "@phosphor-icons/react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ArrowSquareOut, CheckCircle, DotsThree, FilePlus, FloppyDisk, FolderOpen, Trash, WarningCircle, X } from "@phosphor-icons/react";
 import { Modal } from "./Modal";
 import type { ProjectInfo } from "./session-storage";
 import type { RecentProject } from "./project-files";
@@ -39,6 +39,38 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
   const [deleteError, setDeleteError] = useState("");
   const deleteRunning = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      if (!(event.target instanceof Node)) return;
+      dialog.current?.querySelectorAll<HTMLDetailsElement>(".project-menu[open]").forEach(menu => {
+        if (!menu.closest("[inert]") && !menu.contains(event.target as Node)) {
+          menu.open = false;
+          if (menu.contains(document.activeElement)) menu.querySelector("summary")?.focus({ preventScroll: true });
+        }
+      });
+    };
+    const closeOnMove = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".project-menu-options")) return;
+      dialog.current?.querySelectorAll<HTMLDetailsElement>(".project-menu[open]").forEach(menu => {
+        menu.open = false;
+        if (menu.contains(document.activeElement)) menu.querySelector("summary")?.focus({ preventScroll: true });
+      });
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("scroll", closeOnMove, true);
+    window.addEventListener("resize", closeOnMove);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+      document.removeEventListener("scroll", closeOnMove, true);
+      window.removeEventListener("resize", closeOnMove);
+    };
+  }, []);
+  useEffect(() => {
+    if (busy) dialog.current?.querySelectorAll<HTMLDetailsElement>(".project-menu[open]").forEach(menu => { menu.open = false; });
+  }, [busy]);
   useLayoutEffect(() => {
     setName(project?.name ?? "");
     setCreating(false);
@@ -47,7 +79,7 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
   useLayoutEffect(() => {
     const input = nameInput.current;
     if (!busy && input && !input.closest('[inert]') && (creating || !input.closest('[role="dialog"]')?.contains(document.activeElement))) input.focus();
-  }, [busy, creating]);
+  }, [busy, creating, pendingDelete, project?.path]);
   const missingFonts = dependencies.customFonts.filter(font => !font.available).length;
   const missingProfile = dependencies.personalFields.filter(field => !field.available).length;
   const needsAttention = dependencies.missingOriginals + missingFonts + missingProfile;
@@ -68,9 +100,54 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
     catch (error) { setDeleteError(error instanceof Error ? error.message : String(error)); }
     finally { deleteRunning.current = false; }
   }
+  function projectMenu(item: { path: string; name: string }, current: boolean, removable: boolean) {
+    return <details className="project-menu" onToggle={event => {
+      const menu = event.currentTarget;
+      if (!menu.open) return;
+      if (busy) { menu.open = false; return; }
+      dialog.current?.querySelectorAll<HTMLDetailsElement>(".project-menu[open]").forEach(other => { if (other !== menu) other.open = false; });
+      const bounds = menu.querySelector("summary")!.getBoundingClientRect();
+      const options = menu.querySelector<HTMLElement>(".project-menu-options")!;
+      const width = Math.min(256, innerWidth - 32), height = options.scrollHeight;
+      const below = innerHeight - bounds.bottom - 16, above = bounds.top - 16;
+      const upward = below < height && above > below;
+      const maxHeight = Math.max(36, upward ? above : below);
+      menu.style.setProperty("--project-menu-left", `${Math.max(16, Math.min(bounds.right - width, innerWidth - width - 16))}px`);
+      menu.style.setProperty("--project-menu-top", `${upward ? bounds.top - Math.min(height, maxHeight) - 4 : bounds.bottom + 4}px`);
+      menu.style.setProperty("--project-menu-height", `${maxHeight}px`);
+    }} onKeyDown={event => {
+      if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
+      const menu = event.currentTarget, trigger = menu.querySelector("summary");
+      if (event.key === "Escape" && menu.open) {
+        event.preventDefault(); event.stopPropagation(); menu.open = false; trigger?.focus();
+      } else if (!busy && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        event.preventDefault(); event.stopPropagation(); menu.open = true;
+        const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : index < 0 ? event.key === "ArrowDown" ? 0 : buttons.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+        buttons[next]?.focus();
+      }
+    }}>
+      <summary aria-label={removable ? `项目操作 ${item.name}` : "当前项目更多操作"} title={removable ? "项目操作" : "当前项目更多操作"} aria-disabled={busy} tabIndex={busy ? -1 : 0} onClick={event => { if (busy) event.preventDefault(); }}><DotsThree aria-hidden="true" /></summary>
+      <div className="project-menu-options">
+        {removable && <button type="button" disabled={busy} aria-label={`从最近列表移除 ${item.name}`} onClick={event => {
+          const menu = event.currentTarget.closest("details")!;
+          menu.open = false;
+          nameInput.current?.focus({ preventScroll: true });
+          onRemoveRecent(item.path);
+        }}><X aria-hidden="true" />从最近列表移除</button>}
+        {(!current || !removable) && <button type="button" className="project-delete-action" disabled={busy} aria-label={current ? "删除当前项目文件" : `删除项目文件 ${item.name}`} onClick={event => {
+          const menu = event.currentTarget.closest("details")!;
+          menu.open = false;
+          menu.querySelector("summary")?.focus({ preventScroll: true });
+          requestDelete(item);
+        }}><Trash aria-hidden="true" />删除项目文件</button>}
+      </div>
+    </details>;
+  }
 
   return <><Modal className="modal-backdrop project-modal-backdrop" onClose={busy ? undefined : onClose}>
-    <section className="compact-dialog project-dialog" role="dialog" aria-modal="true" aria-labelledby={title} aria-busy={busy}>
+    <section ref={dialog} className="compact-dialog project-dialog" role="dialog" aria-modal="true" aria-labelledby={title} aria-busy={busy}>
       <div className="compact-dialog-header">
         <div><h2 id={title}>项目管理</h2><span>{state}</span></div>
         <button className="icon-button quiet" type="button" aria-label="关闭项目窗口" disabled={busy} onClick={onClose}><X /></button>
@@ -93,7 +170,7 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
               <div className="project-actions">
                 <button className="button primary" type="submit" disabled={busy}><FloppyDisk />{creating ? "创建项目" : "保存项目"}</button>
                 {creating ? <button className="button secondary" type="button" disabled={busy} onClick={() => setCreating(false)}>取消新建</button> : <button className="button secondary" type="button" disabled={busy} onClick={() => onSave(name.trim() || "未命名项目", true)}>另存项目</button>}
-                {!creating && project?.path && <button className="button secondary project-delete-action" type="button" aria-label="删除当前项目文件" disabled={busy} onClick={() => requestDelete(project)}><Trash />删除项目文件</button>}
+                {!creating && project?.path && projectMenu(project, true, false)}
               </div>
             </form>
           </section>
@@ -123,11 +200,8 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
         <aside className="recent-projects" aria-label="最近项目">
           <div className="project-section-heading"><h3>最近项目</h3><span>{recent.length}</span></div>
           {recent.length ? recent.map(item => <div className="recent-project-row" key={item.path}>
-            <button type="button" disabled={busy} aria-label={`打开最近项目 ${item.name}`} onClick={() => onOpen(item.path)}><strong title={item.name}>{item.name}</strong><small title={item.path}>{item.path}</small></button>
-            <div className="recent-project-actions">
-              <button className="icon-button quiet" type="button" disabled={busy} aria-label={`移除最近项目记录 ${item.name}`} title="仅移除记录，保留项目文件" onClick={() => onRemoveRecent(item.path)}><X /></button>
-              <button className="icon-button quiet project-delete-action" type="button" disabled={busy} aria-label={`删除项目文件 ${item.name}`} title="删除磁盘上的项目文件" onClick={() => requestDelete(item)}><Trash /></button>
-            </div>
+            <button type="button" disabled={busy} aria-label={`打开最近项目 ${item.name}`} onClick={() => onOpen(item.path)}><strong title={item.name}>{item.name}</strong>{item.path === project?.path && <span className="recent-project-current">当前项目</span>}<small title={item.path}>{item.path}</small></button>
+            {projectMenu(item, item.path === project?.path, true)}
           </div>) : <p className="project-recent-empty">保存或打开项目后，会在这里显示最近记录。</p>}
         </aside>
       </div>

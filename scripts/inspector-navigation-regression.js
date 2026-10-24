@@ -32,7 +32,8 @@
     const sizeBounds=host.querySelector('[aria-label="字号数值"]').getBoundingClientRect();
     t.assert(sizeBounds.bottom<=host.querySelector('.selected-layer-panel').getBoundingClientRect().bottom,'Frequent text properties are below the viewport');
     t.assert(!host.querySelector('.coordinate-readout')&&!host.querySelector('[aria-label="等间距分布"]'),'Single selection exposes duplicate coordinates or distribution actions');
-    await page('排版');t.assert(visible('[aria-label="X 坐标"]')&&!visible('[aria-label="字号数值"]'),'Layout page did not replace common properties');
+    await page('排版');t.assert(visible('[aria-label="X 坐标"]')&&!visible('[aria-label="字号数值"]'),'Layout did not directly expose precision controls');
+    t.assert(!host.querySelector('.watermark-more-layout')&&visible('[aria-label="等分定位"]'),'Layout still hides fraction positions in a disclosure');
     const key=async key=>{document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));await t.frame();};
     await key('ArrowRight');t.assert(document.activeElement.textContent==='常用','Arrow navigation did not wrap');
     await key('End');t.assert(document.activeElement.textContent==='排版','End did not focus layout');
@@ -65,7 +66,7 @@
     host.querySelector('[aria-label="显示导航15"]').click();await t.frame();
     t.assert(visible('[aria-label="等间距分布"]'),'Restoring visibility did not restore distribution');
     host.querySelector('[aria-label="选择图层 导航17"]').click();await t.frame();
-    t.assert(![...host.querySelector('select[aria-label="对齐参照"]').options].some(option=>option.value==='selection'),'Single selection retains the selection reference');
+    t.assert(![...host.querySelector('select[aria-label="对齐到"]').options].some(option=>option.value==='selection'),'Single selection retains the selection reference');
     host.querySelector('[aria-label="选择图层 导航15"]').click();await t.frame();await page('常用');
     t.assert(!host.querySelector('.smart-text-controls').open&&visible('.inspector-property-page [role="alert"]'),'Collapsed advanced options conceal text errors');
     t.assert(!button('恢复原值'),'Unmodified metadata exposes a reset action');

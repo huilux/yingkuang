@@ -3,14 +3,14 @@ import { isProfileSource } from "./personal-profile";
 import { FontPicker } from "./FontPicker";
 import { SelectControl } from "./SelectControl";
 import { useId, useRef, useState } from "react";
-import { AlignCenterHorizontal, AlignCenterVertical, LockSimple, LockSimpleOpen, Trash } from "@phosphor-icons/react";
+import { LockSimple, LockSimpleOpen, Trash } from "@phosphor-icons/react";
 import { selectedGroup, selectionLocked } from "./layer-groups";
 import { calculateGeometry, metadataOptionForSource, metadataValue, resolveLayerText } from "./editor-model";
 import { isVisible, regionNames } from "./canvas-camera";
 import { SliderRow, Segmented } from "./EditorControls";
 import { NumericInput } from "./NumericInput";
 import { DistributionControls } from "./DistributionControls";
-import { canPositionAlongAxis, positionPatch, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
+import { arrangementAxis, canPositionAlongAxis, positionPatch, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
 import type { EditorDocument, LayerSource, PhotoAsset, RegionId, WatermarkLayer } from "./types";
 
 // Coordinate percentages become f32 normalized positions in the native renderer.
@@ -36,14 +36,18 @@ type Props = {
 };
 
 export function LayerInspector({ document: design, photo, selectedIds, onOpenProfile, editingGroupId, onGroup, onUngroup, onEditGroup, onPatch, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
-  const [reference, setReference] = useState<AlignReference | "region">("region");
+  const [singleReference, setSingleReference] = useState<AlignReference | "region">("region");
+  const [multipleReference, setMultipleReference] = useState<AlignReference | "region">("selection");
   const [propertyTab, setPropertyTab] = useState<"common" | "layout">("common");
+  const [division, setDivision] = useState<"2" | "3" | "4" | "5">("3");
   const propertyId=useId();
+  const divisionHelpId = useId();
   const propertyPanel=useRef<HTMLElement>(null);
-  const lineHelpId = useId();
   const layers = design.layers.filter(layer => selectedIds.includes(layer.id));
   const first = layers[0];
   const single = layers.length === 1;
+  const reference = single ? singleReference : multipleReference;
+  const setReference = single ? setSingleReference : setMultipleReference;
   const allImages = layers.length > 0 && layers.every(layer=>layer.source === "signatureImage");
   const textLayers = layers.filter(layer=>layer.source !== "signatureImage");
   const styleLayer = textLayers[0] ?? first;
@@ -58,14 +62,16 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
   const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.filter(layer=>allImages || layer.source !== "signatureImage" || !Object.keys(values).every(textStyle)).map(layer => ({ id: layer.id, patch: values })), record);
   const geometry = photo ? calculateGeometry(photo, design) : null;
   const available = (id: RegionId) => id === "canvas" || (design.regions[id].enabled && !!geometry && geometry.regions[id].width >= 1 && geometry.regions[id].height >= 1);
-  const effectiveReference = single && reference === "selection" ? "region" : reference;
-  const actualReference = effectiveReference === "region" ? (mixed("region") ? "canvas" : first?.region ?? "canvas") : effectiveReference;
+  const actualReference = reference === "region" ? (mixed("region") ? "canvas" : first?.region ?? "canvas") : reference;
   const canArrange = layers.length > 0 && layers.every(layer => isVisible(layer, design.regions)) && (actualReference === "photo" || actualReference === "selection" || available(actualReference));
-  const visibleSelection = layers.length >= 2 && layers.every(layer => isVisible(layer, design.regions));
-  const canAlignRow = visibleSelection && !!geometry && canPositionAlongAxis("y", layers, geometry);
-  const canAlignColumn = visibleSelection && !!geometry && canPositionAlongAxis("x", layers, geometry);
-  const lineNotice = !visibleSelection ? "隐藏元素或关闭区域中的元素无法参与对齐。" : !canAlignRow || !canAlignColumn ? "所属区域空间不足，请增加留白或区域额外空间。" : "";
-  const verticalThirds = actualReference === "left" || actualReference === "right";
+  const canArrangeAction = (action: ArrangeAction) => canArrange && !!geometry && canPositionAlongAxis(arrangementAxis(action, actualReference), layers, geometry);
+  const divisionColumns = actualReference === "left" || actualReference === "right";
+  const divisionActions = {
+    "2": [divisionColumns ? "center-x" : "center-y"],
+    "3": ["third-1", "third-2"],
+    "4": ["quarter-1", "quarter-2", "quarter-3"],
+    "5": ["fifth-1", "fifth-2", "fifth-3", "fifth-4"],
+  } as const;
   const arrange = (action: ArrangeAction) => onArrange(action, actualReference);
   const selectedSource = single && first.source !== "custom" ? metadataOptionForSource(first.source) : null;
   function selectPropertyTab(tab: "common" | "layout") {
@@ -147,46 +153,42 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
           {single && first.source !== "signatureImage" && <TextOptionsControls key={first.id} layer={first} photo={photo} onChange={textOptions => patch({ textOptions })} />}
         </div>
         <div className="inspector-property-page" id={`${propertyId}-layout`} role="tabpanel" aria-labelledby={`${propertyId}-layout-tab`} hidden={propertyTab !== "layout"} tabIndex={0}>
-          <label className="field"><span>所属区域</span><SelectControl aria-label="所属区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>
+          <label className="field alignment-target-field"><span>放置区域</span><SelectControl aria-label="放置区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>
             {mixed("region") && <option value="" disabled>多个区域</option>}
-            {(Object.keys(regionNames) as RegionId[]).map(id => <option key={id} value={id} disabled={!available(id)}>{regionNames[id]}{id !== "canvas" && !design.regions[id].enabled ? "（未启用）" : ""}</option>)}
+            {(Object.keys(regionNames) as RegionId[]).map(id => <option key={id} value={id} disabled={!available(id)}>{`${regionNames[id]}${id !== "canvas" && !design.regions[id].enabled ? "（未启用）" : ""}`}</option>)}
           </SelectControl></label>
-          {!single && <fieldset className="line-alignment-controls" aria-describedby={lineNotice ? lineHelpId : undefined}>
-            <legend>元素互相对齐</legend>
-            <div className="align-grid line-alignment-actions">
-              <button type="button" disabled={!canAlignRow} title="统一纵向中心，保留每个元素的横向位置和样式" onClick={() => onArrange("center-y", "selection")}><AlignCenterVertical aria-hidden="true" />对齐成一行</button>
-              <button type="button" disabled={!canAlignColumn} title="统一横向中心，保留每个元素的纵向位置和样式" onClick={() => onArrange("center-x", "selection")}><AlignCenterHorizontal aria-hidden="true" />对齐成一列</button>
-            </div>
-            {lineNotice && <p className="selection-note" id={lineHelpId}>{lineNotice}</p>}
-          </fieldset>}
-          <label className="field"><span>对齐参照</span><SelectControl aria-label="对齐参照" value={effectiveReference} onChange={event => setReference(event.currentTarget.value as AlignReference | "region")}>
-            <option value="region">所属区域{mixed("region") ? "（当前为画布）" : ""}</option>
+          <label className="field alignment-target-field"><span>对齐到</span><SelectControl aria-label="对齐到" value={reference} onChange={event => setReference(event.currentTarget.value as AlignReference | "region")}>
             {!single && <option value="selection">所选元素</option>}
+            <option value="region">{`所属区域${mixed("region") ? "（当前为画布）" : ""}`}</option>
             <option value="canvas">整个画布</option><option value="photo">照片</option>
             {(["top", "bottom", "left", "right"] as const).map(id => <option key={id} value={id} disabled={!available(id)}>{regionNames[id]}</option>)}
           </SelectControl></label>
+          <p className="selection-note">{reference === "selection" ? "按选区边界或中心线逐项对齐。" : single ? "将元素定位到所选参照。" : "整组定位，保留内部间距。"}</p>
           <div className="align-grid basic-alignment-actions" role="group" aria-label="基础对齐">
-            {([["left", "左对齐"], ["center-x", "水平居中"], ["right", "右对齐"], ["top", "顶部对齐"], ["center-y", "垂直居中"], ["bottom", "底部对齐"]] as const).map(([action, label]) => <button key={action} type="button" disabled={!canArrange} onClick={() => arrange(action)}>{label}</button>)}
+            {([["left", "左对齐"], ["top", "顶部对齐"], ["center-x", reference === "selection" ? "对齐成一列" : "水平居中"], ["center-y", reference === "selection" ? "对齐成一行" : "垂直居中"], ["right", "右对齐"], ["bottom", "底部对齐"]] as const).map(([action, label]) => <button key={action} type="button" disabled={!canArrangeAction(action)} onClick={() => arrange(action)}>{label}</button>)}
           </div>
           {!canArrange && <p className="selection-note">隐藏元素或关闭的区域不参与画布排版。</p>}
-          {!single && effectiveReference === "selection" && <p className="selection-note">逐项对齐到选区边界。</p>}
-          {layers.length >= 3 && canArrange && <div className="align-grid" role="group" aria-label="等间距分布">
-            <button type="button" title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-x")}>横向等间距</button>
-            <button type="button" title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-y")}>纵向等间距</button>
-          </div>}
-          {!single && <DistributionControls key={`${photo.id}:${[...selectedIds].sort().join(",")}`} document={design} photo={photo} ids={selectedIds} onRange={onRange} onClear={onClearRange} onStart={onStart} onEnd={onEnd} />}
+          {canArrange && (!canArrangeAction("center-x") || !canArrangeAction("center-y")) && <p className="selection-note">放置区域空间不足，请增加留白或区域额外空间。</p>}
           {single && <>
             <div className="coordinate-inputs">
               <label>X · 区域 %<NumericInput key={`${first.id}-x`} label="X 坐标" isValid={isValidCoordinate} value={Number((first.x * 100).toFixed(2))} step={0.1} onCommit={value => patch({ x: value / 100 })} /></label>
               <label>Y · 区域 %<NumericInput key={`${first.id}-y`} label="Y 坐标" isValid={isValidCoordinate} value={Number((first.y * 100).toFixed(2))} step={0.1} onCommit={value => patch({ y: value / 100 })} /></label>
             </div>
-            {(first.x < 0 || first.x > 1 || first.y < 0 || first.y > 1) && <p className="selection-note">元素已移出所属区域，可对齐居中找回。</p>}
+            {(first.x < 0 || first.x > 1 || first.y < 0 || first.y > 1) && <p className="selection-note">元素已移出放置区域，可对齐居中找回。</p>}
           </>}
+          <label className="field alignment-target-field"><span>等分定位</span><SelectControl aria-label="等分定位" aria-describedby={reference === "selection" ? divisionHelpId : undefined} disabled={reference === "selection"} value={division} onChange={event => setDivision(event.currentTarget.value as typeof division)}>
+            {([["2", "二"], ["3", "三"], ["4", "四"], ["5", "五"]] as const).map(([value, label]) => <option key={value} value={value}>{`${label}等分${divisionColumns ? "列" : "行"}`}</option>)}
+          </SelectControl></label>
+          <div className="align-grid division-alignment-actions" role="group" aria-label={`${divisionColumns ? "水平" : "垂直"}等分点`} style={{ gridTemplateColumns: `repeat(${divisionActions[division].length}, minmax(0, 1fr))` }}>
+            {divisionActions[division].map((action, index) => <button key={action} type="button" title={`第 ${index + 1} ${divisionColumns ? "列" : "行"} · ${index + 1}/${division}`} aria-label={`定位到第 ${index + 1} ${divisionColumns ? "列" : "行"} · ${index + 1}/${division}`} aria-describedby={reference === "selection" ? divisionHelpId : undefined} disabled={reference === "selection" || !canArrangeAction(action)} onClick={() => arrange(action)}>{index + 1}/{division}</button>)}
+          </div>
+          {reference === "selection" && <p id={divisionHelpId} className="selection-note">等分定位需先将“对齐到”切换为照片、画布或参数区。</p>}
+          {layers.length >= 3 && canArrange && <div className="align-grid" role="group" aria-label="等间距分布">
+            <button type="button" disabled={!canArrangeAction("distribute-x")} title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-x")}>横向等间距</button>
+            <button type="button" disabled={!canArrangeAction("distribute-y")} title="保持两端位置，均分文字边界间的空隙" onClick={() => arrange("distribute-y")}>纵向等间距</button>
+          </div>}
+          {!single && <DistributionControls key={`${photo.id}:${[...selectedIds].sort().join(",")}`} document={design} photo={photo} ids={selectedIds} onRange={onRange} onClear={onClearRange} onStart={onStart} onEnd={onEnd} />}
           <Segmented label="旋转" value={mixed("rotation") ? "" : String(first.rotation)} options={[{ value: "0", label: "不旋转" }, { value: "-90", label: "左转" }, { value: "90", label: "右转" }]} onChange={value => patch({ rotation: Number(value) as WatermarkLayer["rotation"] })} />
-          <details className="watermark-more-layout"><summary>更多排版</summary><div className="align-grid">
-            <button type="button" disabled={!canArrange} onClick={() => arrange("third-1")}>第 1 {verticalThirds ? "列" : "行"} · 1/3</button>
-            <button type="button" disabled={!canArrange} onClick={() => arrange("third-2")}>第 2 {verticalThirds ? "列" : "行"} · 2/3</button>
-          </div></details>
         </div>
       </fieldset>
     </section> : <section className="inspector-section muted-section"><strong>选择水印元素</strong><p>点击画布或左侧元素列表开始编辑。按住 Shift 点选可多选，也可通过左侧「添加水印」新增文字、参数或签名。</p></section>}

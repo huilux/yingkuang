@@ -112,7 +112,7 @@ export type DistributionRange = { reference: RegionId | "photo"; ratio: number; 
 export type DistributionRule = { axis: "x" | "y"; layerIds: string[]; range?: DistributionRange };
 
 export type AlignmentRule = {
-  action: "left" | "center-x" | "right" | "top" | "center-y" | "bottom" | "third-1" | "third-2";
+  action: "left" | "center-x" | "right" | "top" | "center-y" | "bottom" | "third-1" | "third-2" | "quarter-1" | "quarter-2" | "quarter-3" | "fifth-1" | "fifth-2" | "fifth-3" | "fifth-4";
   reference: RegionId | "photo" | "selection";
   layerIds: string[];
 };

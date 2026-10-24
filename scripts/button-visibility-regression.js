@@ -6,7 +6,7 @@
   const {default:React}=await import(resource('react')),{default:{createRoot}}=await import(resource('react-dom_client'));
   const {createDefaultDocument}=await import('/src/editor-model.ts');
   const {CloseDialog}=await import('/src/CloseDialog.tsx');
-  const keys=['yingkuang-session-v2','yingkuang-ui-preferences-v1','yingkuang-personal-profile-v1'],saved=keys.map(key=>[key,localStorage.getItem(key)]);
+  const keys=['yingkuang-session-v2','yingkuang-ui-preferences-v1','yingkuang-personal-profile-v1','yingkuang-recent-projects-v1'],saved=keys.map(key=>[key,localStorage.getItem(key)]);
   const theme=document.documentElement.getAttribute('data-theme'),failures=[],counts={};
   const photos=Array.from({length:2},(_,i)=>({id:`visibility-${i}`,path:`visibility-${i}.jpg`,fileName:`visibility-${i}.jpg`,width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}}));
   const design=createDefaultDocument();delete design.alignments;delete design.distributions;
@@ -65,7 +65,8 @@
     const {default:App}=await import(`/src/App.tsx?button-visibility=${Date.now()}`);
     for(const scale of [1,1.15,1.3])for(const mode of ['dark','light']){
       context=`${innerWidth}×${innerHeight}/${scale}/${mode}`;document.documentElement.dataset.theme=mode;
-      localStorage.setItem(keys[0],JSON.stringify({paths:photos.map(photo=>photo.path),activePath:photos[0].path,checkedPaths:photos.map(photo=>photo.path),documentsByPath:Object.fromEntries(photos.map(photo=>[photo.path,design])),exportSettings:{directory:'/output',range:'selected'}}));
+      localStorage.setItem(keys[0],JSON.stringify({paths:photos.map(photo=>photo.path),activePath:photos[0].path,checkedPaths:photos.map(photo=>photo.path),documentsByPath:Object.fromEntries(photos.map(photo=>[photo.path,design])),exportSettings:{directory:'/output',range:'selected'},projectInfo:{id:'visibility-project',name:'当前测试项目',path:'/projects/current.yingkuang.json'}}));
+      localStorage.setItem(keys[3],JSON.stringify([{path:'/projects/current.yingkuang.json',name:'当前测试项目',openedAt:2},{path:'/projects/other.yingkuang.json',name:'其他测试项目',openedAt:1}]));
       localStorage.setItem(keys[1],JSON.stringify({version:1,textScale:scale,libraryVisible:true,inspectorVisible:true,libraryWidth:180,inspectorWidth:280}));
       localStorage.removeItem(keys[2]);
       root.render(React.createElement(App,{key:context}));await t.waitFor(()=>host.querySelectorAll('.photo-row').length===2&&!host.querySelector('[aria-label="项目管理"]').disabled,'Visibility app did not restore');
@@ -77,13 +78,24 @@
       await click(host.querySelector('.library-batch-button'));scan('batch copy');await click(button('整套画布'));scan('whole canvas');await click(button('取消'));
       await click(host.querySelector('#tab-watermark'));await click(host.querySelector('.selection-toolbar button'));
       scan('watermark common');await t.watermarkPage(host,'排版');scan('watermark layout');
+      check(host.querySelector('.basic-alignment-actions').getBoundingClientRect().bottom<=host.querySelector('.selected-layer-panel').getBoundingClientRect().bottom+1,'Frequent alignment buttons require scrolling');
+      const distributionStyle=getComputedStyle(host.querySelector('.distribution-controls'));
+      check(distributionStyle.backgroundColor==='rgba(0, 0, 0, 0)'&&parseFloat(distributionStyle.borderTopWidth)===0,'Distribution has a separate card background or border');
+      await click(host.querySelector('[aria-label="选择图层 元素 1"]'));await t.watermarkPage(host,'排版');scan('single watermark layout');
+      check(!host.querySelector('.watermark-more-layout'),'Redundant more-layout disclosure remains');
+      for(const count of ['2','3','4','5']){const select=host.querySelector('select[aria-label="等分定位"]');select.value=count;select.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();scan(`fraction positions ${count}`);}
       await click(button('添加水印'));scan('watermark picker');await click(host.querySelector('[aria-label="关闭参数选择"]'));
       await click(button('裁切与旋转'));await t.waitFor(()=>host.querySelector('.crop-dialog'),'Visibility crop missing');scan('crop');await click(host.querySelector('[aria-label="取消裁切"]'));
       await t.openExport(host,'selected');scan('export');await click(button('管理预设'));scan('export preset management');
       await click(host.querySelector('.export-compression summary'));scan('compression');await click(host.querySelector('[data-export-close]'));
       await click(host.querySelector('[aria-label="个人署名与签名库"]'));scan('personal profile');await click(button('取消'));
       await click(host.querySelector('[aria-label="界面设置"]'));scan('interface settings');await click(button('取消'));
-      await click(host.querySelector('[aria-label="项目管理"]'));scan('project');await click(host.querySelector('[aria-label="关闭项目窗口"]'));
+      await click(host.querySelector('[aria-label="项目管理"]'));scan('project');
+      await click(host.querySelector('summary[aria-label="当前项目更多操作"]'));scan('current project menu');
+      await click(host.querySelector('[aria-label="删除当前项目文件"]'));scan('project delete confirmation');await click(button('取消删除'));
+      await click(host.querySelector('summary[aria-label="项目操作 当前测试项目"]'));scan('current recent menu');
+      await click(host.querySelector('summary[aria-label="项目操作 其他测试项目"]'));scan('recent project menu');
+      await click(host.querySelector('[aria-label="关闭项目窗口"]'));
       await click(host.querySelector('#tab-template'));scan('template actions');await click(button('管理模板库'));scan('template manager');
       await click(host.querySelector('.template-manager-toolbar-actions button[aria-expanded]'));scan('template updates');await click(host.querySelector('[aria-label="关闭模板库"]'));
       await click(host.querySelector('[aria-label="联系表与多图拼版"]'));scan('collage layout');await click(host.querySelector('#contact-tab-output'));scan('collage output');await click(host.querySelector('[aria-label="关闭拼版窗口"]'));

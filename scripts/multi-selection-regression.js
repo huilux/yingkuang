@@ -52,7 +52,7 @@
   t.near(gap1, gap2, 'Gaps differ', .001);
   document.querySelector('button[aria-label="撤销"]').click(); await t.frame();
   nodes.forEach((node,index) => t.near(node.x(), original[index].x, 'Distribution undo', .001));
-  const reference = document.querySelector('select[aria-label="对齐参照"]');
+  const reference = document.querySelector('select[aria-label="对齐到"]');
   reference.value = 'photo'; reference.dispatchEvent(new Event('change', {bubbles:true})); await t.frame();
   [...document.querySelectorAll('button')].find(button => button.textContent === '垂直居中').click(); await t.frame();
   const ys = nodes.map((node,index) => node.y()-original[index].y);

@@ -330,6 +330,13 @@ fn validate_catalog(source: &str, expected_count: usize) -> Result<(), String> {
                                     | "bottom"
                                     | "third-1"
                                     | "third-2"
+                                    | "quarter-1"
+                                    | "quarter-2"
+                                    | "quarter-3"
+                                    | "fifth-1"
+                                    | "fifth-2"
+                                    | "fifth-3"
+                                    | "fifth-4"
                             )
                         })
                         .ok_or("模板对齐方式无效")?;
@@ -348,8 +355,19 @@ fn validate_catalog(source: &str, expected_count: usize) -> Result<(), String> {
                             )
                         })
                         .ok_or("模板对齐参照无效")?;
+                    // Legacy thirds remain readable; new fractions need a stable outer reference.
+                    if reference == "selection"
+                        && (action.starts_with("quarter-") || action.starts_with("fifth-"))
+                    {
+                        return Err("等分定位需要画布、照片或参数区参照".into());
+                    }
                     let axis = match action {
-                        "third-1" | "third-2" if matches!(reference, "left" | "right") => "x",
+                        "third-1" | "third-2" | "quarter-1" | "quarter-2" | "quarter-3"
+                        | "fifth-1" | "fifth-2" | "fifth-3" | "fifth-4"
+                            if matches!(reference, "left" | "right") =>
+                        {
+                            "x"
+                        }
                         "left" | "center-x" | "right" => "x",
                         _ => "y",
                     };
@@ -787,15 +805,50 @@ mod tests {
             invalid["templates"][0]["layouts"]["landscape"]["alignments"][0][field] = value;
             assert!(validate_catalog(&invalid.to_string(), 5).is_err());
         }
-        let mut second = rule.clone();
-        second["action"] = serde_json::json!("third-1");
-        second["reference"] = serde_json::json!("left");
-        catalog["templates"][0]["layouts"]["landscape"]["alignments"] =
-            serde_json::json!([rule, second]);
-        assert!(validate_catalog(&catalog.to_string(), 5).is_err());
-        catalog["templates"][0]["layouts"]["landscape"]["alignments"][1]["reference"] =
-            serde_json::json!("bottom");
-        assert!(validate_catalog(&catalog.to_string(), 5).is_ok());
+        for action in [
+            "third-1",
+            "third-2",
+            "quarter-1",
+            "quarter-2",
+            "quarter-3",
+            "fifth-1",
+            "fifth-2",
+            "fifth-3",
+            "fifth-4",
+        ] {
+            let mut second = rule.clone();
+            second["action"] = serde_json::json!(action);
+            second["reference"] = serde_json::json!("left");
+            catalog["templates"][0]["layouts"]["landscape"]["alignments"] =
+                serde_json::json!([rule, second]);
+            assert!(validate_catalog(&catalog.to_string(), 5).is_err());
+            catalog["templates"][0]["layouts"]["landscape"]["alignments"][1]["reference"] =
+                serde_json::json!("bottom");
+            assert!(validate_catalog(&catalog.to_string(), 5).is_ok());
+        }
+        for action in ["quarter-0", "quarter-4", "fifth-0", "fifth-5"] {
+            catalog["templates"][0]["layouts"]["landscape"]["alignments"][1]["action"] =
+                serde_json::json!(action);
+            assert!(validate_catalog(&catalog.to_string(), 5).is_err());
+        }
+        for action in [
+            "third-1",
+            "third-2",
+            "quarter-1",
+            "quarter-2",
+            "quarter-3",
+            "fifth-1",
+            "fifth-2",
+            "fifth-3",
+            "fifth-4",
+        ] {
+            catalog["templates"][0]["layouts"]["landscape"]["alignments"] =
+                serde_json::json!([{"action":action,"reference":"selection","layerIds":members}]);
+            assert_eq!(
+                validate_catalog(&catalog.to_string(), 5).is_ok(),
+                action.starts_with("third-")
+            );
+        }
     }
     #[test]
     fn malformed_rules_external_covers_and_missing_fonts_are_rejected() {

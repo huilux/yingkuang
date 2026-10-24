@@ -1,7 +1,7 @@
 import { isValidTextOptions } from "./text-options.ts";
 import catalogSource from "./data/builtin-templates.json" with { type: "json" };
 import { diffTemplates, type TemplateChange } from "./template-diff.ts";
-import { arrangementAxis } from "./selection-model.ts";
+import { alignmentFractions, arrangementAxis } from "./selection-model.ts";
 import type { AlignmentRule, EditorDocument, TemplateRecord } from "./types";
 
 const catalogFormat = "yingkuang-builtin-templates";
@@ -71,10 +71,13 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
     if (!Array.isArray(value.alignments) || value.alignments.length > 200) return false;
     const used = new Set<string>();
     for (const rule of value.alignments) {
-      if (!record(rule) || !["left", "center-x", "right", "top", "center-y", "bottom", "third-1", "third-2"].includes(rule.action as string) ||
+      if (!record(rule) || !["left", "center-x", "right", "top", "center-y", "bottom", ...Object.keys(alignmentFractions)].includes(rule.action as string) ||
           !["canvas", "photo", "selection", "top", "bottom", "left", "right"].includes(rule.reference as string) ||
           !Array.isArray(rule.layerIds) || !rule.layerIds.length || rule.layerIds.length > 100) return false;
-      const axis = arrangementAxis(rule.action as AlignmentRule["action"], rule.reference as AlignmentRule["reference"]);
+      const action = rule.action as AlignmentRule["action"], reference = rule.reference as AlignmentRule["reference"];
+      // Legacy thirds remain readable; new fractions need a stable outer reference.
+      if (reference === "selection" && (action.startsWith("quarter-") || action.startsWith("fifth-"))) return false;
+      const axis = arrangementAxis(action, reference);
       for (const id of rule.layerIds) {
         const key = `${axis}:${id}`;
         if (typeof id !== "string" || !value.layers.some(layer => record(layer) && layer.id === id) || used.has(key)) return false;

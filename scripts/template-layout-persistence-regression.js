@@ -41,6 +41,7 @@
     host.querySelector('#tab-watermark').click(); await t.frame();
     for(let i=0;i<3;i++) host.querySelector(`[aria-label="选择图层 排版${i}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:i>0}));
     await t.frame();await t.watermarkPage(host,'排版');
+    const reference=host.querySelector('select[aria-label="对齐到"]');reference.value='region';reference.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();
   };
   const distribute=scenario.axis==='x'?'横向等间距':'纵向等间距';
   const center=scenario.axis==='x'?'水平居中':'垂直居中';
