@@ -1270,3 +1270,9 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .text-content-editor .variable-picker { margin-top: -4px; }
 .variable-result { margin: 0 0 16px; color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .status-bar, .filmstrip-toolbar button, .filmstrip-toolbar summary, .template-source-note { font-size: calc(11px * var(--ui-text-scale, 1)); }
+
+.export-layout-preview { display: grid; gap: 8px; margin: 12px 0 16px; }
+.export-layout-image { display: grid; place-items: center; min-height: 100px; padding: 8px; border-radius: 6px; background: var(--bg-input); }
+.export-layout-image img { display: block; max-width: 100%; max-height: 120px; object-fit: contain; }
+.export-layout-image span { display: grid; gap: 8px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.export-layout-preview p { margin: 0; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); line-height: 1.6; }

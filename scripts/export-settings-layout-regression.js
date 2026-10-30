@@ -42,6 +42,12 @@
       reports.push({theme:mode,scale,coreFieldsVisible:true,independentScroll:true,keyboardTabs:true,validationFocus:true,privacyVisible:true});
       root.unmount();root=undefined;
     }
+    localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'',range:'current'}}));
+    let chosen=0;mockIPC((command)=>{if(command==='inspect_images_resilient')return {items:[photo],failures:[]};if(command==='load_editor_photo')return '/demo.jpg';if(command==='list_fonts')return {fonts:[],errors:[]};if(command==='plugin:dialog|open'){chosen++;return '/chosen-output';}},{shouldMockEvents:true});
+    root=createRoot(host);root.render(React.createElement(App));await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Directory fixture missing');await t.openExport(host,'current');await t.frame();
+    t.assert(!host.querySelector('.export-issues'),'An unchosen directory is presented as an error on opening');
+    const choose=[...host.querySelectorAll('button')].find(node=>node.textContent==='选择输出目录');t.assert(choose&&!choose.disabled,'Directory action is unavailable');choose.click();await t.waitFor(()=>chosen&&host.querySelector('.directory-picker').textContent.includes('/chosen-output'),'Directory button did not select output');
+    t.assert([...host.querySelectorAll('button')].some(node=>node.textContent==='预检并开始导出'),'Choosing a directory skipped review or did not enable export');root.unmount();root=undefined;
     photo.width=18000;photo.height=12000;photo.megapixels=216;
     localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'/output',range:'current',size:'original'}}));
     root=createRoot(host);root.render(React.createElement(App));

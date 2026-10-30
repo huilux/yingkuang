@@ -1,4 +1,5 @@
 import appIcon from "../src-tauri/icons/128x128.png";
+import { ExportLayoutPreview } from "./ExportLayoutPreview";
 import { sameLayoutValue } from "./template-layout";
 import { ContactSheetDialog } from "./ContactSheetDialog";
 import { buildContactSheetJobs, contactSheetDocument, type ContactSheetLayout } from "./contact-sheet";
@@ -1355,8 +1356,11 @@ function App() {
       setExportSettings((current) => ({ ...current, directory: "浏览器下载目录" }));
       return;
     }
-    const path = await open({ directory: true, multiple: false, title: "选择导出文件夹" });
-    if (typeof path === "string") setExportSettings((current) => ({ ...current, directory: path }));
+    try {
+      const path = await open({ directory: true, multiple: false, title: "选择导出文件夹" });
+      if (typeof path === "string") { setExportSettings((current) => ({ ...current, directory: path })); setExportIssues(current=>current.filter(issue=>issue.field!=="directory")); }
+    } catch(error) { setExportIssues(current=>[...current.filter(issue=>issue.field!=="directory"),{field:"directory",message:`无法选择输出文件夹：${String(error)}`}]); }
+
   }
 
   async function startExport(retryPaths?: Set<string>,prepared?:ExportJob[]) {
@@ -1500,8 +1504,8 @@ function App() {
   const exportPlan=exportBatchPlan.plan;
   const hiddenExportCount = filtersActive ? exportPlan.items.filter(item => !visiblePhotoPaths.has(item.path)).length : 0;
   const visibleExportIssues = [
-    ...exportBatchPlan.issues,
-    ...exportIssues.filter((issue) => issue.field === "preflight"),
+    ...exportBatchPlan.issues.filter(issue=>issue.field!=="directory"),
+    ...exportIssues.filter((issue) => issue.field === "preflight" || issue.field === "directory"),
   ];
 
   const activeTemplateRecord = templates.find((item) => item.id === activeTemplate);
@@ -1805,7 +1809,7 @@ function App() {
                   <h3>导出到</h3>
                   <Segmented label="导出范围" value={exportSettings.range} options={[{ value: "current", label: "当前" }, { value: "selected", label: `已选 ${selectedCount}` }, { value: "all", label: `全部 ${photos.length}` }]} onChange={(range) => setExportSettings((value) => ({ ...value, range }))} />
                   {hiddenExportCount > 0 && <p className="export-filter-notice">本次包括筛选结果之外的 {hiddenExportCount} 张照片；筛选仅改变列表显示。</p>}
-                  <label className={`field ${exportPlan.issues.some((issue) => issue.field === "directory") ? "field-error" : ""}`}><span>输出文件夹</span><button className="directory-picker" type="button" aria-label="选择输出文件夹" aria-describedby={exportDirectoryId} title={exportSettings.directory || undefined} onClick={() => void selectOutputDirectory()}><FolderOpen /><span id={exportDirectoryId}>{exportSettings.directory || "选择本地文件夹"}</span></button></label>
+                  <label className="field"><span>输出文件夹</span><button className="directory-picker" type="button" aria-label="选择输出文件夹" aria-describedby={exportDirectoryId} title={exportSettings.directory || undefined} onClick={() => void selectOutputDirectory()}><FolderOpen /><span id={exportDirectoryId}>{exportSettings.directory || "选择本地文件夹"}</span></button></label>
                 </fieldset>
                 <div className="export-output-summary">
                 <h3>输出预览</h3>
@@ -1814,11 +1818,12 @@ function App() {
                 {exportPlan.sampleDimensions && <div><span>样例成品</span><strong>{exportBatchPlan.jobs[0]?.request.settings.format.toUpperCase()} · {exportPlan.sampleDimensions} px</strong></div>}
                 {!selectedExportPresets.length && <div><span>元数据与隐私</span><strong>{exportSettings.metadata === "none" ? "不保留元数据" : exportSettings.metadata === "basic" ? "基础拍摄信息" : "受支持的拍摄信息"} · {exportSettings.metadata !== "none" && exportSettings.includeGps ? "保留 GPS" : "不保留 GPS"}</strong></div>}
                 </div>
+                <ExportLayoutPreview jobs={exportBatchPlan.jobs} photos={photos} valid={!visibleExportIssues.some(issue=>issue.field==="longEdge")} />
                 {!!visibleExportIssues.length && <div className="export-issues" role="alert"><strong><WarningCircle /> 请先处理</strong><button className="restore-field" type="button" disabled={exportChecking} onClick={editExportIssue}>返回修改设置</button>{visibleExportIssues.map((issue, index) => <small key={`${issue.field}-${index}`}>{issue.message}</small>)}</div>}
-                {!visibleExportIssues.length && <div className="export-ready"><Check /> 设置可用，开始前还会检查原图与输出目录。</div>}
+                {!visibleExportIssues.length && <div className="export-ready"><Check /> {exportSettings.directory.trim()?"设置可用，开始前还会检查原图与输出目录。":"请选择输出文件夹，再开始导出。"}</div>}
               </aside>
             </div>
-            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div><button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || visibleExportIssues.length > 0} onClick={() => void startExport()}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
+            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div><button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || (!!exportSettings.directory.trim() && visibleExportIssues.length > 0)} onClick={() => void (exportSettings.directory.trim()?startExport():selectOutputDirectory())}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : !exportSettings.directory.trim() ? "选择输出目录" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
           </section>
         </Modal>
       )}
