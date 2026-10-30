@@ -1,3 +1,4 @@
+import { TextContentEditor } from "./TextContentEditor";
 import { TextOptionsControls } from "./TextOptionsControls";
 import { isProfileSource } from "./personal-profile";
 import { FontPicker } from "./FontPicker";
@@ -134,9 +135,7 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
           {single && (isProfileSource(first.source) ? <div className="field profile-source-field">
             <span>{first.source === "signatureImage" ? "引用本机当前 PNG 签名" : (resolveLayerText(first, photo) || `未设置${first.name}`)}</span>
             <button className="button secondary" type="button" onClick={onOpenProfile}>管理个人署名</button>
-          </div> : first.source === "custom" ? <label className="field">
-            <span>文字内容</span><textarea className="text-input caption-input" aria-label="文字内容" rows={2} maxLength={2000} value={first.customValue} onChange={event => patch({ customValue: event.currentTarget.value })} />
-          </label> : <div className="field metadata-value-field">
+          </div> : first.source === "custom" ? <TextContentEditor key={first.id} layer={first} photo={photo} onChange={patch} /> : <div className="field metadata-value-field">
             <label><span title={selectedSource ? `来源：${selectedSource.sourceLabel}` : undefined}>当前照片显示值</span><input className="text-input" aria-label="当前照片显示值" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>
             {photo.overrides?.[first.source] !== undefined && <button className="restore-field" type="button" onClick={() => onOverride(first.source)}>恢复原值</button>}
           </div>)}

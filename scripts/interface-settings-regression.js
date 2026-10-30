@@ -14,6 +14,8 @@
  try{
   const {default:App}=await import(`/src/App.tsx?interface-settings=${Date.now()}`);root.render(React.createElement(App));await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Workspace did not restore');
   const before=JSON.stringify(JSON.parse(localStorage.getItem(keys[1])).documentsByPath),font=parseFloat(getComputedStyle(button('导出')).fontSize);
+  host.querySelector('.frame-section summary').click();await t.frame();
+  t.assert(!host.querySelector('.frame-section').open&&JSON.parse(localStorage.getItem(keys[0])).collapsedFrameSections.includes('appearance'),'Frame section collapse was not saved');
   await open();await setScale(1.3);check('显示左侧面板').click();check('显示属性侧栏').click();button('保存界面设置').click();await t.frame();
   t.assert(getComputedStyle(host.querySelector('.watermark-panel')).display==='none'&&getComputedStyle(host.querySelector('.photo-filmstrip')).display!=='none'&&getComputedStyle(host.querySelector('.inspector-panel')).display==='none','Sidebars did not collapse');
   t.assert(parseFloat(getComputedStyle(button('导出')).fontSize)>font,'UI font size did not increase');
@@ -25,6 +27,7 @@
   t.assert(host.querySelector('.canvas-viewport').clientWidth>=400,'Sidebars starved the canvas');
   t.assert(JSON.stringify(JSON.parse(localStorage.getItem(keys[1])).documentsByPath)===before,'Interface settings changed photo or watermark data');
   const stored=localStorage.getItem(keys[0]);root.unmount();root=createRoot(host);root.render(React.createElement(App));await t.waitFor(()=>host.querySelector('.app-shell.large-ui-text'),'Settings were not restored after restart');
+  t.assert(!host.querySelector('.frame-section').open,'Restart forgot frame section collapse');
   await open();t.change(host.querySelector('[aria-label="左侧面板宽度"]'),1);await t.frame();button('保存界面设置').click();await t.waitFor(()=>host.querySelector('.interface-settings-dialog [role="alert"]'),'Invalid width was not explained');t.assert(localStorage.getItem(keys[0])===stored,'Invalid draft replaced valid settings');button('取消').click();await t.frame();
   return {largeTextWorks:true,sidebarsHideAndRestore:true,widePanelsFit:true,photoDocumentUnchanged:true,restartRemembers:true,invalidDraftSafe:true,viewportWidth:innerWidth};
  }finally{root.unmount();host.remove();clearMocks();saved.forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));}

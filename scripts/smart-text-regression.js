@@ -36,6 +36,15 @@
   host.querySelector('[aria-label="预览 smart-b.jpg"]').click();await t.frame();host.querySelector('#tab-watermark').click();await t.frame();host.querySelector('[aria-label="选择图层 智能文字"]').click();await t.frame();host.querySelector('.smart-text-controls').open=true;
   const caption=host.querySelector('[aria-label="文字内容"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(caption,'{lens}');caption.dispatchEvent(new Event('input',{bubbles:true}));await t.frame();await select('文字参数缺失策略','error');
   button('导出').click();await t.frame();t.assert(host.querySelector('.export-issues')?.textContent.includes('缺少参数')&&calls===1,'Required missing parameter was not blocked');host.querySelector('[data-export-close]').click();await t.frame();
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(caption,'Before  After');caption.dispatchEvent(new Event('input',{bubbles:true}));await t.frame();
+  caption.focus();caption.setSelectionRange(7,7);await select('插入文字参数','camera');
+  t.assert(session().documentsByPath[photos[1].path].layers[0].customValue==='Before {camera} After','Variable was not inserted at the cursor');
+  t.assert(host.querySelector('.variable-result').textContent.includes('Before Camera B After'),'Variable result does not follow current photo');
+  host.querySelector('[aria-label="撤销"]').click();await t.frame();
+  t.assert(session().documentsByPath[photos[1].path].layers[0].customValue==='Before  After','Variable insertion did not undo in one step');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(caption,'x'.repeat(2000));caption.dispatchEvent(new Event('input',{bubbles:true}));await t.frame();
+  caption.setSelectionRange(2000,2000);await select('插入文字参数','camera');
+  t.assert(host.querySelector('.text-content-editor [role="alert"]')&&session().documentsByPath[photos[1].path].layers[0].customValue.length===2000,'Oversized variable insertion was not safely rejected');
   return {variablesAndDatesFrozen:true,optionalMissingOmitted:true,wrapFits:true,shrinkFits:true,authorTemplateUnchanged:true,requiredMissingBlocks:true,perPhotoMetadata:true};
  }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();

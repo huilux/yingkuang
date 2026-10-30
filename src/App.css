@@ -1257,3 +1257,16 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .batch-source span { display: grid; gap: 4px; min-width: 0; }
 .batch-source strong { overflow-wrap: anywhere; }
 .batch-source small { color: var(--text-secondary); }
+
+.frame-section { padding-top: 14px; padding-bottom: 14px; }
+.frame-section > summary { min-height: 28px; margin-bottom: 12px; cursor: pointer; list-style: none; }
+.frame-section > summary::-webkit-details-marker { display: none; }
+.frame-section > summary::after { content: "⌄"; color: var(--text-secondary); }
+.frame-section:not([open]) > summary { margin-bottom: 0; }
+.frame-section:not([open]) > summary::after { content: "›"; }
+.frame-section > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.frame-section .field { margin-bottom: 12px; }
+.frame-section .field:last-child { margin-bottom: 0; }
+.text-content-editor .variable-picker { margin-top: -4px; }
+.variable-result { margin: 0 0 16px; color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale, 1)); line-height: 1.6; overflow-wrap: anywhere; }
+.status-bar, .filmstrip-toolbar button, .filmstrip-toolbar summary, .template-source-note { font-size: calc(11px * var(--ui-text-scale, 1)); }

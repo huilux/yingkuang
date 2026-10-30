@@ -8,3 +8,9 @@ test('interface settings validate bounded widths, explicit scales and visibility
  for(const patch of [{version:2},{textScale:5},{libraryWidth:100},{inspectorWidth:421},{libraryVisible:'false'},{inspectorVisible:null}])assert.throws(()=>parseUiPreferences(JSON.stringify({...defaults,...patch})));
  assert.throws(()=>parseUiPreferences('{broken'));
 });
+
+test('frame section preferences preserve old settings and reject invalid section names',()=>{
+ const base=defaultUiPreferences();
+ assert.deepEqual(parseUiPreferences(JSON.stringify({...base,collapsedFrameSections:['spacing','spacing']})).collapsedFrameSections,['spacing']);
+ for(const collapsedFrameSections of ['spacing',[null],['unknown']])assert.throws(()=>parseUiPreferences(JSON.stringify({...base,collapsedFrameSections})));
+});

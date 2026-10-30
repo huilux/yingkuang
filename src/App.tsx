@@ -321,6 +321,13 @@ function App() {
     }
   }
 
+  function toggleFrameSection(id:string, open:boolean) {
+    const collapsed=ui.collapsedFrameSections??[];
+    if(open===!collapsed.includes(id))return;
+    try { interfaceSettings.save({...ui,collapsedFrameSections:open?collapsed.filter(value=>value!==id):[...collapsed,id]}); }
+    catch(error) { setMessage(`界面分组状态暂未保存：${String(error)}`); }
+  }
+
   function storageError(scope: string, message: string) {
     setStorageErrors(current => current[scope] === message ? current : { ...current, [scope]: message });
   }
@@ -1634,21 +1641,21 @@ function App() {
           </div>
           {activeDocument && inspectorTab === "frame" ? (
             <div className="inspector-scroll" id="panel-frame" role="tabpanel" aria-labelledby="tab-frame">
-              <section className="inspector-section">
-                <div className="section-heading"><strong>相框外观</strong><span>实时预览</span></div>
+              <details className="inspector-section frame-section" open={!ui.collapsedFrameSections?.includes("appearance")} onToggle={event => toggleFrameSection("appearance", event.currentTarget.open)}>
+                <summary className="section-heading"><strong>相框外观</strong><span>实时预览</span></summary>
                 <Segmented label="相框类型" value={activeDocument.frame.type} options={[{ value: "blur", label: "照片模糊" }, { value: "solid", label: "纯色" }]} onChange={(value) => updateDocument((draft) => { draft.frame.type = value; })} />
                 {activeDocument.frame.type === "blur" ? <><SliderRow label="模糊程度" value={activeDocument.frame.blur} min={0} max={70} onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.blur = value; }, false)} /><SliderRow label="背景亮度" value={activeDocument.frame.brightness} min={30} max={130} suffix="%" onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.brightness = value; }, false)} /></> : <label className="field color-field"><span>相框颜色</span><span className="color-input-wrap"><input type="color" value={activeDocument.frame.color} onChange={(event) => { const color = event.currentTarget.value; updateDocument((draft) => { draft.frame.color = color; }); }} /><code>{activeDocument.frame.color.toUpperCase()}</code></span></label>}
-              </section>
-              <section className="inspector-section">
-                <div className="section-heading"><strong>照片与基础留白</strong><span>相对成品短边</span></div>
+              </details>
+              <details className="inspector-section frame-section" open={!ui.collapsedFrameSections?.includes("spacing")} onToggle={event => toggleFrameSection("spacing", event.currentTarget.open)}>
+                <summary className="section-heading"><strong>照片与基础留白</strong><span>相对成品短边</span></summary>
                 <label className="field"><span>固定画布比例</span><SelectControl aria-label="固定画布比例" value={activeDocument.frame.canvasRatio??0} onChange={event=>{const ratio=Number(event.currentTarget.value);updateDocument(draft=>{if(ratio)draft.frame.canvasRatio=ratio;else delete draft.frame.canvasRatio;});}}><option value="0">随照片和留白</option><option value="1">1:1 方形</option><option value="0.8">4:5 竖幅</option><option value={2/3}>2:3 竖幅</option><option value={1.5}>3:2 横幅</option><option value={16/9}>16:9 横幅</option>{activeDocument.frame.canvasRatio&&![1,.8,2/3,1.5,16/9].includes(activeDocument.frame.canvasRatio)&&<option value={activeDocument.frame.canvasRatio}>自定义 {activeDocument.frame.canvasRatio.toFixed(3)}:1</option>}</SelectControl></label><p className="field-hint">通过增加两侧或上下留白达到指定比例，照片保持原比例。</p>
                 <SliderRow label="左右基础留白" value={activeDocument.frame.paddingX} min={0} max={20} suffix="%" step={0.1} onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.paddingX = value; }, false)} /><SliderRow label="上下基础留白" value={activeDocument.frame.paddingY} min={0} max={20} suffix="%" step={0.1} onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.paddingY = value; }, false)} /><SliderRow label="照片圆角" value={activeDocument.frame.radius} min={0} max={32} step={0.1} onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.radius = value; }, false)} /><SliderRow label="照片阴影" value={activeDocument.frame.shadow} min={0} max={100} onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.shadow = value; }, false)} />
-              </section>
-              <section className="inspector-section">
-                <div className="section-heading"><strong>四边参数区</strong><span>可同时开启</span></div><p className="section-help">上下区域占整宽，左右区域只占照片高度。区域尺寸同样按成品短边计算。</p>
+              </details>
+              <details className="inspector-section frame-section" open={!ui.collapsedFrameSections?.includes("regions")} onToggle={event => toggleFrameSection("regions", event.currentTarget.open)}>
+                <summary className="section-heading"><strong>四边参数区</strong><span>可同时开启</span></summary><p className="section-help">上下区域占整宽，左右区域只占照片高度。区域尺寸同样按成品短边计算。</p>
                 <div className="region-grid">{(Object.keys(regionLabels) as Array<Exclude<RegionId, "canvas">>).map((regionId) => { const settings = activeDocument.regions[regionId]; return <button type="button" className={settings.enabled ? "enabled" : ""} key={regionId} onClick={() => updateDocument((draft) => { draft.regions[regionId].enabled = !settings.enabled; })}><span>{regionLabels[regionId]}</span><small>{settings.enabled ? `${settings.extra}%` : "关闭"}</small></button>; })}</div>
                 {(Object.keys(regionLabels) as Array<Exclude<RegionId, "canvas">>).filter((id) => activeDocument.regions[id].enabled).map((regionId) => <SliderRow key={regionId} label={`${regionLabels[regionId]}区额外空间`} value={activeDocument.regions[regionId].extra} min={0} max={30} step={0.1} suffix="%" onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.regions[regionId].extra = value; }, false)} />)}
-              </section>
+              </details>
             </div>
           ) : activeDocument ? (
             <LayerInspector document={activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
