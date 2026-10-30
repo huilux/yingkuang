@@ -1,4 +1,5 @@
 (async()=>{
+ const originalError=console.error,duplicateKeys=[];console.error=(...args)=>{if(String(args[0]).includes('Encountered two children with the same key'))duplicateKeys.push(args);originalError(...args);};
  const t=await import('/scripts/konva-test-utils.js'),{mockIPC,clearMocks}=await import('/node_modules/@tauri-apps/api/mocks.js');
  const resource=name=>performance.getEntriesByType('resource').find(e=>e.name.includes(`/deps/${name}.js?`)).name;
  const {default:React}=await import(resource('react')),{default:{createRoot}}=await import(resource('react-dom_client')),{createDefaultDocument,resolveLayerText}=await import('/src/editor-model.ts');
@@ -45,6 +46,7 @@
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(caption,'x'.repeat(2000));caption.dispatchEvent(new Event('input',{bubbles:true}));await t.frame();
   caption.setSelectionRange(2000,2000);await select('插入文字参数','camera');
   t.assert(host.querySelector('.text-content-editor [role="alert"]')&&session().documentsByPath[photos[1].path].layers[0].customValue.length===2000,'Oversized variable insertion was not safely rejected');
+  t.assert(!duplicateKeys.length,'Single-layer text controls reuse duplicate React keys');
   return {variablesAndDatesFrozen:true,optionalMissingOmitted:true,wrapFits:true,shrinkFits:true,authorTemplateUnchanged:true,requiredMissingBlocks:true,perPhotoMetadata:true};
- }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
+ }finally{console.error=originalError;root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();
