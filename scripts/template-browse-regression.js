@@ -40,7 +40,7 @@
     const docs = JSON.stringify(JSON.parse(localStorage.getItem(sessionKey)).documentsByPath);
     const sidebar = host.querySelector('.template-section');
     simplified(sidebar);
-    const count = sidebar.querySelectorAll('.template-list > .template-card').length;
+    const count = sidebar.querySelectorAll('.template-list .template-card').length;
     t.assert(count > 0, 'Template sidebar is empty');
     t.assert(!host.querySelector('.header-actions').textContent.includes('模板库'), 'Duplicate header entry remains');
     await orientation(sidebar, false);

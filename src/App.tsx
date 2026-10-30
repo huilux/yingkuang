@@ -1,4 +1,5 @@
 import appIcon from "../src-tauri/icons/128x128.png";
+import { sameLayoutValue } from "./template-layout";
 import { ContactSheetDialog } from "./ContactSheetDialog";
 import { buildContactSheetJobs, contactSheetDocument, type ContactSheetLayout } from "./contact-sheet";
 import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
@@ -254,6 +255,7 @@ function App() {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("frame");
   const [libraryTab, setLibraryTab] = useState<LibraryTab>("template");
   const [showTemplateDialog, setShowTemplateDialog] = useState(false);
+  const [pendingTemplate, setPendingTemplate] = useState<TemplateRecord>();
   const [showTemplateManager, setShowTemplateManager] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [showExport, setShowExport] = useState(false);
@@ -906,7 +908,7 @@ function App() {
   const dropBlockedReason = !sessionReady || loadState === "loading" ? "正在读取照片，请稍后再拖入"
     : projectBusy ? "正在处理项目，请稍后再拖入"
     : exportRunning || exportChecking ? "正在导出，请完成后再拖入"
-    : showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
+    : pendingTemplate || showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || exportResult || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery ? "请先关闭弹窗，再拖入照片" : "";
   const photoDragging = usePhotoDrop({ native: isNative, blockedReason: dropBlockedReason,
     onPaths: paths => { void importNativePhotos(paths); },
     onFiles: files => { void importBrowserPhotos(files); }, onMessage: setMessage });
@@ -963,6 +965,7 @@ function App() {
   }
 
   function applyTemplate(template: TemplateRecord, targetIds: string[]) {
+    commitTransaction();
     pushHistory(captureHistory(targetIds));
     if (activePhoto && targetIds.includes(activeId)) currentDocument.current = documentFromTemplate(template, activePhoto);
     setDocuments((current) => {
@@ -1495,6 +1498,9 @@ function App() {
   ];
 
   const activeTemplateRecord = templates.find((item) => item.id === activeTemplate);
+  const templatePhotoModified = useMemo(() => !!activePhoto && !!activeDocument && !!activeTemplateRecord &&
+    !sameLayoutValue(activeDocument, resolveBrowserLayout(documentFromTemplate(activeTemplateRecord, activePhoto), activePhoto)),
+    [activePhoto, activeDocument, activeTemplateRecord]);
 
   useEffect(() => {
     const viewShortcut = (event: KeyboardEvent) => {
@@ -1507,7 +1513,7 @@ function App() {
         if (owner && owner !== appShell.current) return;
         if (target.closest("input, textarea, select, [role=combobox], [contenteditable=true]")) return;
       }
-      if (showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
+      if (pendingTemplate || showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult || editorRef.current?.isInteracting()) return;
       event.preventDefault();
       if (help && !event.repeat) { commitTransaction(); setShowKeyboardHelp(true); return; }
       if (!event.repeat && activePhoto && activeDocument) {
@@ -1516,7 +1522,7 @@ function App() {
     };
     window.addEventListener("keydown", viewShortcut);
     return () => window.removeEventListener("keydown", viewShortcut);
-  }, [showContactSheet, showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, showBatchSync, interfaceSettings.open, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
+  }, [showContactSheet, showKeyboardHelp, showPreview, showCrop, showExport, showTemplateDialog, showTemplateManager, showPersonalProfile, showProjectDialog, showBatchSync, interfaceSettings.open, closeDialog, pendingProjectSwitch, projectBusy, pendingRemoval, pendingRelink, pendingStorageRecovery, pendingTemplate, exportRunning, exportResult, activePhoto, activeDocument, commitTransaction]);
 
   const clearBatchDisabled = (!photos.length && !missingPhotos.length) || loadState === "loading" || exportRunning;
 
@@ -1524,7 +1530,7 @@ function App() {
     <PersonalProfileContext.Provider value={profile}><div ref={appShell} style={interfaceStyle} className={`app-shell ${ui.libraryVisible ? "" : "hide-library"} ${ui.inspectorVisible ? "" : "hide-inspector"} ${ui.textScale > 1 ? "large-ui-text" : ""} ${isNative ? "native-window" : ""}${previewFullscreen ? " preview-fullscreen" : ""}`} onKeyDown={event => {
       if (event.defaultPrevented) return;
       const target = event.target as HTMLElement;
-      if (showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
+      if (pendingTemplate || showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync || interfaceSettings.open || closeDialog || pendingProjectSwitch || projectBusy || pendingRemoval || pendingRelink || pendingStorageRecovery || exportRunning || exportResult) return;
       if (editorRef.current?.isInteracting()) return;
       const command = event.ctrlKey || event.metaKey;
       if(isNative && command && event.key.toLowerCase()==="s") {event.preventDefault();target.blur();commitTransaction();void saveCurrentProject(projectInfo?.name ?? "未命名项目",event.shiftKey);return;}
@@ -1553,7 +1559,12 @@ function App() {
         <input ref={fileInput} className="visually-hidden" type="file" aria-label="选择照片文件" accept="image/jpeg,image/png" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importBrowserPhotos(files); }} />
         <input ref={(node) => { folderInput.current = node; node?.setAttribute("webkitdirectory", ""); }} className="visually-hidden" type="file" aria-label="选择照片文件夹" accept="image/jpeg,image/png" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importBrowserPhotos(files); }} />
         <div className="brand-block"><img className="brand-mark" src={appIcon} alt="" /><h1>映框</h1></div>
-        <div className="project-title"><strong title={activePhoto?.fileName}>{projectInfo?`${projectInfo.name}${projectDirty?" *":""} · `:""}{activePhoto?.fileName ?? "未导入照片"}</strong></div>
+        <div className="project-title"><strong title={activePhoto?.fileName}>{projectInfo?`${projectInfo.name} · `:""}{activePhoto?.fileName ?? "未导入照片"}</strong>
+          {isNative && photos.length > 0 && <button className="project-save-action" type="button" disabled={!sessionReady || projectBusy || importing || exportRunning || !!sessionWriteBlocked.current}
+            title={projectInfo?.path ? `保存到：${projectInfo.path}（Ctrl/Command+S）` : "本机会话恢复记录不能代替项目文件，点击保存项目"}
+            onClick={() => { if (!editorRef.current?.isInteracting()) void saveCurrentProject(projectInfo?.name ?? "未命名项目"); }}>
+            <FloppyDisk aria-hidden="true" />{projectBusy ? "正在保存…" : !projectInfo?.path ? "保存项目" : projectDirty ? "有未保存修改 · 保存" : "项目文件已保存"}</button>}
+        </div>
         <div className="header-actions">
           <button className="icon-button" type="button" aria-label="联系表与多图拼版" title="联系表与多图拼版" disabled={!isNative||!photos.length||exportRunning||compressionBusy} onClick={()=>{commitTransaction();setShowContactSheet(true);}}><SquaresFour/></button>
           <ThemeControl />
@@ -1589,8 +1600,8 @@ function App() {
                 <div className="section-heading"><strong>选择模板</strong><TemplatePreviewRetry className="template-manage-link" /><button className="template-manage-link" type="button" onClick={() => setShowTemplateManager(true)}>管理模板库</button></div>
                 <p className="section-help">{activePhoto ? "点击预览，将样式套用到当前照片。" : "点击模板可设置新照片的默认样式。"}</p>
                 {!!photos.length && <label className="library-template-select"><span>新照片使用模板</span><SelectControl aria-label="新照片使用模板" value={defaultTemplateId} onChange={(event) => setDefaultTemplateId(event.currentTarget.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</SelectControl><small>仅影响之后导入的照片</small></label>}
-                <div className="template-list">{templates.map((template) => <button className={`template-card ${activeTemplate === template.id ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong title={template.name}>{template.name}</strong><small title={template.description}>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>)}</div>
-                {activePhoto && <><p className="template-source-note">当前照片基于“{activeTemplateRecord?.name ?? "已删除的模板"}”。画布调整仅影响这张照片。</p><div className="template-actions"><button type="button" disabled={!activeTemplateRecord} onClick={updateCurrentTemplate}><FloppyDisk /> 更新原模板</button><button type="button" onClick={() => { setTemplateName(`${activeTemplateRecord?.name ?? "相框"} 副本`); setShowTemplateDialog(true); }}><Copy /> 另存为模板</button></div></>}
+                <div className="template-list">{templates.map((template) => <div className="template-entry" key={template.id}><button className={`template-card ${activeTemplate === template.id ? "active" : ""}`} type="button" key={template.id} onClick={() => activeId ? applyTemplate(template, [activeId]) : setDefaultTemplateId(template.id)}><TemplatePreview template={template} photo={activePhoto} /><span className="template-card-copy"><strong title={template.name}>{template.name}</strong><small title={template.description}>{template.description}</small></span><span className="template-card-state">{activeTemplate === template.id ? activePhoto ? "重新套用" : "新照片默认" : activePhoto ? "套用" : "设为默认"}</span></button>{activePhoto && selectedCount > 0 && (selectedCount > 1 || !checkedSet.has(activeId)) && <button className="template-batch-action" type="button" onClick={() => { commitTransaction(); setPendingTemplate(template); }}>套用到已勾选 {selectedCount} 张</button>}</div>)}</div>
+                {activePhoto && <><p className="template-photo-state" role="status">{templatePhotoModified ? "当前照片已调整 · 尚未更新到模板" : "当前照片与模板样式一致"}</p><p className="template-source-note">当前照片基于“{activeTemplateRecord?.name ?? "已删除的模板"}”。画布调整仅影响这张照片。</p><div className="template-actions"><button type="button" disabled={!activeTemplateRecord} title="将当前方向的样式保存到模板，其他已导入照片保持原样" onClick={updateCurrentTemplate}><FloppyDisk /> 更新原模板</button><button type="button" onClick={() => { setTemplateName(`${activeTemplateRecord?.name ?? "相框"} 副本`); setShowTemplateDialog(true); }}><Copy /> 另存为模板</button></div><p className="template-source-note">更新模板只影响之后套用的样式；重新套用会替换当前排版，可撤销。</p></>}
               </section></TemplatePreviewScope>
             </div>}
             <div className="resource-page" id="panel-elements" role="tabpanel" aria-labelledby="tab-elements" hidden={libraryTab !== "elements"}>
@@ -1700,7 +1711,12 @@ function App() {
       {showContactSheet&&<ContactSheetDialog photos={photos} documents={documents} checkedIds={checkedIds} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={selectOutputDirectory} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
-      {showBatchSync && <BatchSyncDialog count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onApplyAll={()=>{applyCurrentCanvas(checkedIds.filter(id=>id!==activeId));setShowBatchSync(false);}} onClose={()=>setShowBatchSync(false)} />}
+      {pendingTemplate && <Modal onClose={() => setPendingTemplate(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-template-title">
+        <div className="compact-dialog-header"><h2 id="batch-template-title">套用“{pendingTemplate.name}”到 {selectedCount} 张照片？</h2></div>
+        <div className="compact-dialog-body"><p>替换已勾选照片的相框与水印排版，保留各照片的裁切、旋转和手动参数值，可一次撤销。</p>{hiddenSelectedCount > 0 && <p>包含筛选结果外的 {hiddenSelectedCount} 张照片。</p>}</div>
+        <footer><button className="button secondary" type="button" onClick={() => setPendingTemplate(undefined)}>取消</button><button className="button primary" type="button" disabled={!selectedCount} onClick={() => { applyTemplate(pendingTemplate, checkedIds); setPendingTemplate(undefined); }}>套用到 {selectedCount} 张照片</button></footer>
+      </section></Modal>}
+      {showBatchSync && <BatchSyncDialog source={activePhoto} count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onApplyAll={()=>{applyCurrentCanvas(checkedIds.filter(id=>id!==activeId));setShowBatchSync(false);}} onClose={()=>setShowBatchSync(false)} />}
       {interfaceSettings.open && <InterfaceSettingsDialog settings={interfaceSettings} />}
       {showPersonalProfile && <PersonalProfileDialog profile={personalProfile.profile} error={personalProfile.error} onSave={personalProfile.save} onReset={personalProfile.reset} onClose={()=>setShowPersonalProfile(false)} />}
       {showKeyboardHelp && <KeyboardHelp native={isNative} onClose={() => setShowKeyboardHelp(false)} />}

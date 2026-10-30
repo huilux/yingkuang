@@ -115,3 +115,10 @@ for(const axis of ['x','y']) test(`saved ${axis} distribution recomputes actual 
   const invalid=structuredClone(doc);invalid.distributions[0].layerIds[2]='missing';
   assert.equal(isValidEditorDocument(invalid),false);
 });
+
+ test('template edit comparison tolerates layout noise but detects authored changes', async () => {
+  const {sameLayoutValue}=await import('../src/template-layout.ts');
+  assert.equal(sameLayoutValue({x:.3},{x:.3+1e-12}),true);
+  assert.equal(sameLayoutValue({x:.3},{x:.31}),false);
+  assert.equal(sameLayoutValue({locked:true},{}),false);
+ });

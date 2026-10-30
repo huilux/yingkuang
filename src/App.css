@@ -1243,3 +1243,17 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 
 
 .contact-settings-error { flex:none; max-height:120px; overflow-y:auto; margin:0; padding:12px 20px; border-top:1px solid var(--line); font-size:calc(12px * var(--ui-text-scale,1)); line-height:1.5; overflow-wrap:anywhere; }
+
+.template-entry { display: grid; gap: 4px; }
+.template-entry .template-card { width: 100%; }
+.template-batch-action { min-height: 30px; border: 0; border-radius: 5px; background: transparent; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); cursor: pointer; }
+.template-batch-action:hover { background: var(--bg-hover); color: var(--text); }
+.template-photo-state { margin: 16px 0 6px; color: var(--accent); font-size: calc(12px * var(--ui-text-scale, 1)); line-height: 1.6; }
+.project-title { display: grid; justify-items: center; gap: 2px; }
+.project-save-action { gap: 4px; max-width: 100%; min-height: 20px; padding: 0 4px; border: 0; background: transparent; color: var(--accent); font-size: calc(11px * var(--ui-text-scale, 1)); cursor: pointer; white-space: nowrap; }
+.project-save-action svg { width: 12px; height: 12px; }
+.batch-source { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.batch-source img { width: 76px; height: 54px; border-radius: 5px; object-fit: contain; background: var(--bg-input); }
+.batch-source span { display: grid; gap: 4px; min-width: 0; }
+.batch-source strong { overflow-wrap: anywhere; }
+.batch-source small { color: var(--text-secondary); }

@@ -42,7 +42,7 @@ export function reorientTemplateDocument(template: TemplateRecord | undefined, b
   return result;
 }
 
-function sameLayoutValue(a: unknown, b: unknown): boolean {
+export function sameLayoutValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   // Re-resolving a saved layout can introduce sub-pixel floating-point noise.
   if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-9;

@@ -81,6 +81,19 @@
     const redone = JSON.parse(localStorage.getItem(key));
     t.assert(redone.documentsByPath['second.jpg'].layers.find(layer => layer.id === 'brand').customValue === 'CURRENT UNSAVED', 'Redo did not restore the batch operation');
     t.assert(redone.templateIdsByPath['second.jpg']==='blur-bottom'&&JSON.stringify(redone.cropsByPath)===JSON.stringify(crops),'Redo lost copied template or individual crops');
+    host.querySelector('#tab-template').click();await t.frame();
+    t.assert(host.querySelector('.template-photo-state').textContent.includes('已调整'),'Photo changes are not distinguished from saved template');
+    const template=host.querySelector('.template-entry');
+    template.querySelector('.template-batch-action').click();await t.frame();
+    t.assert(host.querySelector('#batch-template-title').textContent.includes('2 张'),'Template batch scope is not explicit');
+    button('取消').click();await t.frame();
+    t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Cancel replaced photo edits');
+    template.querySelector('.template-batch-action').click();await t.frame();button('套用到 2 张照片').click();await t.frame();
+    const applied=JSON.parse(localStorage.getItem(key));
+    t.assert(!applied.documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Batch template did not replace the source layout');
+    t.assert(JSON.stringify(applied.cropsByPath)===JSON.stringify(crops)&&JSON.stringify(applied.overridesByPath)===JSON.stringify(overrides),'Batch template changed crops or manual metadata');
+    undo.click();await t.frame();
+    t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Batch template did not undo');
     return { unifiedEntry:true, copiedCurrentCanvas: true, targets: 1, replacesLockedAndExtra:true,cropsAndManualValuesPreserved:true,undoAfterPhotoSwitch: true, redoBatch: true };
   } finally {
     root.unmount();
