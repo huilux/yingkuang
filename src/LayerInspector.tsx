@@ -1,3 +1,4 @@
+import { PhotoColorPicker } from "./PhotoColorPicker";
 import { ColorControl } from "./ColorControl";
 import { TextContentEditor } from "./TextContentEditor";
 import { TextOptionsControls } from "./TextOptionsControls";
@@ -143,12 +144,12 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
           {!single && <p className="selection-note">{!allImages && textLayers.length !== layers.length ? "文字样式只修改文字；透明度应用到全部所选元素。" : "统一修改所选元素的样式，内容保留各自的值。"}</p>}
           {!allImages && <FontPicker value={mixed("fontFamily") ? "" : styleLayer.fontFamily} onChange={fontFamily => patch({ fontFamily })} />}
           <SliderRow label={allImages ? "签名宽度" : "字号"} suffix={allImages ? "% 照片短边" : undefined} value={styleLayer.fontSize} mixed={mixed("fontSize")} min={allImages ? 2 : 8} max={allImages ? 100 : 120} step={0.1} onStart={onStart} onEnd={onEnd} onChange={value => patch({ fontSize: value }, false)} />
-          {!allImages && <div className="watermark-style-pair">
+          {!allImages && <><div className="watermark-style-pair">
             <label className="field"><span>字重</span><SelectControl aria-label="字重" value={mixed("fontWeight") ? "" : styleLayer.fontWeight} onChange={event => patch({ fontWeight: Number(event.currentTarget.value) as WatermarkLayer["fontWeight"] })}>
               {mixed("fontWeight") && <option value="" disabled>多种字重</option>}<option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option>
             </SelectControl></label>
-            <ColorControl label="文字颜色" value={styleLayer.color} mixed={mixed("color")} photo={photo} onChange={color=>patch({color})} />
-          </div>}
+            <ColorControl label="文字颜色" value={styleLayer.color} mixed={mixed("color")} onChange={color=>patch({color})} />
+          </div><PhotoColorPicker photo={photo} onChange={color=>patch({color})} /></>}
           <SliderRow label="透明度" value={Number((first.opacity * 100).toFixed(6))} mixed={mixed("opacity")} min={0} max={100} step={0.1} suffix="%" onStart={onStart} onEnd={onEnd} onChange={value => patch({ opacity: value / 100 }, false)} />
           {single && first.source !== "signatureImage" && <TextOptionsControls key={first.id} layer={first} photo={photo} onChange={textOptions => patch({ textOptions })} />}
         </div>

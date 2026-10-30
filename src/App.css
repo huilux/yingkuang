@@ -220,8 +220,8 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .filmstrip-selection .photo-selection-actions { display: flex; gap: 2px; margin: 0; padding: 0; border: 0; background: transparent; }
 .filmstrip-selection .photo-selection-actions button { min-height: 28px; padding: 0 5px; font-size: calc(11px * var(--ui-text-scale, 1)); }
 .filmstrip-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.filmstrip-actions .library-batch-button, .filmstrip-actions .library-footer button { width: auto; min-height: 28px; margin: 0; padding: 0 6px; border: 0; background: transparent; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); white-space: nowrap; }
-.filmstrip-actions .library-batch-button:hover, .filmstrip-actions .library-footer button:hover { background: var(--bg-hover); color: var(--text); }
+.filmstrip-actions .library-check-button, .filmstrip-actions .library-batch-button, .filmstrip-actions .library-footer button { width: auto; min-height: 28px; margin: 0; padding: 0 6px; border: 0; background: transparent; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); white-space: nowrap; }
+.filmstrip-actions .library-check-button:hover, .filmstrip-actions .library-batch-button:hover, .filmstrip-actions .library-footer button:hover { background: var(--bg-hover); color: var(--text); }
 .filmstrip-actions .library-footer { display: flex; gap: 2px; margin: 0; padding: 0; border: 0; }
 .filmstrip-actions .photo-filters { position: relative; margin: 0; padding: 0; border: 0; }
 .filmstrip-actions .photo-filters > summary { display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 6px; list-style: none; border-radius: 5px; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); }
@@ -505,9 +505,9 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .segmented-field { padding: 0; border: 0; }
 .segmented-field legend { margin-bottom: 7px; }
 .segmented { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); padding: 3px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--bg-input); }
-.segmented button { min-height: 29px; border: 0; border-radius: 5px; background: transparent; color: var(--text-tertiary); font-size: calc(10px * var(--ui-text-scale, 1)); cursor: pointer; }
+.segmented button { min-height: 29px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text-tertiary); font-size: calc(10px * var(--ui-text-scale, 1)); cursor: pointer; }
 .segmented button:hover:not(:disabled) { color: var(--text); background: var(--bg-raised); }
-.segmented button.selected { background: var(--bg-hover); color: var(--accent); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.segmented button.selected { background: var(--bg-hover); color: var(--accent); border-color: var(--line-strong); }
 .color-input-wrap { display: grid; grid-template-columns: 42px 1fr; align-items: center; gap: 9px; }
 .color-input-wrap input { width: 42px; height: 31px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-input); }
 .color-input-wrap code { height: 31px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-input); color: var(--text-secondary); font-size: calc(9px * var(--ui-text-scale, 1)); }
@@ -1271,7 +1271,7 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .variable-result { margin: 0 0 16px; color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .status-bar, .filmstrip-toolbar button, .filmstrip-toolbar summary, .template-source-note { font-size: calc(11px * var(--ui-text-scale, 1)); }
 
-.export-layout-preview { display: grid; gap: 8px; margin: 12px 0 16px; }
+.export-layout-preview { display: grid; gap: 8px; margin: 0; }
 .export-layout-image { display: grid; place-items: center; min-height: 100px; padding: 8px; border-radius: 6px; background: var(--bg-input); }
 .export-layout-image img { display: block; max-width: 100%; max-height: 120px; object-fit: contain; }
 .export-layout-image span { display: grid; gap: 8px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -1290,7 +1290,7 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .photo-palette button span { min-width: 34px; height: 26px; border-radius: 2px; }
 .photo-palette code { font-size: 10px; color: var(--text); }
 .watermark-style-pair > .color-field { min-width: 0; }
-.watermark-style-pair .photo-color-picker { grid-column: 1 / -1; }
+.watermark-inspector .photo-color-picker { margin: 0 0 16px; }
 
 .photo-issues-dialog { width: min(800px, calc(100vw - 48px)); }
 .photo-check-summary { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -1302,3 +1302,16 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .photo-check-row .button { min-height: 32px; font-size: calc(12px * var(--ui-text-scale, 1)); }
 .photo-check-missing { margin-top: 16px; color: var(--danger); }
 .photo-check-missing > div { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; }
+
+.canvas-toolbar .tool-button, .canvas-interaction-hint,
+.frame-section .field-hint, .photo-filter-fields .photo-filter-help,
+.photo-palette code, .color-field .field-message { font-size: calc(11px * var(--ui-text-scale, 1)); }
+.photo-issues-dialog { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+.photo-issues-dialog > .compact-dialog-header, .photo-issues-dialog > footer { flex-shrink: 0; }
+.photo-issues-dialog > .compact-dialog-body { min-height: 0; overflow-y: auto; }
+.photo-issues-dialog .compact-dialog-body p { font-size: calc(12px * var(--ui-text-scale, 1)); }
+
+.export-review { gap: 16px; padding-top: 16px; padding-bottom: 16px; }
+.export-output-summary { gap: 12px; padding-top: 16px; }
+
+.watermark-style-pair .color-input-wrap input.color-hex { width: 100%; }

@@ -50,6 +50,8 @@
     const libraryBefore=localStorage.getItem(keys[1]),original=structuredClone(session().documentsByPath[a]);
     await manager();t.change(host.querySelector('[aria-label="项目名称"]'),'A旅行');await t.frame();button('保存项目').click();
     await t.waitFor(()=>disk.has('/projects/A.yingkuang.json')&&!host.querySelector('.project-dialog'),'Project A save failed');
+    const quickSave=host.querySelector('[aria-label="保存当前项目文件"]'),quickCount=writes.length;quickSave.click();await t.waitFor(()=>writes.length===quickCount+1&&!host.querySelector('.project-dialog'),'Header quick save failed');
+    t.assert(parsePhotoProject(disk.get('/projects/A.yingkuang.json')).name==='A旅行','Header quick save replaced the project name');
     const fileA=parsePhotoProject(disk.get('/projects/A.yingkuang.json'));
     t.assert(JSON.stringify(fileA.session.documentsByPath[a])===JSON.stringify(original),'Saving changed the layout');
     t.assert(!disk.get('/projects/A.yingkuang.json').includes('data:image/'),'Project embedded photo covers');

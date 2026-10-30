@@ -1574,10 +1574,10 @@ function App() {
         <input ref={(node) => { folderInput.current = node; node?.setAttribute("webkitdirectory", ""); }} className="visually-hidden" type="file" aria-label="选择照片文件夹" accept="image/jpeg,image/png" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importBrowserPhotos(files); }} />
         <div className="brand-block"><img className="brand-mark" src={appIcon} alt="" /><h1>映框</h1></div>
         <div className="project-title"><strong title={activePhoto?.fileName}>{projectInfo?`${projectInfo.name} · `:""}{activePhoto?.fileName ?? "未导入照片"}</strong>
-          {isNative && photos.length > 0 && <button className="project-save-action" type="button" disabled={!sessionReady || projectBusy || importing || exportRunning || !!sessionWriteBlocked.current}
+          {isNative && photos.length > 0 && <button className="project-save-action" type="button" aria-label="保存当前项目文件" disabled={!sessionReady || projectBusy || importing || exportRunning || !!sessionWriteBlocked.current}
             title={projectInfo?.path ? `保存到：${projectInfo.path}（Ctrl/Command+S）` : "本机会话恢复记录不能代替项目文件，点击保存项目"}
             onClick={() => { if (!editorRef.current?.isInteracting()) void saveCurrentProject(projectInfo?.name ?? "未命名项目"); }}>
-            <FloppyDisk aria-hidden="true" />{projectBusy ? "正在保存…" : !projectInfo?.path ? "保存项目" : projectDirty ? "有未保存修改 · 保存" : "项目文件已保存"}</button>}
+            <FloppyDisk aria-hidden="true" />{projectBusy ? "正在处理项目…" : !projectInfo?.path ? "保存为项目" : projectDirty ? "有未保存修改 · 保存" : "项目文件已保存"}</button>}
         </div>
         <div className="header-actions">
           <button className="icon-button" type="button" aria-label="联系表与多图拼版" title="联系表与多图拼版" disabled={!isNative||!photos.length||exportRunning||compressionBusy} onClick={()=>{commitTransaction();setShowContactSheet(true);}}><SquaresFour/></button>
@@ -1690,7 +1690,7 @@ function App() {
             </div>
           </>}
           actions={<>
-            {(photos.length>0||missingPhotos.length>0)&&<button className="library-batch-button" type="button" aria-label="检查照片" disabled={importing||exportRunning} onClick={()=>{commitTransaction();setShowPhotoIssues(true);}}><WarningCircle aria-hidden="true" /> 检查</button>}
+            {(photos.length>0||missingPhotos.length>0)&&<button className="library-check-button" type="button" aria-label="检查照片" disabled={importing||exportRunning} onClick={()=>{commitTransaction();setShowPhotoIssues(true);}}><WarningCircle aria-hidden="true" /> 检查</button>}
             {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }}>批量复制设置</button>}
             {!!photos.length && <details className="photo-filters" data-photo-menu>
               <summary>筛选{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}<CaretUp aria-hidden="true" /></summary>

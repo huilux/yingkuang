@@ -89,6 +89,7 @@
     button('取消').click();await t.frame();
     t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Cancel replaced photo edits');
     template.querySelector('.template-batch-action').click();await t.frame();button('套用到 2 张照片').click();await t.frame();
+    t.assert(host.querySelector('.template-photo-state').textContent.includes('与模板样式一致'),'Freshly applied responsive template is incorrectly marked modified');
     const applied=JSON.parse(localStorage.getItem(key));
     t.assert(!applied.documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Batch template did not replace the source layout');
     t.assert(JSON.stringify(applied.cropsByPath)===JSON.stringify(crops)&&JSON.stringify(applied.overridesByPath)===JSON.stringify(overrides),'Batch template changed crops or manual metadata');

@@ -13,7 +13,7 @@ export function ColorControl({label,value,mixed=false,photo,onChange}:{label:str
       <input className="color-hex" type="text" aria-label={`${label} HEX`} aria-invalid={error} value={draft} maxLength={7} spellCheck={false} placeholder={mixed?"多种颜色":undefined}
         onChange={event=>{setDraft(event.currentTarget.value);setError(false);}}
         onBlur={()=>{if(skipBlur.current){skipBlur.current=false;return;}commit();}}
-        onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();event.stopPropagation();if(event.key==='Enter')commit();else{setDraft(value.toUpperCase());setError(false);}skipBlur.current=true;picker.current?.focus();}}} />
+        onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();event.stopPropagation();if(event.key==='Enter')commit();else{setDraft(mixed?"":value.toUpperCase());setError(false);}skipBlur.current=true;picker.current?.focus();}}} />
     </div>
     {error&&<small className="field-message" role="alert">请输入 3 或 6 位 HEX 颜色，例如 #FFF 或 #FFFFFF。</small>}
     {photo&&<PhotoColorPicker photo={photo} onChange={onChange} />}

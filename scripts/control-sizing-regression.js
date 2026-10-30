@@ -62,8 +62,8 @@
       font(recentTitle,14,'Recent projects heading');font(recentButton,13,'Recent project action');
       check(host.querySelector('.compact-dialog-body').scrollWidth<=host.querySelector('.compact-dialog-body').clientWidth+1,'Long project name creates horizontal scrolling');
       check(recentButton.scrollWidth<=recentButton.clientWidth+1,'Long project name overlaps its remove action');
-      const remove=host.querySelector('.recent-projects .icon-button').getBoundingClientRect();
-      check(remove.width===28&&remove.height===28,'Recent project remove button stretches to the row height');
+      const remove=host.querySelector('.recent-projects .project-menu > summary').getBoundingClientRect();
+      check(remove.width===36&&remove.height===36,'Recent project action menu stretches to the row height');
       check(name.textContent===longName&&name.title===longName,'Truncated project name is not available in full');
       recentButton.click();await t.frame();check(opened===recent[0].path,'Project display changed the path passed to open');
     }
