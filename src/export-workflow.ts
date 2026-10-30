@@ -1,10 +1,10 @@
+import { photoContentIssues } from "./photo-issues.ts";
 import type { ContactSheet } from "./contact-sheet";
 import { jpegTargetIssue } from "./jpeg-target.ts";
 import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
 import { cropPixels } from "./photo-crop.ts";
-import { isProfileSource, signatureDimensions } from "./personal-profile.ts";
-import { calculateGeometry, metadataValue, resolveLayerContent, resolveLayerText } from "./editor-model.ts";
-import { isVisible } from "./canvas-camera.ts";
+import { isProfileSource } from "./personal-profile.ts";
+import { calculateGeometry, metadataValue } from "./editor-model.ts";
 
 export type ExportIssueField = "range" | "directory" | "longEdge" | "suffix" | "quality" | "preflight";
 
@@ -126,12 +126,9 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
   }));
   const issues = validate(input.settings, items.length);
   for (const {photo,document} of selectedPhotos) {
-    for (const layer of document.layers.filter(layer => isVisible(layer,document.regions))) {
-      for (const message of resolveLayerContent(layer,photo).issues) issues.push({field:"preflight",message:`${photo.fileName}：${layer.name}：${message}`});
-    }
-    for (const layer of document.layers.filter(layer => isProfileSource(layer.source) && isVisible(layer,document.regions))) {
-      const value = resolveLayerText(layer,photo);
-      if (!value?.trim() || (layer.source === "signatureImage" && !signatureDimensions(value))) issues.push({field:"preflight",message:`${photo.fileName}：请先在个人署名中设置${layer.name}`});
+    for(const issue of photoContentIssues(photo,document).filter(issue=>issue.blocking)) {
+      const layer=document.layers.find(layer=>layer.id===issue.layerId);
+      issues.push({field:"preflight",message:`${photo.fileName}：${layer?.name}：${issue.message}`});
     }
   }
   const sample = selectedPhotos[0];

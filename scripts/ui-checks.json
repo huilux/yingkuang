@@ -93,6 +93,7 @@
     "photo-rotation-interaction-regression.js",
     "workspace-layout-regression.js",
     "photo-colors-regression.js",
+    "photo-issues-regression.js",
     "theme-layout-regression.js"
   ]
 }
