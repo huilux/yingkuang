@@ -1,4 +1,5 @@
 import appIcon from "../src-tauri/icons/128x128.png";
+import { ColorControl } from "./ColorControl";
 import { ExportLayoutPreview } from "./ExportLayoutPreview";
 import { sameLayoutValue } from "./template-layout";
 import { ContactSheetDialog } from "./ContactSheetDialog";
@@ -1648,7 +1649,7 @@ function App() {
               <details className="inspector-section frame-section" open={!ui.collapsedFrameSections?.includes("appearance")} onToggle={event => toggleFrameSection("appearance", event.currentTarget.open)}>
                 <summary className="section-heading"><strong>相框外观</strong><span>实时预览</span></summary>
                 <Segmented label="相框类型" value={activeDocument.frame.type} options={[{ value: "blur", label: "照片模糊" }, { value: "solid", label: "纯色" }]} onChange={(value) => updateDocument((draft) => { draft.frame.type = value; })} />
-                {activeDocument.frame.type === "blur" ? <><SliderRow label="模糊程度" value={activeDocument.frame.blur} min={0} max={70} onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.blur = value; }, false)} /><SliderRow label="背景亮度" value={activeDocument.frame.brightness} min={30} max={130} suffix="%" onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.brightness = value; }, false)} /></> : <label className="field color-field"><span>相框颜色</span><span className="color-input-wrap"><input type="color" value={activeDocument.frame.color} onChange={(event) => { const color = event.currentTarget.value; updateDocument((draft) => { draft.frame.color = color; }); }} /><code>{activeDocument.frame.color.toUpperCase()}</code></span></label>}
+                {activeDocument.frame.type === "blur" ? <><SliderRow label="模糊程度" value={activeDocument.frame.blur} min={0} max={70} onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.blur = value; }, false)} /><SliderRow label="背景亮度" value={activeDocument.frame.brightness} min={30} max={130} suffix="%" onStart={beginTransaction} onEnd={commitTransaction} onChange={(value) => updateDocument((draft) => { draft.frame.brightness = value; }, false)} /></> : <ColorControl label="相框颜色" value={activeDocument.frame.color} photo={activePhoto} onChange={color=>updateDocument(draft=>{draft.frame.color=color;})} />}
               </details>
               <details className="inspector-section frame-section" open={!ui.collapsedFrameSections?.includes("spacing")} onToggle={event => toggleFrameSection("spacing", event.currentTarget.open)}>
                 <summary className="section-heading"><strong>照片与基础留白</strong><span>相对成品短边</span></summary>

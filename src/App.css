@@ -1276,3 +1276,18 @@ textarea.caption-input { height: auto; min-height: 68px; resize: vertical; line-
 .export-layout-image img { display: block; max-width: 100%; max-height: 120px; object-fit: contain; }
 .export-layout-image span { display: grid; gap: 8px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .export-layout-preview p { margin: 0; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); line-height: 1.6; }
+
+.color-input-wrap .color-hex { min-width: 0; width: 100%; height: 34px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--bg-input); color: var(--text); font: 11px ui-monospace, monospace; }
+.photo-color-picker { margin-top: 8px; font-size: calc(11px * var(--ui-text-scale, 1)); color: var(--text-secondary); }
+.photo-color-picker summary { min-height: 28px; cursor: pointer; }
+.photo-color-content { display: grid; gap: 10px; margin-top: 8px; }
+.photo-color-content p { margin: 0; line-height: 1.6; }
+.photo-color-sample { position: relative; line-height: 0; }
+.photo-color-sample canvas { width: 100%; height: auto; cursor: crosshair; }
+.photo-color-crosshair { position: absolute; color: white; text-shadow: 0 1px 2px black, 1px 0 2px black; font-size: 20px; line-height: 1; transform: translate(-50%,-50%); pointer-events: none; }
+.photo-palette { display: flex; flex-wrap: wrap; gap: 6px; }
+.photo-palette button { display: grid; gap: 4px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg-input); cursor: pointer; }
+.photo-palette button span { min-width: 34px; height: 26px; border-radius: 2px; }
+.photo-palette code { font-size: 10px; color: var(--text); }
+.watermark-style-pair > .color-field { min-width: 0; }
+.watermark-style-pair .photo-color-picker { grid-column: 1 / -1; }

@@ -1,3 +1,4 @@
+import { ColorControl } from "./ColorControl";
 import { TextContentEditor } from "./TextContentEditor";
 import { TextOptionsControls } from "./TextOptionsControls";
 import { isProfileSource } from "./personal-profile";
@@ -146,7 +147,7 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
             <label className="field"><span>字重</span><SelectControl aria-label="字重" value={mixed("fontWeight") ? "" : styleLayer.fontWeight} onChange={event => patch({ fontWeight: Number(event.currentTarget.value) as WatermarkLayer["fontWeight"] })}>
               {mixed("fontWeight") && <option value="" disabled>多种字重</option>}<option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option>
             </SelectControl></label>
-            <label className="field color-field"><span>文字颜色{mixed("color") ? " · 多种" : ""}</span><span className="color-input-wrap"><input type="color" aria-label="文字颜色" value={styleLayer.color} onChange={event => patch({ color: event.currentTarget.value })} /><code>{mixed("color") ? "多种" : styleLayer.color.toUpperCase()}</code></span></label>
+            <ColorControl label="文字颜色" value={styleLayer.color} mixed={mixed("color")} photo={photo} onChange={color=>patch({color})} />
           </div>}
           <SliderRow label="透明度" value={Number((first.opacity * 100).toFixed(6))} mixed={mixed("opacity")} min={0} max={100} step={0.1} suffix="%" onStart={onStart} onEnd={onEnd} onChange={value => patch({ opacity: value / 100 }, false)} />
           {single && first.source !== "signatureImage" && <TextOptionsControls key={first.id} layer={first} photo={photo} onChange={textOptions => patch({ textOptions })} />}
