@@ -1372,8 +1372,13 @@ function App() {
     const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
     const jobs = prepared ?? retry ?? batch?.jobs??[];
     const issues = prepared ? [] : retry ? (jobs.length ? [] : [{field:"range" as const,message:"没有可重试的失败项"}]) : batch?.issues??[];
-    setExportIssues(issues);
-    if (issues.length) { setShowExport(true);setMessage(issues[0].message);return; }
+    function reportIssues(issues: ExportIssue[]) {
+      setExportIssues(issues);
+      if (!retry) setShowExport(true);
+      setMessage(issues[0].message);
+    }
+    if (issues.length) { reportIssues(issues);return; }
+    setExportIssues([]);
     if (!isNative) { closeExport();setMessage("导出设置已保存");return; }
     exportBusy.current=true;setExportChecking(true);
     const preflights: ExportPreflight[] = [];
@@ -1397,13 +1402,13 @@ function App() {
         if(!preflight.ready) {
           const errors=(preflight.errors.length?preflight.errors:["导出预检未通过"]).map(message=>job.name?`${job.name}：${message}`:message);
           if(prepared)throw Error(errors.join("；"));
-          setExportIssues(errors.map(message=>({field:"preflight",message})));setShowExport(true);setMessage(errors[0]);setExportChecking(false);exportBusy.current=false;return;
+          reportIssues(errors.map(message=>({field:"preflight",message})));setExportChecking(false);exportBusy.current=false;return;
         }
       }
     } catch(error) {
       const message=`预检失败：${String(error)}`;
       if(prepared){setExportChecking(false);exportBusy.current=false;throw Error(message);}
-      setExportIssues([{field:"preflight",message}]);setShowExport(true);setMessage(message);setExportChecking(false);exportBusy.current=false;return;
+      reportIssues([{field:"preflight",message}]);setExportChecking(false);exportBusy.current=false;return;
     }
     setExportChecking(false);closeExport();setExportResult(null);setShowContactSheet(false);
     const startedAt=performance.now();setExportStartedAt(startedAt);setExportRunning(true);setExportCancelling(false);exportCancelRequested.current=false;
@@ -1857,19 +1862,20 @@ function App() {
       {closeDialog && <CloseDialog kind={closeDialog} busy={closeSaving} waiting={closeAfterWork} exporting={exportRunning} canSave={!sessionWriteBlocked.current} error={closeError || projectError} onCancel={() => { setCloseAfterWork(false); setCloseDialog(undefined); setCloseError(""); }} onDiscard={() => { void finishWindowClose(false); }} onSave={() => { void finishWindowClose(true); }} onWait={stop => { setCloseAfterWork(true); if (stop) void cancelExport(); }} />}
 
       {!closeDialog && !exportRunning && exportResult && (
-        <Modal onClose={() => setExportResult(null)}>
+        <Modal onClose={exportChecking ? undefined : () => setExportResult(null)}>
           <section className="result-dialog" role="dialog" aria-modal="true" aria-labelledby="result-title">
-            <div className="result-dialog-header"><div><span>{exportResult.cancelled ? "任务已取消" : "批量导出"}</span><h2 id="result-title">{exportResult.cancelled ? "已停止后续导出" : exportResult.failed ? "导出完成，部分照片需要处理" : "导出完成"}</h2></div><button className="icon-button" type="button" aria-label="关闭" onClick={() => setExportResult(null)}><X /></button></div>
+            <div className="result-dialog-header"><div><span>{exportResult.cancelled ? "任务已取消" : "批量导出"}</span><h2 id="result-title">{exportResult.cancelled ? "已停止后续导出" : exportResult.failed ? "导出完成，部分照片需要处理" : "导出完成"}</h2></div><button className="icon-button" type="button" aria-label="关闭" disabled={exportChecking} onClick={() => setExportResult(null)}><X /></button></div>
             <div className="result-body">
               <p className="export-elapsed">处理用时 {formatElapsed(exportResult.elapsedMs)}</p>
               {exportResult.cancelled && <p>未处理 {Math.max(0, exportResult.total - exportResult.succeeded - exportResult.failed - exportResult.skipped)} 张；已经完成的文件已保留。</p>}
               <div className="result-stats"><div><strong>{exportResult.succeeded}</strong><span>成功</span></div><div><strong>{exportResult.failed}</strong><span>失败</span></div><div><strong>{exportResult.skipped}</strong><span>跳过</span></div></div>
+              {!!exportIssues.length && <div className="export-issues" role="alert"><strong>失败项预检未通过</strong>{exportIssues.map(({message}, index) => <small key={index}>{message}</small>)}</div>}
               {!!exportResult.failures.length && <details className="result-list" open><summary><WarningCircle /> 失败项目 · {exportResult.failures.length} 项</summary>{exportResult.failures.map((failure, index) => <div key={`${failure.path}-${index}`}><span title={failure.path || failure.fileName}>{failure.fileName}</span><small>{failure.reason}</small>{failure.path && <small className="result-source-path"><span>原图：</span><code>{failure.path}</code></small>}</div>)}</details>}
               {!!exportResult.warnings.length && <details className="result-list warning-list" open><summary><WarningCircle /> 导出提示 · {exportResult.warnings.length} 项</summary>{exportResult.warnings.map((warning) => <small key={warning}>{warning}</small>)}</details>}
             </div>
             <div className="dialog-footer">
-              <button className="button secondary" type="button" onClick={() => setExportResult(null)}>关闭</button>
-              {!!exportResult.failures.some((failure) => failure.path) && <button className="button secondary" type="button" onClick={() => { const paths = new Set(exportResult.failures.map((failure) => failure.path).filter(Boolean)); setExportResult(null); void startExport(paths); }}>重试失败项</button>}
+              <button className="button secondary" type="button" disabled={exportChecking} onClick={() => setExportResult(null)}>关闭</button>
+              {!!exportResult.failures.some((failure) => failure.path) && <button className="button secondary" type="button" disabled={exportChecking} onClick={() => void startExport(new Set(exportResult.failures.map(failure => failure.path).filter(Boolean)))}>{exportChecking ? "正在预检失败项…" : "重试失败项"}</button>}
               <button className="button primary" type="button" onClick={() => { void invoke("open_export_directory", { path: exportResult.outputDirectory }).catch((error) => setMessage(`无法打开输出文件夹：${String(error)}`)); }}><FolderSimple /> 打开输出文件夹</button>
             </div>
           </section>

@@ -8,13 +8,17 @@
   const keys=['yingkuang-session-v2','yingkuang-export-presets-v1'],saved=keys.map(key=>[key,localStorage.getItem(key)]);
   const photo={id:'presets',path:'presets.jpg',fileName:'presets.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}};
   localStorage.removeItem(keys[1]);localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'/original-output',range:'current',targetKb:500,minQuality:40,size:'exact',width:800,height:1000}}));
-  const calls=[],requests=[];let cancelling=false,resolvePending;
+  const calls=[],requests=[];let cancelling=false,resolvePending,blockRetry=false,rejectedRetry;
   const summary=(request,patch={})=>({total:1,succeeded:1,failed:0,skipped:0,cancelled:false,outputDirectory:request.settings.directory,failures:[],warnings:[],...patch});
   mockIPC((command,args)=>{
     if(command==='inspect_images_resilient')return {items:[photo],failures:[]};
     if(command==='load_editor_photo')return '/demo.jpg';
     if(command==='list_fonts')return {fonts:[],errors:[]};
-    if(command==='preflight_export'){calls.push('preflight');return {ready:true,total:1,errors:[],warnings:[]};}
+    if(command==='preflight_export'){
+      calls.push('preflight');
+      if(blockRetry)rejectedRetry=structuredClone(args.request);
+      return {ready:!blockRetry,total:1,errors:blockRetry?['输出目录不存在']:[],warnings:[]};
+    }
     if(command==='export_images'){
       calls.push('export');requests.push(structuredClone(args.request));
       if(cancelling)return new Promise(resolve=>{resolvePending=()=>resolve(summary(args.request,{cancelled:true}));});
@@ -63,6 +67,12 @@
     t.assert(requests[0].settings.longEdge===2400&&requests[1].settings.size==='original','Variants share one configuration');
     t.assert(requests[0].items[0].outputSuffix!==requests[1].items[0].outputSuffix,'Variants have colliding output suffixes');
     t.assert(host.querySelector('.result-list').textContent.includes('社交分享'),'Failure is not identified by variant');
+    const originalStats=host.querySelector('.result-stats').textContent;
+    blockRetry=true;
+    button('重试失败项').click();await t.waitFor(()=>host.querySelector('.result-dialog [role="alert"]')?.textContent.includes('输出目录不存在'),'Failed retry preflight discarded the variant result');
+    t.assert(requests.length===2&&JSON.stringify(rejectedRetry)===JSON.stringify(requests[0]),'Blocked retry changed the failed variant request or started export');
+    t.assert(host.querySelector('.result-stats').textContent===originalStats,'Failed retry preflight changed the previous job counts');
+    blockRetry=false;
     button('重试失败项').click();await t.waitFor(()=>requests.length===3&&host.querySelector('.result-dialog'),'Variant retry missing');
     t.assert(JSON.stringify(requests[2])===JSON.stringify(requests[0]),'Retry changed the failed snapshot or retried the successful variant');
     button('关闭').click();await t.frame();cancelling=true;await openExport();
