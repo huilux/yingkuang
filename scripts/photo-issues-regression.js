@@ -7,25 +7,60 @@
  const base={...good.layers[0],source:'custom',customValue:'Ready',fontFamily:'Space Mono',region:'canvas',visible:true,locked:false};good.layers=[base];
  bad.layers=[{...base,id:'glyph',name:'缺少字形',customValue:String.fromCodePoint(0x10ffff)},{...base,id:'missing-lens',name:'镜头',source:'lens'},{...base,id:'required',name:'必填参数',customValue:'{iso}',textOptions:{variables:true,missing:'error'}},{...base,id:'missing-font',name:'缺失字体',fontFamily:'YingkuangFont'+'a'.repeat(64)},{...base,id:'overflow',name:'过长文字',customValue:'Long text '.repeat(20),textOptions:{maxWidth:1,minFontSize:80},fontSize:80}];
  const photos=['check-a.jpg','check-b.jpg'].map((path,index)=>({id:path,path,fileName:path,width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{camera:'Camera'}}));
- localStorage.setItem(key,JSON.stringify({paths:photos.map(p=>p.path),activePath:photos[0].path,checkedPaths:[photos[0].path],documentsByPath:{[photos[0].path]:good,[photos[1].path]:bad}}));
- mockIPC((command,args)=>command==='inspect_images_resilient'?{items:photos.filter(photo=>args.paths.includes(photo.path)),failures:[]}:command==='load_editor_photo'?'/demo.jpg':command==='list_fonts'?{fonts:[],errors:[]}:undefined,{shouldMockEvents:true});
+ const missingPaths=['/checked/check-missing.jpg','/unchecked/check-missing.jpg'];
+ const replacement={...photos[0],id:'replacement',path:'/replacement.jpg',fileName:'replacement.jpg'};
+ let finishRestore;
+ const restoreGate=new Promise(resolve=>{finishRestore=resolve;});
+ localStorage.setItem(key,JSON.stringify({paths:[...photos.map(p=>p.path),...missingPaths],activePath:photos[0].path,checkedPaths:[photos[0].path,missingPaths[0]],documentsByPath:{[photos[0].path]:good,[photos[1].path]:bad}}));
+ mockIPC(async(command,args)=>{
+  if(command==='inspect_images_resilient'){
+   if(args.paths.includes(missingPaths[1]))await restoreGate;
+   return {items:[...photos,replacement].filter(photo=>args.paths.includes(photo.path)),failures:missingPaths.filter(path=>args.paths.includes(path)).map(path=>({path,reason:'原图不存在'}))};
+  }
+  if(command==='plugin:dialog|open')return replacement.path;
+  if(command==='load_editor_photo')return '/demo.jpg';
+  if(command==='list_fonts')return {fonts:[],errors:[]};
+ },{shouldMockEvents:true});
  const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2600';document.body.append(host);const root=createRoot(host),button=text=>[...host.querySelectorAll('button')].find(node=>node.textContent.trim()===text),session=()=>JSON.parse(localStorage.getItem(key));
  try{
-  const {default:App}=await import(`/src/App.tsx?photo-check=${Date.now()}`);root.render(React.createElement(App));await t.waitFor(()=>host.querySelectorAll('.photo-row').length===2,'Check fixture missing');await t.frame();const before=JSON.stringify(session().documentsByPath);
-  host.querySelector('[aria-label="检查照片"]').click();await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查 2'),'Batch check did not complete');
+  const {default:App}=await import(`/src/App.tsx?photo-check=${Date.now()}`);root.render(React.createElement(App));
+  await t.waitFor(()=>host.querySelector('.missing-photos summary')?.textContent.includes('1 张'),'First missing original did not load');
+  const check=host.querySelector('[aria-label="检查照片"]');
+  t.assert(check.disabled,'Batch check can open with an incomplete restoration and an unavailable relink action');
+  finishRestore();
+  await t.waitFor(()=>!check.disabled&&host.querySelector('.missing-photos summary')?.textContent.includes('2 张'),'Check fixture missing');
+  await t.frame();const before=JSON.stringify(session().documentsByPath);
+  check.click();await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查 2'),'Batch check did not complete');
   t.assert(host.querySelectorAll('.photo-check-row').length>=4,'Check omitted missing parameters, fonts or overflowing text');
   for(const message of ['缺少','缺少自定义字体','缺少字形','超出限宽'])t.assert(host.querySelector('.photo-check-list').textContent.includes(message),`Missing actionable issue: ${message}`);
   t.assert(JSON.stringify(session().documentsByPath)===before,'Checking changed authored documents');
-  button('已勾选 1').click();await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查 1'),'Selected range did not finish');t.assert(!host.querySelector('.photo-check-row'),'Selected range includes unchecked photo');
-  button('全部 2').click();await t.waitFor(()=>host.querySelector('.photo-check-row'),'All issues did not return');
+  t.assert(host.querySelectorAll('.photo-check-missing button').length===2,'All scope omitted a missing original');
+  for(const path of missingPaths)t.assert(host.querySelector('.photo-check-missing').textContent.includes(path)&&host.querySelector(`[aria-label="定位原图 ${path}"]`),'Same-name originals are indistinguishable');
+  t.assert(button('已勾选 2'),'Selected scope omitted a checked missing original from the count');
+  button('已勾选 2').click();await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查 1'),'Selected range did not finish');t.assert(!host.querySelector('.photo-check-row'),'Selected range includes unchecked photo');
+  const missing=host.querySelector('.photo-check-missing');
+  t.assert(missing?.textContent.includes(missingPaths[0])&&!missing.textContent.includes(missingPaths[1])&&missing.querySelector('button'),'Selected scope cannot locate the checked missing original');
+  missing.querySelector('button').click();await t.waitFor(()=>host.querySelector('.relink-dialog'),'Relink did not open from the checked scope');
+  t.assert(host.querySelector('.relink-dialog .relink-path').textContent===missingPaths[0],'Relink opened the wrong same-name original');
+  host.querySelector('.relink-dialog [data-modal-initial]').click();await t.frame();
+  t.assert(JSON.stringify(session().documentsByPath)===before&&session().checkedPaths.includes(missingPaths[0]),'Cancelling relink changed edits or checked originals');
+  check.click();await t.waitFor(()=>button('全部 4')&&host.querySelector('.photo-check-row'),'All issues did not return');
   host.querySelector('[aria-label="定位 check-b.jpg 的镜头"]').click();await t.frame();
   t.assert(!host.querySelector('.photo-issues-dialog')&&host.querySelector('.selected-layer-header h2')?.textContent==='镜头','Issue did not locate the right layer');
-  t.assert(session().activePath===photos[1].path&&session().checkedPaths.length===1&&session().checkedPaths[0]===photos[0].path,'Locating changed batch selection');
+  t.assert(session().activePath===photos[1].path&&JSON.stringify(session().checkedPaths)===JSON.stringify([photos[0].path,missingPaths[0]]),'Locating changed batch selection');
   const {PhotoIssuesDialog}=await import('/src/PhotoIssuesDialog.tsx'),many={...good,layers:Array.from({length:100},(_,i)=>({...base,id:`missing-${i}`,source:'lens',name:`镜头 ${i}`}))};
-  root.render(React.createElement(PhotoIssuesDialog,{photos,documents:Object.fromEntries(photos.map(photo=>[photo.id,many])),checkedIds:photos.map(photo=>photo.id),missing:[],onClose:()=>{},onLocate:()=>{},onRelink:()=>{}}));await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large check did not complete');
+  const manyMissing=Array.from({length:200},(_,i)=>({path:`/missing/photo-${i}.jpg`,reason:'原图不存在'}));
+  root.render(React.createElement(PhotoIssuesDialog,{photos,documents:Object.fromEntries(photos.map(photo=>[photo.id,many])),checkedIds:photos.map(photo=>photo.id),missing:manyMissing,savedCheckedPaths:manyMissing.slice(0,150).map(item=>item.path),onClose:()=>{},onLocate:()=>{},onRelink:()=>{}}));await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large check did not complete');
+  const missingRows=()=>host.querySelectorAll('.photo-check-missing button[aria-label]');
+  t.assert(missingRows().length===100,`All missing originals rendered ${missingRows().length} rows before disclosure`);
+  button('已勾选 152').click();await t.frame();
+  t.assert(missingRows().length===100,'Checked missing originals did not bound initial rendering');
+  button('继续显示缺失原图 · 还有 50 张').click();await t.frame();
+  t.assert(missingRows().length===150&&missingRows()[149].getAttribute('aria-label').endsWith('/missing/photo-149.jpg'),'Remaining checked originals are missing or include unchecked originals');
+  await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large checked scope did not complete');
   t.assert(host.querySelectorAll('.photo-check-row').length===100,'Large result list did not bound initial rendering');
   const dialog=host.querySelector('.photo-issues-dialog'),body=dialog.querySelector('.compact-dialog-body'),footer=dialog.querySelector('footer');t.assert(body.scrollHeight>body.clientHeight&&footer.getBoundingClientRect().bottom<=innerHeight,'Large issue results hide the actions or cannot scroll');
   [...host.querySelectorAll('button')].find(node=>node.textContent.includes('继续显示')).click();await t.frame();t.assert(host.querySelectorAll('.photo-check-row').length===200,'Remaining issues cannot be inspected');
-  return {missingParameters:true,missingFont:true,textOverflow:true,selectedRange:true,documentsUntouched:true,locatesLayer:true,selectionPreserved:true};
- }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
+  return {missingParameters:true,missingFont:true,textOverflow:true,selectedRange:true,checkedMissingOriginalVisible:true,waitsForRestore:true,pagesMissingOriginals:true,documentsUntouched:true,locatesLayer:true,selectionPreserved:true};
+ }finally{finishRestore();root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();
