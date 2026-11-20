@@ -18,12 +18,15 @@
  try{
   const {default:App}=await import(`/src/App.tsx?import-cancel=${Date.now()}`);root.render(React.createElement(App));
   await t.waitFor(()=>host.querySelector('[aria-label="项目管理"]')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Empty workspace not ready');
-  [...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='添加照片').click();await t.waitFor(()=>gates.length===2,'Import did not bound parallel inspection');
+  [...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='添加照片').click();await t.waitFor(()=>gates.length===2&&host.querySelector('.photo-row'),'Import did not bound parallel inspection or show the first photo');
+  const exportButton=host.querySelector('[aria-label="导出照片"]');
+  t.assert(exportButton.disabled&&host.querySelector('[aria-label="联系表与多图拼版"]').disabled,'An in-progress import can start an export');
   const stop=[...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='停止后续导入');t.assert(stop,'Import stop control missing');stop.click();await t.frame();t.assert(stop.disabled,'Repeated stop was not disabled');
   gates.forEach(resolve=>resolve());await t.waitFor(()=>!host.querySelector('.import-progress'),'Cancelled import did not settle');
   await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).paths.length===1,'Completed photo was not saved after cancellation');
   const snapshot=JSON.parse(localStorage.getItem(key));t.assert(calls.length===3&&peak===2,'Cancellation scheduled extra originals or exceeded two concurrent decodes');
   t.assert(snapshot.paths.length===1&&snapshot.paths[0]===paths[0],'Cancellation discarded completed photos or added late results');
+  t.assert(!exportButton.disabled,'The completed photo cannot export after the import stops');
   t.assert(host.querySelector('.status-bar').textContent.includes('已停止导入'),'Cancellation feedback missing');
   return {completedPhotoPreserved:true,pendingResultsIgnored:true,subsequentPhotosNotScheduled:true,peakDecodes:peak};
  }finally{gates.forEach(resolve=>resolve());root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}

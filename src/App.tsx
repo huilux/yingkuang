@@ -348,6 +348,8 @@ function App() {
         selectedLayerIds.some(id => activeDocument?.layers.find(layer => layer.id === id)?.groupId !== editingGroupId))) setEditingGroupId(undefined);
   }, [activeDocument, selectedLayerIds, editingGroupId]);
   const selectedCount = checkedIds.length;
+  const exportBlockedReason = !sessionReady || loadState === "loading" ? "等待照片读取完成"
+    : sessionWriteBlocked.current && restoredSession.current.paths.length > 0 ? "工作记录未完整恢复，请先备份并恢复工作记录" : "";
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
   const visiblePhotos = useMemo(() => filterPhotos(photos, photoFilter), [photos, photoFilter]);
   const visiblePhotoIds = new Set(visiblePhotos.map(photo => photo.id));
@@ -1374,7 +1376,7 @@ function App() {
   }
 
   async function startExport(retryPaths?: Set<string>,prepared?:ExportJob[]) {
-    if (exportBusy.current||compressionBusy) return;
+    if (exportBlockedReason || exportBusy.current || compressionBusy) return;
     const batch = prepared||retryPaths?undefined:buildPresetBatch({ photos, documents, activeId, checkedIds, settings: exportSettings, templates, templateByPhoto },exportPresets.presets,selectedExportPresets);
     const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
     const jobs = prepared ?? retry ?? batch?.jobs??[];
@@ -1603,7 +1605,7 @@ function App() {
             <FloppyDisk aria-hidden="true" />{projectBusy ? "正在处理项目…" : !projectInfo?.path ? "保存为项目" : projectDirty ? "有未保存修改 · 保存" : "项目文件已保存"}</button>}
         </div>
         <div className="header-actions">
-          <button className="icon-button" type="button" aria-label="联系表与多图拼版" title="联系表与多图拼版" disabled={!isNative||!photos.length||exportRunning||compressionBusy} onClick={()=>{commitTransaction();setShowContactSheet(true);}}><SquaresFour/></button>
+          <button className="icon-button" type="button" aria-label="联系表与多图拼版" title={exportBlockedReason || "联系表与多图拼版"} disabled={!isNative||!!exportBlockedReason||!photos.length||exportRunning||compressionBusy} onClick={()=>{commitTransaction();setShowContactSheet(true);}}><SquaresFour/></button>
           <ThemeControl />
           <InterfaceSettingsButton onClick={() => { commitTransaction(); interfaceSettings.setOpen(true); }} />
           <button className="icon-button" type="button" aria-label="项目管理" title="项目管理（Ctrl/Command+S 保存，Ctrl/Command+O 打开）" disabled={!isNative || !sessionReady || loadState==="loading" || sessionWriteBlocked.current} onClick={()=>{if(editorRef.current?.isInteracting())return;commitTransaction();setProjectError("");setProjectStatus("");setShowProjectDialog(true);}}><FolderOpen /></button>
@@ -1612,7 +1614,7 @@ function App() {
           <button className="icon-button" type="button" aria-label="重做" disabled={!canRedo} onClick={redo}><ArrowClockwise /></button>
           <span className="header-divider" />
           <button className="button secondary" type="button" aria-label="打开成品预览" title="成品预览（F11 直接全屏预览）" disabled={!activePhoto || !activeDocument} onClick={() => { if (editorRef.current?.isInteracting()) return; commitTransaction(); setStartPreviewFullscreen(false); setShowPreview(true); }}><Eye aria-hidden="true" /> 预览</button>
-          <button className="button primary" type="button" aria-label="导出照片" onClick={openExport} disabled={!photos.length}><DownloadSimple /> 导出</button>
+          <button className="button primary" type="button" aria-label="导出照片" title={exportBlockedReason || undefined} onClick={openExport} disabled={!!exportBlockedReason || !photos.length}><DownloadSimple /> 导出</button>
         </div>
       </header>
 
