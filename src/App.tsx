@@ -985,7 +985,10 @@ function App() {
   function applyTemplate(template: TemplateRecord, targetIds: string[]) {
     commitTransaction();
     pushHistory(captureHistory(targetIds));
-    if (activePhoto && targetIds.includes(activeId)) currentDocument.current = documentFromTemplate(template, activePhoto);
+    if (activePhoto && targetIds.includes(activeId)) {
+      currentDocument.current = documentFromTemplate(template, activePhoto);
+      setSelectedLayerIds([]);
+    }
     setDocuments((current) => {
       const next = { ...current };
       for (const id of targetIds) {
@@ -996,7 +999,6 @@ function App() {
       return next;
     });
     setTemplateByPhoto((current) => ({ ...current, ...Object.fromEntries(targetIds.map((id) => [id, template.id])) }));
-    setSelectedLayerIds([]);
     setMessage(`已应用“${template.name}”到 ${targetIds.length} 张照片`);
   }
 
@@ -1012,9 +1014,7 @@ function App() {
       }
       return next;
     });
-    if (activeId && targetIds.includes(activeId)) currentDocument.current = cloneDocument(source);
     setTemplateByPhoto((current) => ({ ...current, ...Object.fromEntries(targetIds.filter((id) => validIds.has(id)).map((id) => [id, activeTemplate])) }));
-    setSelectedLayerIds([]);
     setMessage(`已将整套画布复制到 ${targetIds.length} 张照片`);
   }
 

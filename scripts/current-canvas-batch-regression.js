@@ -50,6 +50,10 @@
     t.assert(!button('应用画布'),'The duplicate canvas action is still visible');
     const action = button('批量复制设置');
     t.assert(action, 'Unified batch copy action is missing');
+    const selectBrand = () => host.querySelector('[data-layer-id="brand"] .layer-main').click();
+    const brandSelected = () => !!host.querySelector('[data-layer-id="brand"].selected');
+    host.querySelector('#tab-elements').click();await t.frame();selectBrand();await t.frame();
+    t.assert(brandSelected(),'Source watermark was not selected before copying');
     action.click();
     await t.frame();
     t.assert(button('指定设置').getAttribute('aria-pressed')==='true','Opening copy settings unexpectedly replaces complete layouts by default');
@@ -58,6 +62,7 @@
     button('取消').click();await t.frame();
     t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath['second.jpg'].layers.find(layer=>layer.id==='brand').customValue==='SECOND ORIGINAL','Cancel copied a whole canvas');
     action.click();await t.frame();button('整套画布').click();await t.frame();button('复制到 1 张照片').click();await t.frame();
+    const sourceSelectionPreserved=brandSelected();
     const session = JSON.parse(localStorage.getItem(key));
     const first = session.documentsByPath['first.jpg'].layers.find(layer => layer.id === 'brand').customValue;
     const second = session.documentsByPath['second.jpg'].layers.find(layer => layer.id === 'brand').customValue;
@@ -95,7 +100,22 @@
     t.assert(JSON.stringify(applied.cropsByPath)===JSON.stringify(crops)&&JSON.stringify(applied.overridesByPath)===JSON.stringify(overrides),'Batch template changed crops or manual metadata');
     undo.click();await t.frame();
     t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Batch template did not undo');
-    return { unifiedEntry:true, copiedCurrentCanvas: true, targets: 1, replacesLockedAndExtra:true,cropsAndManualValuesPreserved:true,undoAfterPhotoSwitch: true, redoBatch: true };
+    host.querySelector('[aria-label="取消勾选 second.jpg"]').click();await t.frame();
+    host.querySelector('#tab-elements').click();await t.frame();selectBrand();await t.frame();
+    const activeBefore=JSON.stringify(JSON.parse(localStorage.getItem(key)).documentsByPath['second.jpg']);
+    t.assert(brandSelected(),'Current watermark was not selected before applying a template elsewhere');
+    host.querySelector('#tab-template').click();await t.frame();
+    host.querySelector('.template-entry .template-batch-action').click();await t.frame();button('套用到 1 张照片').click();await t.frame();
+    const activeSelectionPreserved=brandSelected();
+    const after=JSON.parse(localStorage.getItem(key));
+    t.assert(JSON.stringify(after.documentsByPath['second.jpg'])===activeBefore&&!after.documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Applying to another photo changed the current photo or missed the target');
+    t.assert(sourceSelectionPreserved&&activeSelectionPreserved,`Batch operations cleared the current watermark selection: canvas copy=${sourceSelectionPreserved}, template apply=${activeSelectionPreserved}`);
+    undo.click();await t.frame();
+    t.assert(brandSelected()&&JSON.parse(localStorage.getItem(key)).documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Undo after applying to another photo lost the selection or edits');
+    host.querySelector('button[aria-label="重做"]').click();await t.frame();
+    const templateRedone=JSON.parse(localStorage.getItem(key));
+    t.assert(brandSelected()&&JSON.stringify(templateRedone.documentsByPath['second.jpg'])===activeBefore&&templateRedone.templateIdsByPath['first.jpg']===after.templateIdsByPath['first.jpg']&&!templateRedone.documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Redo lost the target template or changed the current photo and its selection');
+    return { unifiedEntry:true, copiedCurrentCanvas: true, targets: 1, replacesLockedAndExtra:true,cropsAndManualValuesPreserved:true,undoAfterPhotoSwitch: true, redoBatch: true, selectionPreservedWhenEditingOtherPhotos:true };
   } finally {
     root.unmount();
     host.remove();
