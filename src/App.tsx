@@ -1830,7 +1830,7 @@ function App() {
                 {!visibleExportIssues.length && <div className="export-ready"><Check /> {exportSettings.directory.trim()?"设置可用，开始前还会检查原图与输出目录。":"请选择输出文件夹，再开始导出。"}</div>}
               </aside>
             </div>
-            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div><button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || (!!exportSettings.directory.trim() && visibleExportIssues.length > 0)} onClick={() => void (exportSettings.directory.trim()?startExport():selectOutputDirectory())}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : !exportSettings.directory.trim() ? "选择输出目录" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
+            <div className="export-dialog-footer"><span>原图不会被覆盖，设置会随上次工作自动恢复。</span><div><button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || (!!exportSettings.directory.trim() && exportBatchPlan.issues.length > 0)} onClick={() => void (exportSettings.directory.trim()?startExport():selectOutputDirectory())}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : !exportSettings.directory.trim() ? "选择输出目录" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
           </section>
         </Modal>
       )}
