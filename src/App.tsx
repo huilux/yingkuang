@@ -92,7 +92,7 @@ import {
   photoOrientation,
 } from "./editor-model";
 import { maxTemplateNameLength, templateNameError, copyTemplateName, defaultTemplateKey, documentFromTemplate, importTemplates, readDefaultTemplateId, readTemplateLibrary, rebaseTemplateLibrary, serializeUserTemplates, templatesKey, type ImportDecision } from "./template-library";
-import { buildExportPlan, retryExportRequest, formatElapsed, type ExportIssue } from "./export-workflow";
+import { buildExportPlan, createExportRequest, retryExportRequest, formatElapsed, type ExportIssue } from "./export-workflow";
 import { buildPresetBatch, type ExportJob } from "./export-presets";
 import { ExportPresetControls, useExportPresets } from "./ExportPresetControls";
 import { runExportBatch } from "./export-batch";
@@ -115,7 +115,7 @@ const CropEditor = lazy(() => import("./CropEditor"));
 
 const isNative = "__TAURI_INTERNALS__" in window;
 const sessionKey = "yingkuang-session-v2";
-const emptyExportBatch: ReturnType<typeof buildPresetBatch> = {jobs:[],issues:[],plan:{items:[],issues:[],sampleFileName:"",sampleDimensions:"",estimatedPixels:0}};
+const emptyExportBatch: ReturnType<typeof buildPresetBatch> = {jobs:[],jobIssues:[],issues:[],plan:{items:[],issues:[],sampleFileName:"",sampleDimensions:"",estimatedPixels:0}};
 // GTK file filters use case-sensitive globs; camera extensions often arrive uppercase.
 const imageExtensions = ["jpg", "jpeg", "png"].flatMap(extension =>
   Array.from({ length: 2 ** extension.length }, (_, mask) =>
@@ -1460,15 +1460,23 @@ function App() {
   async function exportContactSheet(layout:ContactSheetLayout,range:'selected'|'all'){
     setCompressionBusy(true);let jobs:ExportJob[];try{jobs=await prepareContactSheet(layout,range);}finally{setCompressionBusy(false);}await startExport(undefined,jobs);
   }
-  async function generateCompressionPreview():Promise<CompressionPreviewResult>{
-    const job=exportBatchPlan.jobs[0],source=job?.request.items[0];if(!source)throw Error("当前没有可预览的照片");
+  async function generateCompressionPreview(job: ExportJob):Promise<CompressionPreviewResult>{
+    const source=job.request.items[0];if(!source)throw Error("当前没有可预览的照片");
+    const request=createExportRequest([source],job.request.settings);
     setCompressionBusy(true);
     try{
-      const item=structuredClone(source),photo=photos.find(photo=>photo.path===item.path);if(!photo)throw Error("预览照片已不在当前项目中");
+      const item=request.items[0],photo=photos.find(photo=>photo.path===item.path);if(!photo)throw Error("预览照片已不在当前项目中");
       await ensureFontsLoaded(item.document.layers.filter(layer=>layer.source!=="signatureImage"&&isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily));
       const frozen={...photo,overrides:item.overrides,crop:item.crop};if(hasLayoutRules(item.document))item.document=resolveBrowserLayout(item.document,frozen);item.document=freezeExportText(item.document,frozen,true);
-      return await invoke<CompressionPreviewResult>("preview_jpeg",{request:{items:[item],settings:job.request.settings}});
+      return await invoke<CompressionPreviewResult>("preview_jpeg",{request});
     }finally{setCompressionBusy(false);}
+  }
+  function renderCompressionPreview(job: ExportJob, issues: ExportIssue[]) {
+    if (!isNative || job.request.settings.format !== "jpeg") return null;
+    const item = job.request.items[0];
+    return <CompressionPreview key={job.name} fingerprint={JSON.stringify([item, job.request.settings])}
+      disabled={!item || compressionBusy || exportChecking || issues.some(issue => issue.field !== "directory")}
+      onGenerate={() => generateCompressionPreview(job)} />;
   }
   async function cancelExport() {
     if (!isNative || exportCancelling) return;
@@ -1809,7 +1817,7 @@ function App() {
                     <details className="export-compression" open={exportSettings.targetKb!==undefined || undefined}><summary>文件大小与压缩预览{exportSettings.targetKb!==undefined ? ` · 上限 ${exportSettings.targetKb} KiB` : ""}</summary><div>
                     <label className="check-field"><input type="checkbox" aria-label="限制 JPEG 文件大小" checked={exportSettings.targetKb!==undefined} onChange={event=>{const checked=event.currentTarget.checked;setExportSettings(value=>({...value,targetKb:checked?500:undefined,minQuality:value.minQuality??Math.min(40,value.quality)}));}}/><span>限制 JPEG 文件大小</span></label>
                     {exportSettings.targetKb!==undefined&&<div className="export-grid"><label className="field"><span>目标大小 · KiB</span><input className="text-input" type="number" min="16" max="100000" step="1" aria-label="JPEG 目标大小" value={exportSettings.targetKb} onChange={event=>{const targetKb=Number(event.currentTarget.value);setExportSettings(value=>({...value,targetKb}));}}/></label><label className="field"><span>最低允许质量</span><input className="text-input" type="number" min="1" max={exportSettings.quality} step="1" aria-label="JPEG 最低质量" value={exportSettings.minQuality??40} onChange={event=>{const minQuality=Number(event.currentTarget.value);setExportSettings(value=>({...value,minQuality}));}}/></label></div>}
-                    {isNative&&<CompressionPreview fingerprint={JSON.stringify([exportBatchPlan.jobs[0]?.request.items[0],exportBatchPlan.jobs[0]?.request.settings])} disabled={compressionBusy||exportChecking||exportPlan.issues.some(issue=>issue.field!=="directory")} onGenerate={generateCompressionPreview}/>}
+                    {!selectedExportPresets.length && exportBatchPlan.jobs[0] && renderCompressionPreview(exportBatchPlan.jobs[0], exportPlan.issues)}
                     </div></details></>
                   ) : (
                     <Segmented label="PNG 压缩" value={exportSettings.pngCompression} options={[{ value: "fast", label: "快速" }, { value: "standard", label: "标准" }, { value: "small", label: "更小" }]} onChange={(pngCompression) => setExportSettings((value) => ({ ...value, pngCompression }))} />
@@ -1852,7 +1860,8 @@ function App() {
                 {exportPlan.sampleDimensions && <div><span>样例成品</span><strong>{exportBatchPlan.jobs[0]?.request.settings.format.toUpperCase()} · {exportPlan.sampleDimensions} px</strong></div>}
                 {!selectedExportPresets.length && <div><span>元数据与隐私</span><strong>{exportSettings.metadata === "none" ? "不保留元数据" : exportSettings.metadata === "basic" ? "基础拍摄信息" : "受支持的拍摄信息"} · {exportSettings.metadata !== "none" && exportSettings.includeGps ? "保留 GPS" : "不保留 GPS"}</strong></div>}
                 </div>
-                <ExportLayoutPreview jobs={exportBatchPlan.jobs} photos={photos} valid={!visibleExportIssues.some(issue=>issue.field==="longEdge")} />
+                <ExportLayoutPreview jobs={exportBatchPlan.jobs} jobIssues={exportBatchPlan.jobIssues} photos={photos}
+                  renderCompressionPreview={selectedExportPresets.length ? renderCompressionPreview : undefined} />
                 {!!visibleExportIssues.length && <div className="export-issues" role="alert"><strong><WarningCircle /> 请先处理</strong><button className="restore-field" type="button" disabled={exportChecking} onClick={editExportIssue}>返回修改设置</button>{visibleExportIssues.map((issue, index) => <small key={`${issue.field}-${index}`}>{issue.message}</small>)}</div>}
                 {!visibleExportIssues.length && <div className="export-ready"><Check /> {exportSettings.directory.trim()?"设置可用，开始前还会检查原图与输出目录。":"请选择输出文件夹，再开始导出。"}</div>}
               </aside>

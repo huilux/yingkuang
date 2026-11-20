@@ -52,10 +52,10 @@ export function parseExportPresets(source: string | null): ExportPreset[] {
 }
 
 /** Multiple variants use distinct bounded suffixes, including under skip-on-collision. */
-export function buildPresetBatch(input: Parameters<typeof buildExportPlan>[0], presets: ExportPreset[], selected: string[], freeze = true): {jobs: ExportJob[]; plan: ExportPlan; issues: ExportIssue[]} {
+export function buildPresetBatch(input: Parameters<typeof buildExportPlan>[0], presets: ExportPreset[], selected: string[], freeze = true): {jobs: ExportJob[]; jobIssues: ExportIssue[][]; plan: ExportPlan; issues: ExportIssue[]} {
   const requested = [...new Set(selected)];
   const chosen = requested.map(id=>presets.find(preset=>preset.id===id));
-  if (chosen.some(preset=>!preset)) return {jobs:[],plan:buildExportPlan(input),issues:[{field:"preflight",message:"选择的导出预设已不存在，请重新选择"}]};
+  if (chosen.some(preset=>!preset)) return {jobs:[],jobIssues:[],plan:buildExportPlan(input),issues:[{field:"preflight",message:"选择的导出预设已不存在，请重新选择"}]};
   const plans = chosen.length ? chosen.map(preset=>({name:preset!.name,settings:applyExportPreset(input.settings,preset!),plan:buildExportPlan({...input,settings:applyExportPreset(input.settings,preset!)})}))
     : [{name:"",settings:input.settings,plan:buildExportPlan(input)}];
   const jobs = plans.map(({name,settings,plan},index)=>{
@@ -71,5 +71,5 @@ export function buildPresetBatch(input: Parameters<typeof buildExportPlan>[0], p
     const photo=input.photos.find(photo=>photo.path===jobs[0].request.items[0]?.path);
     plan.sampleFileName=`${exportFileStem(photo)}${jobs[0].request.items[0]?.outputSuffix ?? ""}.${jobs[0].request.settings.format==="png"?"png":"jpg"}`;
   }
-  return {jobs,plan,issues:plans.flatMap(({name,plan})=>plan.issues.map(issue=>({...issue,message:name?`${name}：${issue.message}`:issue.message})))};
+  return {jobs,plan,jobIssues:plans.map(({plan})=>plan.issues),issues:plans.flatMap(({name,plan})=>plan.issues.map(issue=>({...issue,message:name?`${name}：${issue.message}`:issue.message})))};
 }
