@@ -757,31 +757,37 @@ function App() {
   function addPhotos(next: PhotoAsset[], activate = true) {
     if (!next.length) return;
     const recovered = new Set(missingPhotos.map(item => item.path));
-    next = next.map(photo => recovered.has(photo.path) ? { ...photo, overrides: restoredSession.current.overridesByPath?.[photo.path], crop: restoredSession.current.cropsByPath?.[photo.path] } : photo);
+    const saved = restoredSession.current;
+    next = next.map(photo => recovered.has(photo.path) ? {
+      ...photo,
+      fileName: saved.fileNamesByPath?.[photo.path] ?? photo.fileName,
+      overrides: saved.overridesByPath?.[photo.path],
+      crop: saved.cropsByPath?.[photo.path],
+    } : photo);
     setMissingPhotos(current => current.filter(item => !next.some(photo => photo.path === item.path)));
     const selectedTemplate = templates.find((template) => template.id === defaultTemplateId) ?? templates[0];
     setPhotos((current) => {
       const known = new Set(current.map((photo) => photo.path || photo.id));
       const combined = [...current, ...next.filter(photo => !known.has(photo.path || photo.id))];
       if (next.some(photo => recovered.has(photo.path))) {
-        const order = new Map(restoredSession.current.paths.map((path, index) => [path, index]));
+        const order = new Map(saved.paths.map((path, index) => [path, index]));
         combined.sort((a, b) => (order.get(a.path) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.path) ?? Number.MAX_SAFE_INTEGER));
       }
       return combined;
     });
     setDocuments((current) => {
       const result = { ...current };
-      for (const photo of next) if (!result[photo.id]) result[photo.id] = recovered.has(photo.path) && restoredSession.current.documentsByPath?.[photo.path]
-        ? cloneDocument(restoredSession.current.documentsByPath[photo.path])
+      for (const photo of next) if (!result[photo.id]) result[photo.id] = recovered.has(photo.path) && saved.documentsByPath?.[photo.path]
+        ? cloneDocument(saved.documentsByPath[photo.path])
         : selectedTemplate ? documentFromTemplate(selectedTemplate, photo) : createDefaultDocument();
       return result;
     });
     if (selectedTemplate) setTemplateByPhoto((current) => {
       const result = { ...current };
-      for (const photo of next) if (!result[photo.id]) result[photo.id] = (recovered.has(photo.path) ? restoredSession.current.templateIdsByPath?.[photo.path] : undefined) ?? selectedTemplate.id;
+      for (const photo of next) if (!result[photo.id]) result[photo.id] = (recovered.has(photo.path) ? saved.templateIdsByPath?.[photo.path] : undefined) ?? selectedTemplate.id;
       return result;
     });
-    const toCheck = next.filter(photo => !recovered.has(photo.path) || restoredSession.current.checkedPaths?.includes(photo.path));
+    const toCheck = next.filter(photo => !recovered.has(photo.path) || saved.checkedPaths?.includes(photo.path));
     setCheckedIds((current) => [...new Set([...current, ...toCheck.map(photo => photo.id)])]);
     if (activate) {
       setPhotoFilter(emptyPhotoFilter);
@@ -830,7 +836,8 @@ function App() {
       setLoadState("loading");
       let imported = 0;
       let failed = resolved?.failures.length ?? 0;
-      const sourceOrder = new Map([...photos.map(photo => photo.path), ...paths].map((path, index) => [path, index]));
+      const orderedPaths = [...new Set([...restoredSession.current.paths, ...photos.map(photo => photo.path), ...paths])];
+      const sourceOrder = new Map(orderedPaths.map((path, index) => [path, index]));
       await inspectPhotoPaths(paths, path => invoke<InspectReport>("inspect_images_resilient", {paths:[path]}), {
         activePath: paths[0], cancelled: () => importCancelRequested.current,
         onResult: report => {

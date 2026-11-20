@@ -8,20 +8,23 @@
   const { createDefaultDocument } = await import('/src/editor-model.ts');
   const key = 'yingkuang-session-v2', previous = localStorage.getItem(key);
   const old = '/old/checked.jpg', unchecked = '/old/unchecked.jpg', moved = '/new/portrait.jpg', second = '/new/unchecked.jpg', existing = '/photos/existing.jpg';
+  const returned = '/photos/renamed-copy.jpg', fresh = '/photos/fresh.jpg';
   const document = createDefaultDocument(); document.frame.paddingX = 17;
-  localStorage.setItem(key, JSON.stringify({ paths: [existing, old, unchecked], activePath: existing, checkedPaths: [old],
-    documentsByPath: { [old]: document, [unchecked]: document }, overridesByPath: { [old]: { camera: 'Recovered Camera' }, [unchecked]: { camera: '' } },
-    templateIdsByPath: { [old]: 'wide-float' }, dimensionsByPath: { [old]: { width: 6000, height: 4000 } },
-    cropsByPath: { [old]: { x: .1, y: .2, width: .5, height: .5, rotation: -103.7 } },
+  localStorage.setItem(key, JSON.stringify({ paths: [returned, existing, old, unchecked], activePath: existing, checkedPaths: [old],
+    documentsByPath: { [returned]: document, [old]: document, [unchecked]: document }, fileNamesByPath: { [returned]: 'Original Title.jpg' },
+    overridesByPath: { [returned]: { camera: 'Original Camera' }, [old]: { camera: 'Recovered Camera' }, [unchecked]: { camera: '' } },
+    templateIdsByPath: { [returned]: 'solid-white', [old]: 'wide-float' }, dimensionsByPath: { [old]: { width: 6000, height: 4000 } },
+    cropsByPath: { [returned]: { x: .12, y: .2, width: .7, height: .65, rotation: -90 }, [old]: { x: .1, y: .2, width: .5, height: .5, rotation: -103.7 } },
     exportSettings: { directory: '/output', range: 'current' } }));
   let selection = null;
+  const unavailable = new Set([old, unchecked, returned, '/broken.jpg']);
   const inspections = [], exports = [];
   mockIPC((command, args) => {
     if (command === 'plugin:dialog|open') return selection;
     if (command === 'inspect_images_resilient') {
       inspections.push(...args.paths);
-      return { items: args.paths.filter(path => ![old, unchecked, '/broken.jpg'].includes(path)).map(path => ({ id: path, path, fileName: path.split('/').pop(), width: path === moved ? 300 : 600, height: path === moved ? 450 : 400, megapixels: 0.24, thumbnailDataUrl: '/demo.jpg', metadata: {} })),
-        failures: args.paths.filter(path => [old, unchecked, '/broken.jpg'].includes(path)).map(path => ({ path, reason: '无法解码照片' })) };
+      return { items: args.paths.filter(path => !unavailable.has(path)).map(path => ({ id: path, path, fileName: path.split('/').pop(), width: path === moved ? 300 : 600, height: path === moved ? 450 : 400, megapixels: 0.24, thumbnailDataUrl: '/demo.jpg', metadata: {} })),
+        failures: args.paths.filter(path => unavailable.has(path)).map(path => ({ path, reason: '无法解码照片' })) };
     }
     if (command === 'preflight_export') return { ready: true, warnings: [], errors: [] };
     if (command === 'export_images') {
@@ -58,7 +61,7 @@
     locate('checked.jpg').click(); await t.waitFor(() => host.querySelector('.relink-dialog'));
     button('使用此照片恢复').click();
     await t.waitFor(() => saved().paths.includes(moved) && !host.querySelector('.relink-dialog'));
-    t.assert(saved().paths.join() === [existing, moved, unchecked].join(), 'Photo order was lost');
+    t.assert(saved().paths.join() === [returned, existing, moved, unchecked].join(), 'Photo order was lost');
     t.assert(saved().documentsByPath[moved].frame.paddingX === 17 && saved().overridesByPath[moved].camera === 'Recovered Camera', 'Edits were not recovered');
     t.assert(saved().checkedPaths.includes(moved) && !saved().checkedPaths.includes(old), 'Checked selection was not moved');
     t.assert(saved().templateIdsByPath[moved] === 'wide-float', 'Template association was lost');
@@ -70,14 +73,24 @@
     t.assert(exports[0].items[0].crop?.width === .5 && exports[0].items[0].crop?.rotation === -103.7, 'Export lost relocated crop');
     host.querySelector('.result-dialog [aria-label="关闭"]').click(); await t.frame();
     selection = second; locate('unchecked.jpg').click(); await t.waitFor(() => host.querySelector('.relink-dialog'));
-    button('使用此照片恢复').click(); await t.waitFor(() => !host.querySelector('.missing-photos'));
+    button('使用此照片恢复').click(); await t.waitFor(() => saved().paths.includes(second));
     t.assert(!saved().checkedPaths.includes(second) && saved().overridesByPath[second].camera === '', 'Unchecked state or empty override was lost');
+    unavailable.delete(returned);
+    selection = [fresh, returned];
+    button('添加照片').click();
+    await t.waitFor(() => host.querySelector('.status-bar').textContent.includes('已导入 2 张照片'));
+    const filmstrip = [...host.querySelectorAll('.photo-open-button')].map(row => row.getAttribute('aria-label'));
+    t.assert(filmstrip[0] === '预览 Original Title.jpg' && filmstrip.at(-1) === '预览 fresh.jpg', `Reimport lost the original slot or display name: ${filmstrip.join(', ')}`);
+    t.assert(saved().documentsByPath[returned].frame.paddingX === 17 && saved().fileNamesByPath[returned] === 'Original Title.jpg' && !saved().checkedPaths.includes(returned), 'Reimport lost saved edits, display name or selection');
     root.unmount(); root = createRoot(host); root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
-    await t.waitFor(() => host.querySelectorAll('.photo-row').length === 3 && host.querySelector('.status-bar').textContent.includes('已恢复'));
-    t.assert(!host.querySelector('.missing-photos') && saved().documentsByPath[moved].frame.paddingX === 17 && saved().checkedPaths.join() === moved, 'Restart did not retain relocated edits and selection');
+    await t.waitFor(() => host.querySelectorAll('.photo-row').length === 5 && host.querySelector('.status-bar').textContent.includes('已恢复'));
+    t.assert(!host.querySelector('.missing-photos') && saved().documentsByPath[moved].frame.paddingX === 17 && saved().checkedPaths.join() === [moved, fresh].join(), 'Restart did not retain recovered edits and selection');
     t.assert(saved().cropsByPath[moved]?.height === .5 && saved().cropsByPath[moved]?.rotation === -103.7, 'Restart lost relocated crop');
+    const restored = saved();
+    t.assert(restored.paths.join() === [returned, existing, moved, second, fresh].join() && host.querySelector('.photo-open-button').getAttribute('aria-label') === '预览 Original Title.jpg', 'Restart lost the reimported slot or display name');
+    t.assert(restored.documentsByPath[returned].frame.paddingX === 17 && restored.templateIdsByPath[returned] === 'solid-white' && restored.overridesByPath[returned].camera === 'Original Camera' && restored.cropsByPath[returned]?.width === .7 && restored.cropsByPath[returned]?.rotation === -90, 'Restart lost the reimported edits, template, overrides or crop');
     return { pickerCancelSafe: true, duplicateBlocked: true, unreadableBlocked: true, confirmationCancelSafe: true, dimensionsVisible: true,
-      orderPreserved: true, editsAndSelectionPreserved: true, exportedNewPath: true, restartRecovered: true };
+      orderPreserved: true, editsAndSelectionPreserved: true, exportedNewPath: true, reimportPreservesSlotAndName: true, restartRecovered: true };
   } finally {
     root.unmount(); host.remove(); clearMocks();
     if (previous === null) localStorage.removeItem(key); else localStorage.setItem(key, previous);
