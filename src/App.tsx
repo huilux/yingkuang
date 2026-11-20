@@ -1487,9 +1487,17 @@ function App() {
     setExportIssues([]);
   }
 
+  function countCheckedMissingOriginals() {
+    if (!missingPhotos.length) return 0;
+    const savedChecks = new Set(restoredSession.current.checkedPaths);
+    return missingPhotos.filter(photo => savedChecks.has(photo.path)).length;
+  }
+
   function openExport() {
+    const singlePhoto = photos.length + missingPhotos.length === 1;
+    const hasSelection = selectedCount > 0 || countCheckedMissingOriginals() > 0;
     setExportTab("image");
-    setExportSettings((current) => ({ ...current, range: photos.length === 1 || (current.range === "selected" && !selectedCount) ? "current" : current.range }));
+    setExportSettings((current) => ({ ...current, range: singlePhoto || (current.range === "selected" && !hasSelection) ? "current" : current.range }));
     setExportIssues([]);
     setShowExport(true);
   }
@@ -1518,6 +1526,9 @@ function App() {
   },exportPresets.presets,selectedExportPresets,false) : emptyExportBatch, [showExport, activeId, checkedIds, documents, exportSettings, photos, templates, templateByPhoto,exportPresets.presets,selectedExportPresets]);
   const exportPlan=exportBatchPlan.plan;
   const hiddenExportCount = filtersActive ? exportPlan.items.filter(item => !visiblePhotoPaths.has(item.path)).length : 0;
+  let missingExportCount = 0;
+  if (showExport && exportSettings.range === "all") missingExportCount = missingPhotos.length;
+  if (showExport && exportSettings.range === "selected") missingExportCount = countCheckedMissingOriginals();
   const visibleExportIssues = [
     ...exportBatchPlan.issues.filter(issue=>issue.field!=="directory"),
     ...exportIssues.filter((issue) => issue.field === "preflight" || issue.field === "directory"),
@@ -1829,6 +1840,7 @@ function App() {
                   <h3>导出到</h3>
                   <Segmented label="导出范围" value={exportSettings.range} options={[{ value: "current", label: "当前" }, { value: "selected", label: `已选 ${selectedCount}` }, { value: "all", label: `全部 ${photos.length}` }]} onChange={(range) => setExportSettings((value) => ({ ...value, range }))} />
                   {hiddenExportCount > 0 && <p className="export-filter-notice">本次包括筛选结果之外的 {hiddenExportCount} 张照片；筛选仅改变列表显示。</p>}
+                  {missingExportCount > 0 && <p className="export-filter-notice export-missing-notice" role="status">本范围有 {missingExportCount} 张原图缺失，本次会跳过。可在照片条的「检查」中定位。</p>}
                   <label className="field"><span>输出文件夹</span><button className="directory-picker" type="button" aria-label="选择输出文件夹" aria-describedby={exportDirectoryId} title={exportSettings.directory || undefined} onClick={() => void selectOutputDirectory()}><FolderOpen /><span id={exportDirectoryId}>{exportSettings.directory || "选择本地文件夹"}</span></button></label>
                 </fieldset>
                 <div className="export-output-summary">
