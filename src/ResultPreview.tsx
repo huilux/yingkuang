@@ -63,8 +63,9 @@ export function ResultPreview({ photo, document, photos, documents, onClose, onF
       onKeyDownCapture={event => {
         const target=event.target as HTMLElement;
         const editable=target.closest("input,textarea,select,[role=combobox],[contenteditable=true]");
+        if (editable || event.nativeEvent.isComposing) return;
         const command=event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
-        if(!editable && !command && !screen.pending && !canvas.current?.isInteracting()) {
+        if(!command && !screen.pending && !canvas.current?.isInteracting()) {
           if(event.key==="PageUp" || event.key==="PageDown") {event.preventDefault();event.stopPropagation();navigate(event.key==="PageUp"?-1:1);return;}
           if(event.key.toLowerCase()==="c") {event.preventDefault();event.stopPropagation();if(!event.repeat)setPinnedOriginal(value=>!value);return;}
           if((event.code==="Space" || event.key===" ") && target.closest(".result-preview-canvas")) {event.preventDefault();event.stopPropagation();setHoldingOriginal(true);return;}
@@ -81,7 +82,7 @@ export function ResultPreview({ photo, document, photos, documents, onClose, onF
         <div className="result-preview-title"><h2 id={titleId}>{original?"原图预览":"成品预览"}</h2><span title={current.fileName}>{current.fileName}</span></div>
         <div className="result-preview-actions">
           <button className="icon-button" type="button" aria-label="缩小预览" disabled={zoom <= 10} onClick={() => canvas.current?.setZoom(zoom / 1.25)}><Minus aria-hidden="true" /></button>
-          <label className="result-preview-zoom"><NumericInput label="预览缩放比例" value={Math.round(zoom)} min={10} max={previewMaximumZoom} onCommit={value => canvas.current?.setZoom(value)} /><span>%</span></label>
+          <label className="result-preview-zoom"><NumericInput label="预览缩放比例" value={Math.round(zoom)} min={10} max={previewMaximumZoom} onCommit={value => canvas.current?.setZoom(value)} onExit={() => dialog.current?.querySelector<HTMLElement>(".result-preview-canvas")?.focus({preventScroll:true})} /><span>%</span></label>
           <button className="icon-button" type="button" aria-label="放大预览" disabled={zoom >= previewMaximumZoom} onClick={() => canvas.current?.setZoom(zoom * 1.25)}><Plus aria-hidden="true" /></button>
           <button className="button secondary" type="button" onClick={() => canvas.current?.fit()}><ArrowsIn aria-hidden="true" />适应窗口</button>
           <button className="button secondary" type="button" aria-label="进入全屏预览" title="F11 全屏预览，Esc 返回编辑" disabled={screen.pending} onClick={() => { void screen.enter(); }}><ArrowsOutSimple aria-hidden="true" />全屏</button>

@@ -52,7 +52,17 @@
     keydown(document.activeElement,'c');await t.frame();t.assert(!original()&&ctx.world.find('.watermark-layer').length===1,'C did not restore the result');
     keydown(document.activeElement,' ',{code:'Space'});await t.frame();t.assert(original(),'Hold-space did not show original');keyup();await t.frame();t.assert(!original(),'Space release did not restore result');
     keydown(ctx.viewport,' ',{code:'Space'});await t.frame();window.dispatchEvent(new Event('blur'));await t.frame();t.assert(!original(),'Window blur left comparison stuck');
-    const input=dialog().querySelector('input');input.focus();keydown(input,'PageUp');keydown(input,'c');await t.frame();t.assert(filename()==='nav-1.png'&&!original(),'Typing field triggered preview shortcuts');
+    const input=dialog().querySelector('input');
+    input.focus();t.change(input,175);await t.frame();keydown(input,'Enter');await t.frame();
+    t.assert(input.value==='175'&&document.activeElement===ctx.viewport,'Enter did not apply zoom and return focus to the preview canvas');
+    input.focus();keydown(input,'PageUp');keydown(input,'c');await t.frame();t.assert(filename()==='nav-1.png'&&!original(),'Typing field triggered preview shortcuts');
+    t.change(input,155);await t.frame();
+    keydown(input,'Escape',{isComposing:true});await t.frame();
+    t.assert(dialog()&&document.activeElement===input&&input.value==='155','IME Escape closed the preview or discarded the zoom draft');
+    keydown(input,'F11');await t.frame();
+    t.assert(!fullscreen&&document.activeElement===input,'F11 switched to fullscreen while editing zoom');
+    keydown(input,'Escape');await t.frame();
+    t.assert(dialog()&&input.value==='175'&&document.activeElement===ctx.viewport,`Escape did not restore the applied zoom and canvas focus (zoom ${input.value}, focus ${document.activeElement?.className})`);
     button('预览上一张').click();await t.waitFor(()=>filename()==='nav-0.png','Previous button did not navigate');
     const nextButton=button('预览下一张');nextButton.focus();
     keydown(document.activeElement,'PageDown');await t.waitFor(()=>filename()==='nav-1.png','Toolbar key did not navigate');
@@ -79,6 +89,6 @@
     await t.openExport(host, 'current');await t.waitFor(()=>host.querySelector('.export-dialog'),'Post-preview export missing');
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Post-preview export did not run');
     t.assert(exported.items[0].path===photos[0].path&&exported.items[0].document.layers.length===1,'Export used the comparison image instead of the edited active photo');
-    return {continuousPreview:true,keyboardFocusAfterNavigation:true,toolbarFocusPreserved:true,escapeAfterNavigation:true,boundaries:true,originalWithoutCropOrFrame:true,holdAndToggleComparison:true,blurRecovery:true,inputGuards:true,imageOnlyFullscreen:true,editingStatePreserved:true,exportUnchanged:true};
+    return {continuousPreview:true,keyboardFocusAfterNavigation:true,toolbarFocusPreserved:true,escapeAfterNavigation:true,boundaries:true,originalWithoutCropOrFrame:true,holdAndToggleComparison:true,blurRecovery:true,inputGuards:true,zoomDraftCancel:true,imageOnlyFullscreen:true,editingStatePreserved:true,exportUnchanged:true};
   }finally{keyup();root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();
