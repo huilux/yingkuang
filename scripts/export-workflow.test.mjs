@@ -26,6 +26,15 @@ test('export plan freezes the selected photo documents and supports retry filter
   assert.deepEqual(retry.items.map(item => item.path), ['/photos/b.jpg']);
 });
 
+test('selected export uses project order regardless of checkbox order', () => {
+  const input = { photos, documents, activeId: 'b', checkedIds: ['b', 'missing', 'a', 'b'], settings };
+  const plan = workflow.buildExportPlan(input);
+  const all = workflow.buildExportPlan({ ...input, settings: { ...settings, range: 'all' } });
+  assert.deepEqual(plan.items.map(item => item.path), ['/photos/a.jpg', '/photos/b.jpg']);
+  assert.equal(plan.sampleFileName, all.sampleFileName);
+  assert.equal(plan.sampleDimensions, all.sampleDimensions);
+});
+
 test('client validation blocks invalid dimensions, unsafe suffixes, missing folders and empty ranges', () => {
   const invalid = workflow.buildExportPlan({
     photos,

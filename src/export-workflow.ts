@@ -84,8 +84,9 @@ export function outputDimensions(photo:PhotoAsset,document:EditorDocument,settin
 
 function selectedIds(input: BuildExportPlanInput) {
   if (input.settings.range === "current") return input.activeId ? [input.activeId] : [];
-  if (input.settings.range === "all") return input.photos.map((photo) => photo.id);
-  return input.checkedIds;
+  if (input.settings.range === "all") return input.photos.map(photo => photo.id);
+  const checked = new Set(input.checkedIds);
+  return input.photos.flatMap(photo => checked.has(photo.id) ? [photo.id] : []);
 }
 
 function validate(settings: ExportSettings, itemCount: number): ExportIssue[] {
