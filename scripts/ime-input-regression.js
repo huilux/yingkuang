@@ -35,13 +35,13 @@
     button('裁切与旋转').click();await t.waitFor(()=>input('水平校正角度'),'Crop controls missing');
     const angle=input('水平校正角度');angle.focus();t.change(angle,12.5);await t.frame();angle.blur();await t.frame();
     angle.focus();t.change(angle,7.5);await t.frame();
-    const cropFrame=host.querySelector('.crop-selection').getBoundingClientRect();start(angle);
+    const cropFrame=t.cropSelectionBounds(host);start(angle);
     await composingKey(angle,'Escape');
     t.assert(host.querySelector('.crop-dialog'),'Composing Escape closed the crop window');
     t.assert(Number(input('水平校正滑块').value)===7.5,'Composing Escape discarded the pending crop preview');
     await composingKey(angle,'Enter');
     t.assert(host.querySelector('.crop-dialog')&&!session().cropsByPath?.[photo.path],'Composing Enter applied the crop');
-    const after=host.querySelector('.crop-selection').getBoundingClientRect();for(const key of ['x','y','width','height'])t.near(after[key],cropFrame[key],`IME keys moved crop ${key}`,.1);
+    const after=t.cropSelectionBounds(host);for(const key of ['x','y','width','height'])t.near(after[key],cropFrame[key],`IME keys moved crop ${key}`,.1);
     end(angle);await press(angle,'Escape');
     t.assert(host.querySelector('.crop-dialog')&&Number(input('水平校正滑块').value)===12.5,'Ordinary Escape no longer cancels only the numeric draft');
     button('应用调整').click();await t.waitFor(()=>!host.querySelector('.crop-dialog'),'Crop apply did not close');

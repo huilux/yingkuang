@@ -42,6 +42,14 @@ export function withBrandFixture(document) {
   return document;
 }
 export const near = (actual, expected, message, tolerance = 0.5) => assert(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} != ${expected}`);
+// A crop must stay fixed inside its viewport, including while the containing
+// dialog is still moving into view. Preserve subpixel precision on both axes.
+export function cropSelectionBounds(root) {
+  const viewport = root.querySelector('.crop-viewport');
+  const origin = viewport.getBoundingClientRect();
+  const rect = viewport.querySelector('.crop-selection').getBoundingClientRect();
+  return { x: rect.left - origin.left, y: rect.top - origin.top, width: rect.width, height: rect.height };
+}
 export async function waitFor(predicate, message = 'Timed out', timeout = 5000) {
   const start = performance.now();
   while (!predicate() && performance.now() - start < timeout) await frame();
