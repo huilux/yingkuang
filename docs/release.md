@@ -2,7 +2,22 @@
 
 本页供维护者使用。[文档目录](README.md)　·　[用户安装](user-guide.md#安装)　·　[开发与验证](../CONTRIBUTING.md)
 
-[构建安装包](#构建安装包)　·　[发布软件测试版](#发布软件测试版)　·　[验收范围](#验收范围)　·　[许可证与源码](#许可证与源码)　·　[发布内置模板](#发布内置模板)
+[检查与复用](#检查与复用) · [构建安装包](#构建安装包) · [发布软件测试版](#发布软件测试版) · [验收范围](#验收范围) · [许可证与源码](#许可证与源码) · [发布内置模板](#发布内置模板)
+
+## 检查与复用
+
+| 触发方式 | 执行内容 |
+| --- | --- |
+| PR、手动运行 Desktop | 总是运行四个平台的原生检查和五个并行 WebKit 分组。Linux 另查生产 CSP、发布工具和 Rust 渲染一致性 |
+| 普通合并到 main | 从第二父提交找到同仓库的 PR 运行，核实通过检查的 Git 文件树与当前内容相同。直接提交或证据不足时全量执行 |
+| 推送 v 开头的标签 | 校验标签名与应用版本。优先检查同一提交的 main 运行，主线仍在检查时也可核验对应 PR |
+| 手动准备预发布 | 每个平台重新构建、验收并核查许可。已验证的源码可复用单元测试、Rust 检查和渲染对照结论。Linux 仍检查生产 CSP 和最小窗口发布用例 |
+
+[桌面工作流](../.github/workflows/desktop.yml)保留四个受保护检查名。Linux 检查汇总原生矩阵和全部 WebKit 分组。任意分组失败、取消或意外跳过都会阻止通过。只有推送工作流可以在已有可信记录时跳过两个矩阵。手动复查可执行 `gh workflow run desktop.yml --ref main -f build_packages=false`。
+
+[校验脚本](../scripts/ci/evidence.mjs)只读取 GitHub Actions 的工作流和任务记录，检查仓库、事件、源提交、成功状态及包含 Git tree 哈希的成功步骤。PR 只能提供全量检查证明。无法核实、查询失败或目录树变化时，运行当前流程的完整检查。摘要会链接到复用来源。发布任务始终从检出的源码打包，不读取 PR 的二进制产物。
+
+[公共准备步骤](../.github/actions/prepare-desktop/action.yml)在选择 Rust 工具链后恢复依赖。原生验证和发布使用独立的缓存键，同类型任务跨工作流共享命名空间，按平台、架构、工具链及依赖区分。WebKit 分组无需编译 Rust。分组和本地复现见[贡献指南](../CONTRIBUTING.md#linux-界面与渲染)。
 
 ## 构建安装包
 
@@ -27,7 +42,7 @@ APPLE_SIGNING_IDENTITY=- npm run tauri build -- --bundles dmg --ci
 2. 切换到已同步的 main，创建与该完整提交 SHA 一致的标签和 Pre-release 草稿。下面使用 Bash。版本号需替换为 `package.json` 中尚未发布的版本，发布说明文件需预先准备。
 
    ```sh
-   release_version=0.5.9-beta.4
+   release_version=$(node -p 'require("./package.json").version')
    release_commit=$(git rev-parse HEAD)
    git tag -a "v$release_version" "$release_commit" -m "Yingkuang $release_version"
    git push origin "v$release_version"
@@ -43,7 +58,7 @@ APPLE_SIGNING_IDENTITY=- npm run tauri build -- --bundles dmg --ci
      -f release_tag="v$release_version" -f include_macos=true
    ```
 
-   默认构建 Linux 和 Windows。`include_macos=true` 加入 Apple 芯片和 Intel DMG。工作流校验草稿、版本和完整源码 SHA，只上传至未公开草稿。
+   默认构建 Linux 和 Windows。`include_macos=true` 加入 Apple 芯片和 Intel DMG。工作流确认草稿同时处于 draft 与 prerelease 状态，核对实际远端标签、草稿指向和构建提交三者一致后，只上传至该草稿。
 
 4. 等待全部构建、验收和汇总成功，核对最终附件、`SHA256SUMS.txt`、技术材料和实机测试结果。发布说明应列出通过范围与待验证事项，再公开草稿。
 
@@ -79,7 +94,7 @@ Windows 测试包未做可信代码签名，缺少 WebView2 时需联网安装�
 
 ## 发布内置模板
 
-模板放在 `template-feed/`，通过 [Official template feed](../.github/workflows/templates.yml) 工作流独立发布到 [GitHub Pages](https://huilux.github.io/yingkuang/)。更新模板不需要创建软件 Release 或重打安装包。
+模板放在 `template-feed/`，通过 [Official template feed](../.github/workflows/templates.yml) 工作流独立发布到 [GitHub Pages](https://huilux.github.io/yingkuang/)。main 上只有模板数据或站点生成脚本变化时才自动部署。只修改校验逻辑或工作流时仍验证签名，保留已上线的站点。需要重新部署时可在 main 手动运行。更新模板不需要创建软件 Release 或重打安装包。
 
 ### 准备与验证
 

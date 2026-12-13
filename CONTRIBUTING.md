@@ -48,7 +48,19 @@ Node 测试覆盖模板、会话、几何、导出流程和资源校验。构建
 
 ### Linux 界面与渲染
 
-安装系统 Python 的 PyGObject、GTK 3、WebKitGTK 4.1 和 Xvfb 后，启动本机开发服务器。界面对齐检查需要能显示中文的系统字体，Ubuntu CI 使用 `fonts-wqy-zenhei`（文泉驿正黑）。水印渲染仍使用项目内的字体。
+安装系统 Python 的 PyGObject、GTK 3、WebKitGTK 4.1、Xvfb 和 curl。界面对齐检查需要能显示中文的系统字体，Ubuntu CI 使用 `fonts-wqy-zenhei`（文泉驿正黑）。水印渲染仍使用项目内的字体。
+
+复现 CI 的单个分组时，使用下方脚本。脚本启动独立 Vite 服务和 Xvfb，结束后关闭服务。默认端口为 1422，可用 `WEBKIT_PORT` 指定其他空闲端口。
+
+```sh
+python3 scripts/webkit_suites.py
+bash scripts/ci/webkit.sh --suite core --shard 1/2
+bash scripts/ci/webkit.sh --suite extended --shard 2/3
+bash scripts/ci/webkit.sh --suite release
+bash scripts/ci/webkit.sh parity
+```
+
+分组编号从 1 开始，按清单顺序轮流分配。核心组在 1100 × 720 下执行，扩展组使用 1440 × 920。发布组预留 20 个最小窗口用例，也会在正式打包时运行。需要多次运行单个脚本时，可自行启动开发服务器。
 
 ```sh
 npm run dev -- --host 127.0.0.1 --port 1422 --strictPort
@@ -63,7 +75,9 @@ GDK_BACKEND=x11 /usr/bin/python3 scripts/render-parity.py http://127.0.0.1:1422
 
 第一条检查完整界面交互，第二条将模板卡片、画布与真实 Rust 输出对照。修改几何、字体、模糊或阴影时应运行相应对照。`GDK_BACKEND=x11` 避免测试窗口误用桌面的 Wayland 会话。
 
-用 `--suite core` 运行保存、关闭、恢复、导入、导出及渲染等核心流程，`--suite extended` 运行其余专项。Linux CI 在最小窗口运行核心流程，并运行全部扩展回归。新增独立回归需登记在 [UI 清单](scripts/ui-checks.json)，Node 测试会检查遗漏或重复。
+用 `--suite core` 运行保存、关闭、恢复、导入、导出及渲染等核心流程，`--suite extended` 运行其余专项。`--suite all` 在同一视口串行执行两组，适合排查用例间的状态影响。新增独立回归需登记在 [UI 清单](scripts/ui-checks.json)，Node 和 Python 测试会检查遗漏、重复和分组覆盖。
+
+失败时先看对应任务的最后一条 `running` 或 `progress`，再按相同分组和窗口复现。通过后，任务摘要列出耗时最长的五项。修改 CI 时还要验证[复用条件和合并检查](docs/release.md#检查与复用)。
 
 也可直接在 URL 后指定 `scripts/` 中的脚本名。下面单独检查裁切、工作区切换和导出翻样。其他场景见[回归入口](docs/design-system.md#回归入口)。
 
@@ -85,6 +99,7 @@ GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 scripts/check-csp.py
 模板更新执行 `npm run templates:check`。修改发布工具时，使用 Python 3.11 或更高版本运行以下测试。
 
 ```sh
+python3 -m unittest discover -s scripts -p 'test_ci*.py'
 python3 -m unittest discover -s scripts -p 'test_beta_release.py'
 python3 -m unittest discover -s scripts -p 'test_appimage*.py'
 ```
