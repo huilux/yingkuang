@@ -65,6 +65,11 @@
     const {default:App}=await import(`/src/App.tsx?button-visibility=${Date.now()}`);
     for(const scale of [1,1.15,1.3])for(const mode of ['dark','light']){
       context=`${innerWidth}×${innerHeight}/${scale}/${mode}`;document.documentElement.dataset.theme=mode;
+      // Each combination mounts the full app and visits all secondary windows.
+      // Keep the existing watchdog per case, including the original assertions.
+      window.webkit?.messageHandlers?.regression?.postMessage(JSON.stringify({
+        progress: 'button-visibility-regression.js · ' + context,
+      }));
       localStorage.setItem(keys[0],JSON.stringify({paths:photos.map(photo=>photo.path),activePath:photos[0].path,checkedPaths:photos.map(photo=>photo.path),documentsByPath:Object.fromEntries(photos.map(photo=>[photo.path,design])),exportSettings:{directory:'/output',range:'selected'},projectInfo:{id:'visibility-project',name:'当前测试项目',path:'/projects/current.yingkuang.json'}}));
       localStorage.setItem(keys[3],JSON.stringify([{path:'/projects/current.yingkuang.json',name:'当前测试项目',openedAt:2},{path:'/projects/other.yingkuang.json',name:'其他测试项目',openedAt:1}]));
       localStorage.setItem(keys[1],JSON.stringify({version:1,textScale:scale,libraryVisible:true,inspectorVisible:true,libraryWidth:180,inspectorWidth:280}));

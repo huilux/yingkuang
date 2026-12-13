@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from webkit_suites import select_checks
 
 import gi
 
@@ -16,14 +17,10 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
 
 scripts = Path(__file__).resolve().parent
-registry = json.loads((scripts / "ui-checks.json").read_text())
-requested = sys.argv[2:]
-if requested[:1] == ["--suite"]:
-    if len(requested) != 2 or requested[1] not in ["core", "extended", "all"]:
-        raise SystemExit("Use --suite core, extended or all")
-    checks = registry["core"] + registry["extended"] if requested[1] == "all" else registry[requested[1]]
-else:
-    checks = requested or registry["core"] + registry["extended"]
+try:
+    checks, (default_width, default_height) = select_checks(sys.argv[2:])
+except ValueError as error:
+    raise SystemExit(str(error)) from error
 
 result = 1
 current_check = "page load"
@@ -50,11 +47,21 @@ def received(_manager, message):
     global result, current_check
     report = json.loads(message.get_js_value().to_string())
     print(json.dumps(report, ensure_ascii=False), flush=True)
-    if report.get("running"):
-        current_check = report["running"]
+    if report.get("running") or report.get("progress"):
+        current_check = report.get("running") or report["progress"]
         arm_timeout()
         return
-    result = 0 if report.get("ok") else 1
+    reports = report.get("reports", [])
+    complete = [entry["name"] for entry in reports] == checks
+    if report.get("ok") and not complete:
+        print("Missing or reordered WebKit results", file=sys.stderr)
+    result = 0 if report.get("ok") and complete else 1
+    if result == 0 and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            elapsed = sum(item["durationMs"] for item in reports) / 1000
+            print(f"### WebKit · {len(reports)} checks · {elapsed:.1f} s", file=summary)
+            for item in sorted(reports, key=lambda row: -row["durationMs"])[:5]:
+                print(f"- {Path(item['name']).name} — {item['durationMs']} ms", file=summary)
     Gtk.main_quit()
 
 
@@ -63,7 +70,7 @@ manager.connect("script-message-received::regression", received)
 # within this context, without inheriting fonts or sessions from older runs.
 view = WebKit2.WebView(web_context=WebKit2.WebContext.new_ephemeral(), user_content_manager=manager)
 window = Gtk.Window()
-window.set_default_size(int(os.environ.get("WATERMARK_TEST_WIDTH", "1440")), int(os.environ.get("WATERMARK_TEST_HEIGHT", "920")))
+window.set_default_size(int(os.environ.get("WATERMARK_TEST_WIDTH", default_width)), int(os.environ.get("WATERMARK_TEST_HEIGHT", default_height)))
 window.add(view)
 window.show_all()
 
@@ -90,7 +97,11 @@ def loaded(_view, event):
       const reports = [];
       for (const check of CHECKS) {
         window.webkit.messageHandlers.regression.postMessage(JSON.stringify({running: check.name}));
-        try { reports.push({name: check.name, report: await (0, eval)(check.source)}); }
+        const start = performance.now();
+        try {
+          const report = await (0, eval)(check.source);
+          reports.push({name: check.name, report, durationMs: Math.round(performance.now() - start)});
+        }
         catch (error) { throw new Error(check.name + ': ' + String(error)); }
       }
       return reports;
