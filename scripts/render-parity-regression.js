@@ -79,7 +79,10 @@
       const {waitFor}=await import('/scripts/konva-test-utils.js');
       const source=document.createElement('canvas');source.width=600;source.height=400;source.getContext('2d').fillRect(0,0,600,400);
       const photo={id:'parity-card',path:'',fileName:'fixture.png',width:600,height:400,megapixels:.24,thumbnailDataUrl:source.toDataURL(),metadata:{}};
-      const design=createDefaultDocument();design.frame.paddingX=0;design.frame.paddingY=0;
+      // Match the full-bleed black photo used by the mixed-font test. Frame
+      // effects have separate pixel comparisons above and must not count as ink.
+      const design=createDefaultDocument();
+      Object.assign(design.frame,{type:'solid',color:'#ffffff',paddingX:0,paddingY:0,radius:0,shadow:0});
       for(const region of Object.values(design.regions)){region.enabled=false;region.extra=0;}
       delete design.distributions;delete design.alignments;
       design.layers=[{...design.layers[0],id:'signature',source:'custom',customValue:textValue,region:'canvas',x:.5,y:.5,fontFamily,fontWeight,fontSize:fontSize*2.5,rotation,color:'#fff',opacity,visible:true}];

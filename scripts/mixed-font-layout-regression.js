@@ -44,7 +44,11 @@
     source.getContext('2d').fillRect(0, 0, 560, 400);
     const photo = { id: 'mixed-font-card', path: '', fileName: 'fixture.png', width: 560, height: 400, megapixels: .224, thumbnailDataUrl: source.toDataURL(), metadata: {} };
     for (const fontFamily of ['Allura', 'Cinzel', 'Long Cang']) for (const rotation of [0, 90, -90]) {
-      const design = createDefaultDocument(); design.frame.paddingX = 0; design.frame.paddingY = 0;
+      const design = createDefaultDocument();
+      // The JPEG bounds scan treats light pixels as ink. The default template
+      // can expose its backdrop in rounded corners even with zero padding.
+      // Keep a contrasting frame underneath so a missing photo still fails.
+      Object.assign(design.frame, { type: 'solid', color: '#ffffff', paddingX: 0, paddingY: 0, radius: 0, shadow: 0 });
       for (const region of Object.values(design.regions)) { region.enabled = false; region.extra = 0; }
       delete design.distributions; delete design.alignments;
       design.layers = [{ ...design.layers[0], id: 'signature', source: 'custom', customValue: '名字 ming 123', region: 'canvas', x: .5, y: .5, fontFamily, fontSize: 48, fontWeight: 400, color: '#fff', opacity: .7, rotation, visible: true }];
