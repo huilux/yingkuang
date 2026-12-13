@@ -17,7 +17,7 @@
 
 [校验脚本](../scripts/ci/evidence.mjs)只读取 GitHub Actions 的工作流和任务记录，检查仓库、事件、源提交、成功状态及包含 Git tree 哈希的成功步骤。PR 只能提供全量检查证明。无法核实、查询失败或目录树变化时，运行当前流程的完整检查。摘要会链接到复用来源。发布任务始终从检出的源码打包，不读取 PR 的二进制产物。
 
-[公共准备步骤](../.github/actions/prepare-desktop/action.yml)在选择 Rust 工具链后恢复依赖。原生验证和发布使用独立的缓存键，同类型任务跨工作流共享命名空间，按平台、架构、工具链及依赖区分。WebKit 分组无需编译 Rust。分组和本地复现见[贡献指南](../CONTRIBUTING.md#linux-界面与渲染)。
+[公共准备步骤](../.github/actions/prepare-desktop/action.yml)在选择 Rust 工具链后恢复依赖。原生验证和发布使用独立的缓存键，同类型任务跨工作流共享命名空间，按平台、架构、工具链及依赖区分。只有默认分支写入 Rust 缓存，PR 与标签只读取。更换工具链、更新依赖或缓存过期后，可在 main 手动运行一次完整 Desktop 检查来预热缓存。缓存未命中时会正常编译。WebKit 分组无需编译 Rust。分组和本地复现见[贡献指南](../CONTRIBUTING.md#linux-界面与渲染)。
 
 ## 构建安装包
 
