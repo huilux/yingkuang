@@ -7,12 +7,13 @@
  const point=t.screen(ctx,node); t.mouse(ctx.content,'mousedown',point); t.mouse(window,'mouseup',point,0); await t.frame();
  const before = {x:node.x(),y:node.y()};
  const tab = document.getElementById('tab-watermark'); tab.focus();
- tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+ tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
  await t.frame();
- t.assert(document.getElementById('tab-template').getAttribute('aria-selected') === 'true','Tab did not change');
+ t.assert(document.getElementById('tab-frame').getAttribute('aria-selected') === 'true','Tab did not change');
  t.near(node.x(),before.x,'Tab navigation moved selected watermark',.001);
  t.near(node.y(),before.y,'Tab navigation moved selected watermark vertically',.001);
  document.getElementById('tab-watermark').click(); await t.frame();
+ await t.watermarkPage(document,'排版');
  for (const axis of ['X','Y']) {
   const input=document.querySelector(`input[aria-label="${axis} 坐标"]`);
   const oldValue=input.value;

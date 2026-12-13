@@ -1,0 +1,150 @@
+/* A single command line under the photo strip remains usable when collapsed. */
+.photo-filmstrip {
+  grid-area: film; position: relative; min-width: 0; display: flex; flex-direction: column;
+  background: var(--bg-canvas); container: film / inline-size;
+}
+.is-empty .photo-filmstrip:not(:has(.filmstrip-notice)), .is-empty .photo-filmstrip > :not(.filmstrip-notice),
+.is-focused .photo-filmstrip .filmstrip-toolbar { display: none; }
+.strip-command, .filmstrip-toolbar, .filmstrip-actions, .library-heading, .filmstrip-selection {
+  display: flex; align-items: center; white-space: nowrap; gap: 4px;
+}
+.strip-command {
+  min-width: 0; min-height: var(--command-height); justify-content: space-between; padding: 4px 10px;
+  background: var(--chrome); border-top: 1px solid var(--divider);
+}
+.filmstrip-toolbar { gap: 7px; }
+.is-focused .strip-command { justify-content: center; }
+.strip-command .library-heading, .strip-command .filmstrip-actions { gap: 2px; flex-wrap: nowrap; }
+.filmstrip-toolbar .library-heading::after, .filmstrip-toolbar .filmstrip-selection::after {
+  content: ""; height: 15px; width: 1px; background-color: var(--line-strong); margin-left: 5px;
+}
+.strip-command button, .strip-command .filmstrip-toolbar summary {
+  min-height: 28px; padding: 0 7px; gap: 5px; border: 0; border-radius: var(--control-radius);
+  background: transparent; cursor: pointer; font-weight: 470; color: var(--text-secondary); font-size: var(--label);
+}
+.strip-command .filmstrip-toolbar :is(button,summary):hover:not(:disabled), .grid-zoom button:hover { color: var(--text); background: var(--bg-hover); }
+.strip-command .library-heading button[aria-pressed=true] { background: var(--tool-selected); color: var(--text); }
+.strip-command .library-heading .filmstrip-toggle[aria-expanded=true] { color: var(--text); }
+.strip-command .library-heading .filmstrip-toggle[aria-expanded=false] { color: var(--text-tertiary); }
+.filmstrip-toolbar .selection-menu > summary {
+  display: flex; align-items: center; gap: 6px; width: auto; min-height: 28px; height: auto; padding: 1px 5px; justify-content: center;
+}
+.photo-selection-summary strong { font-weight: 500; font-size: var(--label); }
+.photo-selection-summary span { font-size: var(--caption); color: var(--warning); }
+.filmstrip-toolbar .filmstrip-actions > button, .strip-command .library-heading button { display: inline-flex; align-items: center; }
+.strip-command button svg, .filmstrip-toolbar .photo-filters > summary svg:first-child { width: 16px; height: 16px; }
+.strip-command .library-heading .filmstrip-toggle svg { width: 18px; height: 18px; }
+.strip-command .filmstrip-toolbar .library-footer { display: flex; gap: 0; margin: 0; padding: 0; border: 0; }
+.strip-command .library-footer .library-remove-button { width: 26px; padding: 0; }
+.library-remove-button span { display: none; }
+.strip-command .library-footer summary { width: 20px; padding: 0; }
+.strip-command .photo-filters > summary { gap: 5px; }
+.strip-command .photo-filters { order: -1; }
+.filmstrip-toolbar .photo-action-options > button { display: flex; min-height: 32px; font-size: var(--label); }
+.strip-command .canvas-toolbar .zoom-control button { padding-inline: 4px; }
+.strip-command .canvas-toolbar .zoom-control button svg, .grid-zoom button svg { width: 14px; height: 14px; }
+.filmstrip-body {
+  height: var(--strip-height, 111px); min-width: 0; container: thumbnails / size;
+  border-top: 1px solid color-mix(in srgb,var(--text) 8%,transparent);
+}
+@media (max-height: 805px) { .filmstrip-body { height: var(--strip-height, 88px); } }
+.photo-filmstrip .photo-list {
+  display: flex; gap: 0; height: 100%; min-width: 0; padding: 3px 7px;
+  overflow-x: auto; overflow-y: hidden;
+}
+.photo-filmstrip .photo-row {
+  position: relative; display: block; flex: none; width: var(--photo-card-width);
+  height: 100%; min-height: 0; border-radius: 0; padding: 5px 7px 2px;
+  border: none; background: transparent;
+}
+.photo-filmstrip .photo-row.active { background: var(--tool-selected); }
+.photo-filmstrip .photo-row:not(.active):hover { background: color-mix(in srgb, var(--text) 8%,transparent); }
+.photo-filmstrip .photo-check-button {
+  position: absolute; z-index: 2; bottom: 1px; left: 3px; width: 22px; height: 22px;
+  border: none; padding: 0; background: transparent;
+}
+.strip-cursor {
+  position: absolute; pointer-events: none; z-index: 3; top: 0; height: 2px;
+  left: 5px; right: 5px; background: var(--photo-active); transform-origin: top left;
+}
+.photo-filmstrip .photo-open-button {
+  display: grid; width: 100%; height: 100%; min-height: 0; padding: 0; gap: 5px;
+  text-align: center; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 19px;
+}
+.photo-filmstrip .photo-row img {
+  width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0;
+  justify-self: center; object-fit: contain; border-radius: 0; background: transparent;
+}
+.photo-filmstrip .photo-row.active .photo-open-button:focus-visible { outline:1px solid var(--accent); }
+.photo-filmstrip .photo-row-copy { padding: 0 5px 0 18px; }
+.photo-filmstrip .photo-row-copy strong {
+  display: flex; justify-content: center; min-width: 0;
+  font-size: var(--caption); font-weight: 440; color: var(--text-secondary); line-height: 1.3;
+}
+.filename-stem { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.filename-number { flex: none; font-variant-numeric: tabular-nums; }
+.photo-filmstrip .active .photo-row-copy strong { color: var(--text); font-weight: 540; }
+.photo-filmstrip .photo-row-copy small { display: none; }
+.photo-filmstrip .virtual-photo-list { flex: none; height: 100%; }
+.photo-filmstrip .virtual-photo-slot { top: 0; right: auto; padding: 0; height: 100%; }
+.photo-filmstrip .virtual-photo-slot .photo-row { width: 100%; height: 100%; }
+.photo-filmstrip button:focus-visible { outline-offset: -1px; }
+.filmstrip-notice { border-top: 1px solid var(--line); font-size: var(--label); background: var(--bg-panel); }
+.filmstrip-notice .import-progress { padding: 5px; margin: 0 10px; gap: 10px; }
+.import-progress > span, .import-progress > button { white-space: nowrap; flex: none; }
+.import-progress > progress { flex: 1; width: 0; min-width: 0; height: 4px; appearance: none; border: 0; background: var(--track); }
+.import-progress > progress::-webkit-progress-bar { background: var(--track); }
+.import-progress > progress::-webkit-progress-value { background: var(--accent); }
+.import-progress > progress::-moz-progress-bar { background: var(--accent); }
+.filmstrip-notice .import-progress > button { min-height: 28px; font-size: var(--label); padding: 2px 7px; }
+@container film (max-width: 1030px) {
+  .strip-command { padding-inline: 6px; }
+  .filmstrip-toolbar .library-heading span, .filmstrip-toolbar .library-check-button span { display: none; }
+  .strip-command .filmstrip-toolbar { gap: 4px; }
+  .strip-command .filmstrip-toolbar .filmstrip-actions { gap: 1px; }
+  .strip-command .canvas-toolbar .zoom-control input[type=range] { width: 60px; }
+  .strip-command .canvas-metadata-status > summary span { display: none; }
+  .strip-command .filmstrip-toolbar button { padding-inline: 5px; }
+}
+@container film (max-width: 914px) {
+  .strip-command .filmstrip-toolbar .library-batch-button span, .strip-command .photo-filters summary > span { display: none; }
+  .strip-command .zoom-control input[type=range] { display: none; }
+  .strip-command .filmstrip-selection .photo-selection-summary:has(span) { display: grid; grid-template-columns: auto 12px; gap: 0 4px; line-height: 1.2; }
+  .photo-selection-summary span { grid-row: 2; grid-column: 1; }
+  .photo-selection-summary svg { grid-column: 2; grid-row: 1/-1; }
+}
+@container film (max-width: 750px) {
+  .strip-command button, .strip-command .filmstrip-toolbar summary { padding-inline: 4px; }
+  .strip-command .zoom-control > button:not(.fit-button) { display: none; }
+  .strip-command .zoom-control { padding-left: 3px; }
+  .strip-command .filmstrip-toolbar .library-heading::after, .strip-command .filmstrip-selection::after { display: none; }
+}
+@container film (max-width: 645px) {
+  .strip-command { flex-wrap: wrap; gap: 2px; }
+  .strip-command .canvas-toolbar { margin-left: auto; }
+}
+@container thumbnails (max-height: 72px) {
+  .photo-filmstrip .photo-row-copy { display: none; }
+  .photo-filmstrip .photo-open-button { grid-template-rows: minmax(0,1fr); }
+  .photo-filmstrip .photo-check-button { top: 2px; bottom: auto; }
+  .photo-filmstrip .check-control { background: var(--photo-well); }
+}
+.single-photo:not(.is-browsing) .filmstrip-toolbar .photo-filters, .single-photo .photo-index { display: none; }
+.filmstrip-selection input[type=checkbox] { width: 15px; height: 15px; margin: 0; cursor: pointer; }
+.photo-filter-popover, .photo-action-options { white-space: normal; }
+.photo-filter-empty .button { margin-left: 12px; min-height: 28px; font-weight: 450; }
+.photo-filter-popover .photo-filter-help { margin: 3px 0; line-height: 1.55; }
+.photo-filter-popover .photo-filter-status { flex-wrap: wrap; align-items: center; gap: var(--gap-2); margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--line); }
+.photo-filter-popover .photo-filter-status p { flex: 1 1 100%; }
+.photo-filter-popover .photo-filter-status button { padding-inline: 9px; }
+.photo-filter-popover .photo-filter-status button:first-of-type { color: var(--accent); }
+
+
+.is-browsing .strip-command .canvas-toolbar { display: none; }
+.is-focused .canvas-toolbar .focus-mode > span { display: inline; }
+
+.focus-navigation { display: flex; align-items: center; gap: 3px; margin-right: 10px; }
+.focus-navigation::after { content: ""; width: 1px; height: 16px; background: var(--line-strong); margin-left: 7px; }
+.focus-navigation span:not(.check-control) { text-align: center; min-width: 5.5em; color: var(--text-secondary); font-size: var(--label); }
+.focus-navigation button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.focus-navigation button[aria-pressed=true] { color: var(--accent); }

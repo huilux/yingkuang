@@ -10,19 +10,25 @@
  const fileName='a'.repeat(249)+'.JPG';
  const photos=Array.from({length:200},(_,i)=>({id:`p-${i}`,path:`/fixtures/${i}/${fileName}`,fileName,width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}}));
  localStorage.setItem(keys[0],JSON.stringify({paths:photos.map(p=>p.path),activePath:photos[0].path,checkedPaths:photos.map(p=>p.path),exportSettings:{directory:'/output',range:'selected',suffix:''}}));
- let resolveExport;const exportRequests=[];
- mockIPC((command,args)=>command==='inspect_images_resilient'?{items:photos.filter(p=>args.paths.includes(p.path)),failures:[]}:command==='load_editor_photo'?'/demo.jpg':command==='preflight_export'?{ready:true,warnings:[],errors:[]}:command==='export_images'?(exportRequests.push(args.request),new Promise(resolve=>{resolveExport=resolve;})):undefined,{shouldMockEvents:true});
+ let resolveExport;const exportRequests=[],runIds=[];const openDatabase=indexedDB.open;let retiredOpens=0;indexedDB.open=function(name,...args){if(name==='yingkuang-export-history-v1')retiredOpens++;return openDatabase.call(this,name,...args);};
+ mockIPC((command,args)=>command==='inspect_images_resilient'?{items:photos.filter(p=>args.paths.includes(p.path)),failures:[]}:command==='load_editor_photo'?'/demo.jpg':command==='preflight_export'?{ready:true,warnings:[],errors:[]}:command==='export_images'?(exportRequests.push(args.request),runIds.push(args.runId),new Promise(resolve=>{resolveExport=resolve;})):undefined,{shouldMockEvents:true});
  const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:1000';document.body.append(host);
  const root=createRoot(host);const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
  try{
   const {default:App}=await import(`/src/App.tsx?export-feedback=${Date.now()}`);root.render(React.createElement(App));
-  await t.waitFor(()=>host.querySelectorAll('.photo-row').length===200,'Batch did not restore',15000);
-  button('批量导出').click();await t.frame();button('预检并开始导出').click();
+  await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='200'&&!host.querySelector('[aria-label="项目管理"]').disabled,'Batch did not restore',15000);
+  button('导出').click();await t.frame();button('预检并开始导出').click();
   await t.waitFor(()=>resolveExport && host.querySelector('.progress-dialog'),'Export did not start');
-  await emit('export-progress',{current:100,completed:99,total:200,fileName,succeeded:80,failed:19,skipped:0,stage:'encoding'});await t.frame();
+  t.assert(exportRequests[0].items.length===200,'Export omitted offscreen photos');
+  t.assert(!host.querySelector('[aria-label="导出任务历史"]'),'Removed history entry is still visible');
+  await emit('export-progress',{current:200,completed:200,total:200,fileName,succeeded:200,failed:0,skipped:0,stage:'completed-item',runId:'stale-run'});await t.frame();t.assert(host.querySelector('.progress-stats').textContent.includes('成功 0'),'Stale export progress changed the active task');
+  await emit('export-progress',{current:100,completed:99,total:200,fileName,succeeded:80,failed:19,skipped:0,stage:'encoding',runId:runIds[0]});await t.frame();
   const count=host.querySelector('.progress-count strong'),range=document.createRange();range.selectNodeContents(count);
   t.assert(new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size===1,'Long filename wraps the progress counter into multiple lines');
   const result={total:200,succeeded:80,failed:110,skipped:0,cancelled:true,outputDirectory:'/output',warnings:Array.from({length:20},(_,i)=>`提示 ${i+1}：${'LONG-WARNING-'.repeat(40)}`),failures:photos.slice(80,190).map(photo=>({path:photo.path,fileName,reason:'无法写入 '+ '/very-long-output-folder'.repeat(20)}))};
+  result.warnings.push(...['a','b'].map(name=>`/photos/${name}.png：未能读取元数据（No metadata found!）`));
+  result.warnings.push('/photos/c.jpg：未能读取元数据（No EXIF data found!）','/photos/c.jpg：未能读取元数据（No EXIF data found!）',
+    '/photos/d.jpg：未能读取元数据（Invalid EXIF data）');
   button("取消后续任务").click();await t.frame();
   resolveExport(result);await t.waitFor(()=>host.querySelector('.result-dialog'),'Result did not appear');
   const dialog=host.querySelector('.result-dialog'),bounds=dialog.getBoundingClientRect();
@@ -32,7 +38,10 @@
   const footer=dialog.querySelector('.dialog-footer').getBoundingClientRect();
   t.assert(footer.top>=0 && footer.bottom<=innerHeight,'Result controls are outside the viewport');
   body.scrollTop=body.scrollHeight;await t.frame();
-  const last=host.querySelector('.warning-list small:last-child').getBoundingClientRect();
+  const metadata=host.querySelector('.metadata-notice');
+  t.assert(metadata && !metadata.open && metadata.textContent.includes('3 张原片') && metadata.textContent.includes('/photos/b.png') && metadata.textContent.includes('/photos/c.jpg'),'Missing information was not grouped with checkable paths');
+  t.assert(host.querySelector('.warning-list:not(.metadata-notice)').textContent.includes('Invalid EXIF data'),'An EXIF parse error was grouped with absent metadata');
+  const last=host.querySelector('.warning-list:not(.metadata-notice) small:last-child').getBoundingClientRect();
   t.assert(last.top>=body.getBoundingClientRect().top && last.bottom<=body.getBoundingClientRect().bottom+1,'Last warning cannot be reached by scrolling results');
   t.assert(host.querySelectorAll('.result-list:not(.warning-list) > div').length===110,'Failure records are missing');
   t.assert(host.querySelector('.result-source-path').textContent.includes(photos[80].path),'Same filenames cannot be distinguished by their original paths');
@@ -42,8 +51,9 @@
   t.assert(warningHeading.top>=body.getBoundingClientRect().top && warningHeading.bottom<=body.getBoundingClientRect().bottom,'Collapsing failures does not expose warning group');
   button('重试失败项').click();await t.waitFor(()=>exportRequests.length===2 && host.querySelector('.progress-dialog'),'Visible retry control did not start retry');
   t.assert(exportRequests[1].items.length===110 && exportRequests[1].items.every(item=>result.failures.some(failure=>failure.path===item.path)),'Retry changed the failed scope');
+  await emit('export-progress',{current:200,completed:200,total:200,fileName,succeeded:200,failed:0,skipped:0,stage:'completed-item',runId:runIds[0]});await t.frame();t.assert(host.querySelector('.progress-stats').textContent.includes('成功 0'),'Previous export progress leaked into retry');t.assert(retiredOpens===0,'Export still opens the retired history database');
   resolveExport({...result,total:110,succeeded:110,failed:0,cancelled:false,warnings:[],failures:[]});await t.waitFor(()=>host.querySelector('.result-dialog'),'Retry result missing');
   button('关闭').click();await t.frame();t.assert(!host.querySelector('.result-dialog'),'Result did not close');
-  return{collapsedGroupsExposeWarnings:true,retryScopePreserved:true,originalPathsVisible:true,counterStaysOneLine:true,resultFitsViewport:true,controlsStayVisible:true,longFailuresWrap:true,allFailures:110,lastWarningReachable:true};
- }finally{resolveExport?.({total:200,succeeded:0,failed:0,skipped:0,cancelled:true,outputDirectory:'/output',warnings:[],failures:[]});root.unmount();host.remove();clearMocks();saved.forEach(([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v));}
+  return{staleProgressIgnored:true,previousRunIgnoredDuringRetry:true,noPersistentExportRecords:true,collapsedGroupsExposeWarnings:true,retryScopePreserved:true,originalPathsVisible:true,counterStaysOneLine:true,resultFitsViewport:true,controlsStayVisible:true,longFailuresWrap:true,allFailures:110,lastWarningReachable:true};
+ }finally{indexedDB.open=openDatabase;resolveExport?.({total:200,succeeded:0,failed:0,skipped:0,cancelled:true,outputDirectory:'/output',warnings:[],failures:[]});root.unmount();host.remove();clearMocks();saved.forEach(([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v));}
 })();

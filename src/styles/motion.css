@@ -1,0 +1,231 @@
+/* Only the UI moves. The print, measurement canvases, and export encoder never
+   consume these tokens. Continuous inputs and live panel resizing are direct. */
+.app-shell {
+  --motion-in: cubic-bezier(.18, .76, .22, 1);
+  --motion-out: cubic-bezier(.36, 0, .64, 1);
+  --surface-time: 195ms;
+  --popup-time: 148ms;
+  --surface-x: 12px;
+  --surface-y: 9px;
+  --menu-y: -5px;
+  --indicator-time: 200ms;
+}
+.app-shell[data-motion="quiet"] {
+  --surface-time: 112ms;
+  --popup-time: 90ms;
+  --surface-x: 0px;
+  --surface-y: 0px;
+  --menu-y: 0px;
+  --indicator-time: 0ms;
+}
+@keyframes panel-arrive {
+  from { opacity: .12; transform: translateX(var(--surface-x)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lift-tools {
+  from { opacity: .15; transform: translateY(var(--surface-y)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes unfold-menu {
+  from { opacity: .05; transform: translateY(var(--menu-y)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes show-tools { from { opacity: .1; } to { opacity: 1; } }
+
+/* Keep the scrim alive for dismissal. Closing releases focus and inert
+   ownership immediately; no copy of a modal or edited image is retained. */
+.app-shell::after {
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:48;
+  background:var(--modal-scrim); opacity:0;
+  transition:opacity var(--popup-time) var(--motion-out);
+}
+.app-shell:has(> .modal-backdrop)::after { opacity:1; }
+.app-shell > .modal-backdrop { background:transparent; }
+.app-shell > :is(.result-preview-backdrop,.modal-backdrop) ~ .modal-backdrop { background:var(--modal-scrim); }
+.app-shell .modal-backdrop > :is([role=dialog],[role=alertdialog],.progress-dialog) {
+  animation:lift-tools var(--surface-time) var(--motion-in);
+}
+/* A batch can fill the available height. Transition in place so result
+   actions keep their full inset even during the very first painted frame. */
+.app-shell .modal-backdrop > :is(.progress-dialog,.result-dialog) {
+  animation:show-tools var(--popup-time) var(--motion-in);
+}
+.app-shell .modal-backdrop > :has(.select-menu),
+.app-shell .workbench :is(#panel-frame,.template-section,.selected-layer-panel,.inspector-property-page):has(.select-menu,.layer-add-menu) {
+  /* Preserve the timeline so closing a menu doesn't replay its parent. */
+  animation-duration:0s;
+}
+.app-shell :is(.select-menu,.photo-filter-popover,.photo-action-options,.template-options,.project-menu-options,
+  .template-more-options,.layer-add-menu,.canvas-issues-list,.layout-menu) {
+  animation:unfold-menu var(--popup-time) var(--motion-in);
+}
+.app-shell .current-photo-menu svg, .app-shell .select-trigger > svg, .app-shell .fold-layers svg, .frame-section > summary::after,
+.app-shell :is(.smart-text-controls,.photo-color-picker,.contact-custom-settings)>summary::before {
+  transition: transform var(--popup-time) var(--motion-in);
+}
+.app-shell :is(.current-photo-menu,.select-trigger)[aria-expanded=true] > svg { transform:rotate(180deg); }
+.app-shell .frame-section[open] > :not(summary),
+.app-shell :is(.raw-exif,.smart-text-controls,.photo-color-picker,.contact-custom-settings)[open] > :not(summary) {
+  animation:show-tools var(--popup-time) var(--motion-in);
+}
+
+/* Active tab markers use offsets of the actual rendered buttons. */
+.app-shell .inspector-tabs { position:relative; }
+.inspector-tabs[data-indicator]::after {
+  content:""; position:absolute; left:0; bottom:0; height:2px; width:var(--indicator-size);
+  pointer-events:none; background:var(--accent); border-radius:1px;
+  transform:translateX(var(--indicator-start));
+  transition:transform var(--indicator-time) var(--motion-in), opacity var(--popup-time);
+  animation:show-tools var(--popup-time) var(--motion-in);
+}
+.inspector-tabs[data-indicator=vertical]::after {
+  bottom:auto; top:0; left:-4px; height:var(--indicator-size); width:2px;
+  transform:translateY(var(--indicator-start));
+}
+.inspector-tabs[data-indicator=horizontal] button[aria-selected=true] { box-shadow:none; }
+.inspector-tabs[data-indicator=horizontal]::after { bottom:-1px; }
+.app-shell :is(.contact-settings-tabs,.inspector-property-nav) { position:relative; }
+.app-shell .inspector-property-nav button[aria-selected=true] { box-shadow:none; }
+.app-shell .contact-settings-tabs button[aria-selected=true] { border-bottom-color:transparent; }
+.app-shell :is(.contact-settings-tabs,.inspector-property-nav)::after {
+  content:""; position:absolute; height:2px; background:var(--accent); pointer-events:none; bottom:-1px;
+  transition:transform var(--indicator-time) var(--motion-in);
+}
+.app-shell .inspector-property-nav::after { left:0; width:calc((100% - 4px)/2); }
+.app-shell .inspector-property-nav:has(> :nth-child(2)[aria-selected=true])::after { transform:translateX(calc(100% + 4px)); }
+.app-shell .contact-settings-tabs::after { left:10px; width:calc((100% - 29px)/4); }
+.app-shell .contact-settings-tabs:has(> :nth-child(2)[aria-selected=true])::after { transform:translateX(calc(100% + 3px)); }
+.app-shell .contact-settings-tabs:has(> :nth-child(3)[aria-selected=true])::after { transform:translateX(calc(200% + 6px)); }
+.app-shell .contact-settings-tabs:has(> :nth-child(4)[aria-selected=true])::after { transform:translateX(calc(300% + 9px)); }
+.app-shell .inspector-panel > :is(.template-section,#panel-frame,.shot-details,.watermark-layers),
+.app-shell .watermark-panel > :is(.template-section,.watermark-layers,#panel-elements) {
+  animation:panel-arrive var(--surface-time) var(--motion-in);
+}
+.app-shell[data-motion=smooth] .watermark-panel { --surface-x:-11px; }
+.app-shell :is(.selected-layer-panel,.inspector-property-page,.contact-settings-page):not([hidden]) {
+  animation:lift-tools var(--surface-time) var(--motion-in);
+}
+.app-shell .contact-settings-page:has(.select-menu),.app-shell .watermark-layers:has(.layer-add-menu) { animation-duration:0s; }
+.app-shell .selected-layer-panel > .selected-layer-header + .group-controls,
+.app-shell :is(.frame-ink,.filmstrip-notice,.photo-grid-head,.import-progress,.contact-preview-message,.field-message,.loading-message) {
+  animation:show-tools var(--popup-time) var(--motion-in);
+}
+.app-shell .photo-grid,.app-shell .filmstrip-body:not([hidden]),.app-shell .result-preview-dialog:not(.is-fullscreen) > footer {
+  animation:lift-tools var(--surface-time) var(--motion-in);
+}
+.app-shell .result-preview-dialog:not(.is-fullscreen) > .result-preview-header {
+  animation:unfold-menu var(--surface-time) var(--motion-in);
+}
+.app-shell .comparison-labels, .app-shell .template-preview img { animation:show-tools var(--popup-time) var(--motion-in); }
+.app-shell .result-preview-dialog:has(.select-menu) > footer { animation-duration:0s; }
+.app-shell .editor-panel > .design-canvas { transition:opacity var(--popup-time) var(--motion-in); }
+.app-shell.is-browsing .editor-panel > .design-canvas { opacity:0; transition:none; }
+.design-canvas > .konva-stage { transform-origin:0 0; }
+.app-shell :is(.current-photo-menu,.layout-menu button,.photo-row,.layer-row,.template-card,.grid-name,.check-control,.frame-swatches button,.region-grid button,
+  .segmented button,.template-menu summary,.template-manage-link,.inspector-property-nav button,.photo-check-row,
+  .contact-settings-tabs button,.collage-styles button,.collage-mark-list > div,.template-options button,
+  .inspector-footer button,.library-heading button,.canvas-toolbar .tool-button,.template-batch-action) {
+  transition: background-color var(--fast), border-color var(--fast), color var(--fast), box-shadow var(--fast), opacity var(--fast);
+}
+.app-shell :is(.photo-row,.template-card,.layer-row,.command-trigger,.template-entry) button:active:not(:disabled),
+.app-shell .button:active:not(:disabled) { transition-duration:0s; }
+
+.app-shell input[type=range]::-webkit-slider-thumb {
+  transition: border-color var(--fast), background-color var(--fast), box-shadow var(--fast);
+}
+.app-shell input[type=range]:active:not(:disabled)::-webkit-slider-thumb {
+  background:var(--accent); border-color:var(--accent); box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent);
+}
+.app-shell :is(.progress-body,.import-progress) progress::-webkit-progress-value { transition:width var(--fast) linear; }
+.app-shell .header-document { position:relative; height:100%; }
+.app-shell .project-title { transition:transform var(--popup-time) var(--motion-in); }
+.app-shell .header-document:has(.status-bar:not(:empty)) .project-title { transform:translateY(-7px); }
+.app-shell .header-document .status-bar { position:absolute; bottom:3px; left:0; right:0; text-align:center; }
+.app-shell .header-document .status-bar:not(:empty) { animation:unfold-menu var(--popup-time) var(--motion-in); }
+.app-shell .header-document .status-bar:empty { display:none; }
+.app-shell[data-motion=quiet] :is(.project-title,.current-photo-menu svg,.select-trigger svg,.fold-layers svg) { transition:none; }
+.app-shell[data-motion=off] { --fast: 0s; }
+.app-shell[data-motion=off],.app-shell[data-motion=off] *, .app-shell[data-motion=off] *::after, .app-shell[data-motion=off] *::before, .app-shell[data-motion=off]::after {
+  transition:none !important; animation-duration:0s !important; animation-delay:0s !important;
+  animation-iteration-count:1 !important; scroll-behavior:auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell,.app-shell *, .app-shell *::before, .app-shell *::after, .app-shell::after {
+    animation:none !important; transition:none !important; scroll-behavior:auto !important;
+  }
+}
+
+/* During photo navigation keep the inspector seated. Only changing the tool
+   itself should slide a panel. Names and metadata always update immediately. */
+.app-shell.is-browsing .inspector-panel > .shot-details {
+  animation: metadata-change var(--popup-time) var(--motion-in);
+}
+@keyframes metadata-change { from {opacity:.77} to {opacity:1} }
+@keyframes focus-step { from {background-color:var(--selected)} }
+.app-shell :is(.template-card,.layer-main,.command-list button,.select-option,
+  .parameter-option,.collage-mark-list button,.collage-draft-row) {
+  transition:background-color var(--fast), border-color var(--fast), color var(--fast), box-shadow var(--fast);
+}
+.app-shell :is(.template-card,.layer-main,.parameter-option):focus-visible {
+  animation:focus-step var(--surface-time) var(--motion-in);
+}
+
+/* Give keyboard navigation one moving mark. The focusable rows and their
+   corresponding hit targets are always in the layout's final position. */
+.layer-row,.command-list,.command-list button { position:relative; }
+.layer-row.selected:has(.layer-cursor) {box-shadow:none;}
+.layer-cursor,.command-cursor {
+  pointer-events:none; position:absolute; left:0; top:1px; bottom:1px; width:2px;
+  background:var(--accent); transform-origin:0 0;
+}
+.app-shell .segmented button {position:relative;}
+.app-shell .segmented .segment-name {position:relative;z-index:1;}
+.app-shell .segmented button.selected:has(.segment-fill) {
+  border-color:transparent; box-shadow:none; background:transparent;
+}
+.segment-fill {
+  position:absolute; inset:-1px; pointer-events:none; transform-origin:0 0;
+  background:var(--tool-selected); border:1px solid var(--line); border-radius:inherit;
+}
+.app-shell .grid-cell:has(.grid-shot[data-arriving]) { z-index:4; }
+.grid-shot img {transform-origin:top left;}
+.grid-shot[data-arriving] img {position:relative;z-index:5;}
+.grid-shot[data-arriving] > :is(.grid-check,.grid-cursor) {opacity:0;}
+.app-shell .editor-panel > .photo-grid {animation:show-tools var(--popup-time) var(--motion-in);}
+.app-shell .shot-file,.app-shell .batch-copy-summary,.app-shell .batch-sync-fields,
+.app-shell .template-update-heading,.app-shell .project-feedback,
+.app-shell .export-section:not([hidden]),.app-shell #export-panel-naming:not([hidden]),
+.app-shell .compression-preview-images,
+.app-shell .result-preview-dialog:not(.is-fullscreen) .reference-photo {
+  animation:show-tools var(--popup-time) var(--motion-in);
+}
+.app-shell .proof-wait { animation:show-tools 100ms 150ms both; }
+.app-shell .export-layout-image { overflow:hidden; }
+.compression-preview-images .compression-pane {
+  cursor:grab;touch-action:none;overscroll-behavior:contain;
+  scrollbar-gutter:stable;overflow-anchor:none;
+}
+.compression-pane:active {cursor:grabbing;}
+.compression-pane:focus-visible { outline-offset:1px; }
+.compression-pane img {user-select:none;-webkit-user-select:none;}
+.compression-preview-images figcaption {font-size:var(--caption);color:var(--text-secondary);}
+.export-main {scroll-padding-top:65px;overflow-anchor:none;}
+.export-settings-tabs {position:sticky;top:-14px;z-index:4;background:var(--bg-panel);}
+.export-settings-tabs::before {
+  content:"";position:absolute;bottom:100%;left:0;right:0;height:16px;pointer-events:none;background:inherit;
+}
+@media (max-height:805px){.export-settings-tabs {top:-10px;}}
+/* Small confirmations stay next to the action that caused them. */
+.signature-undo {display:flex; gap:12px;align-items:center;font-size:var(--label);padding-top:9px;}
+.signature-undo span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;}
+.signature-undo button {flex:none;}
+.app-shell :is(.signature-undo,.template-rename,.template-update-panel:not([hidden]),.template-import-preview,
+  .template-confirm [role=alertdialog],.project-current[data-creating],.project-dependencies,
+  .signature-card:not(.signature-none),.photo-check-missing) { animation:show-tools var(--popup-time) var(--motion-in); }
+.app-shell :is(.signature-card,.template-library-filters button,.recent-project-row,.project-toolbar button) {
+  transition:color var(--fast),background-color var(--fast),border-color var(--fast);
+}
+.template-manager-row {scroll-margin-top:48px}
+
+@keyframes print-proof-arrive { from {opacity:.78} to {opacity:1} }
+.app-shell .export-layout-image img {animation:print-proof-arrive var(--popup-time) ease-out;}

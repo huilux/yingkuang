@@ -1,6 +1,7 @@
 // Run on a disposable Vite browser session with agent-browser eval --stdin.
 // Exercise the real App with Tauri's IPC mock, holding the second photo pending.
 (async () => {
+  const t = await import('/scripts/konva-test-utils.js');
   const { mockIPC, clearMocks } = await import('/node_modules/@tauri-apps/api/mocks.js');
   const moduleUrl = name => performance.getEntriesByType('resource').find(entry => entry.name.includes(`/deps/${name}.js?`)).name;
   const { default: React } = await import(moduleUrl('react'));
@@ -29,17 +30,17 @@
   try {
     const { default: App } = await import(`/src/App.tsx?import-regression=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
-    await frame();
+    await t.waitFor(()=>host.querySelector('.welcome-actions .primary:not(:disabled)'), 'Welcome import unavailable');
     const importButton = [...host.querySelectorAll('button')].find(button => button.textContent.includes('导入照片'));
     importButton.click();
-    await frame();
+    await t.waitFor(() => host.querySelector('.design-canvas'), 'First photo not shown while second is pending');
     const firstVisibleBeforeBatchCompletes = !!host.querySelector('.design-canvas[aria-label^="first.jpg"]');
     releaseSecond();
-    await frame();
+    await t.waitFor(() => host.querySelectorAll('.photo-row').length===2, 'Second image missing');
     const importedCount = host.querySelectorAll('.photo-row').length;
     const firstRemainsActive = !!host.querySelector('.design-canvas[aria-label^="first.jpg"]');
     const failureReported = host.querySelector('.status-bar').textContent.includes('1 张无法读取');
-    importButton.click();
+    host.querySelector('.library-import-actions button').click();
     await frame();
     const failures = [];
     if (!firstVisibleBeforeBatchCompletes) failures.push('First photo is hidden until the whole batch finishes');

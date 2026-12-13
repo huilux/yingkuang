@@ -1,74 +1,66 @@
-# 映框
+# <img src="src-tauri/icons/64x64.png" width="36" alt=""> 映框
 
-本地摄影水印与相框编辑器，使用 React、Tauri 和 Rust 构建。支持 JPEG/PNG、EXIF 拍摄参数水印、可编辑相框、模板管理与批量导出。原图保持不变。
+映框是一款本地相框与水印编辑器。给一张照片加上留白、拍摄参数和署名，再把排版用到整组照片。支持多图拼接和批量导出，原片保持不变。
 
-## 功能
+**[下载](https://github.com/huilux/yingkuang/releases)** · [第一张作品](docs/user-guide.md#第一张作品) · [使用指南](docs/user-guide.md) · [项目文档](docs/README.md)
 
-- 导入照片或文件夹，支持拖放、文件名和画幅筛选。
-- 纯色与模糊相框、四边参数区、圆角和照片阴影。
-- 独立文字水印、拍摄参数覆盖、多选行列对齐、等间距与分布范围调整、撤销重做。
-- 独立结果预览，F11 直接进入只显示图片的全屏预览，Esc 返回编辑。
-- 裁切、90° 旋转与 ±45° 水平校正，每张照片独立保存。
-- 6 款离线字体，支持导入 TTF/OTF。
-- 图标按钮循环切换跟随系统、浅色和深色主题，记住上次选择。
-- 官方模板独立在线更新与离线导入，保留个人模板、修改和默认选择；支持模板另存、JSON 备份及缺失原图重新定位。
-- JPEG/PNG 批量导出、尺寸与质量、重名处理、取消重试、EXIF/GPS 控制和 sRGB 色彩转换。
+[![映框深色工作区。海岸照片居中，白色相框下沿显示焦距、光圈、快门、ISO 和日期，右侧可调整留白。](docs/images/editor.webp)](docs/images/editor.webp)
 
-完整操作见 [使用指南](docs/user-guide.md)，版本变化见 [CHANGELOG](CHANGELOG.md)。
+## 从一张照片开始
 
-## 平台与安装
+1. 拖入 JPEG、PNG 或整个文件夹。打开「模板」，双击喜欢的样式，直接进入「相框」调整留白。
+2. 打开「水印」，选择焦距、光圈、快门、ISO 等 EXIF 字段，或添加文字和透明 PNG 签名。
+3. 按 `P` 查看成品，按 `Y` 与完整原片并排对比。确认后点「导出」，核对照片范围、成品尺寸和元数据选项。
 
-当前测试版为 [0.5.9-beta.3](https://github.com/huilux/yingkuang/releases/tag/v0.5.9-beta.3)。普通用户只需下载对应系统的安装包。
-
-本版新增行列对齐、分布范围调整和全屏预览，修复中英数字混排与旋转后的横竖模板切换，并更新五款内置模板。官方模板可在「模板库」中手动检查更新，也可从[模板站点](https://huilux.github.io/yingkuang/)下载离线模板包。
-
-线上模板 `2026.10.3` 使用新的对齐与分布范围规则，需要 `0.5.9-beta.3` 或更新版本；旧版会保留原模板并提示升级。维护者发布模板的步骤见[模板发布文档](docs/release.md#发布内置模板)。
-
-| 系统 | 下载 |
+| [并排审片](docs/user-guide.md#成品预览与快捷键) | [拼图草稿](docs/user-guide.md#拼图与整图水印) |
 | --- | --- |
-| Windows x64 | [EXE 安装包](https://github.com/huilux/yingkuang/releases/download/v0.5.9-beta.3/yingkuang_0.5.9-beta.3_windows-x64.exe) |
-| Debian/Ubuntu x64 | [DEB 安装包](https://github.com/huilux/yingkuang/releases/download/v0.5.9-beta.3/yingkuang_0.5.9-beta.3_linux-x64.deb) |
-| Linux x64（AppImage） | [AppImage](https://github.com/huilux/yingkuang/releases/download/v0.5.9-beta.3/yingkuang_0.5.9-beta.3_linux-x64.AppImage) |
+| [![浅色主题下并排显示原片和模糊相框成品](docs/images/compare.webp)](docs/images/compare.webp) | [![三份拼图草稿与按照片比例自动分行的八张照片](docs/images/collage.webp)](docs/images/collage.webp) |
+| 左侧保留完整原片，右侧放大成品。逐张翻看，检查构图、水印和边缘。 | 自动分行、横拼或竖拼，拖动照片预演换位。可暂存多份排版，一起导出。 |
 
-| macOS Apple 芯片（实验性） | [ARM64 DMG](https://github.com/huilux/yingkuang/releases/download/v0.5.9-beta.3/yingkuang_0.5.9-beta.3_macos-arm64.dmg) |
-| macOS Intel（实验性） | [x64 DMG](https://github.com/huilux/yingkuang/releases/download/v0.5.9-beta.3/yingkuang_0.5.9-beta.3_macos-x64.dmg) |
+## 处理一组照片
 
-校验文件和技术材料在同一发布页；许可证已随安装包保留。GitHub 的 `Source code` 是项目源码，不是安装包。
+- **选片**　按 `G` 进入总览。按文件名、画幅、相机、镜头、ISO 或拍摄日期筛选。切换当前照片与批量勾选互相独立。
+- **复用排版**　给一张照片调好相框和水印，再用「批量复制设置」选择要同步的部分。每张照片保留自己的裁切和拍摄参数。
+- **检查与交付**　先检查缺失参数、字体和文字溢出，再用多个导出预设同时生成分享版和留存版。JPEG 支持文件大小上限和压缩前后联动对比。
+- **接着上次编辑**　工作区会自动恢复。用 [项目文件](docs/user-guide.md#项目保存与打开)保存不同拍摄任务，换设备时还可以创建便携项目。
 
-Windows 测试包暂未可信签名，缺少 WebView2 时需要联网安装运行时。DEB 与 AppImage 在 Ubuntu 22.04 CI 验证，Windows 安装与主题交互在 Windows Server 2022 CI 验证。AppImage 在 Wayland 会话优先使用原生 Wayland，保留 X11 回退；已补充原生 Wayland 的 2 倍画布分辨率、最大化还原和窗口尺寸验收。其他系统配置、完整编辑交互和升级仍需实机测试。
+可在标准快捷键和 [Vim 键位](docs/user-guide.md#vim-快捷键)之间切换。按 `?` [搜索操作或按键](docs/user-guide.md#查找操作)，按 `Ctrl/⌘ + K` 查找并执行命令。
 
-macOS DMG 为实验性测试包，仅做 ad-hoc 签名，尚无 Developer ID 签名和 Apple 公证；首次打开可能被 Gatekeeper 拦截。两个架构在 macOS 15 CI 检查 DMG 挂载、架构、签名、许可和原生窗口启动，照片处理和首次安装仍待实机测试，不承诺最低系统版本。安装时打开 DMG，将「映框」拖入「应用程序」；遇到拦截时可按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」处理，不要关闭全局安全保护。
+## 下载与安装
 
-AppImage 依赖系统 OpenGL/EGL/GLES 与 Wayland 客户端运行库。精简 Debian/Ubuntu 环境缺库时安装 `libgl1 libegl1 libgles2 libwayland-client0`。
+在 [GitHub Releases](https://github.com/huilux/yingkuang/releases) 选择目标版本，按系统和处理器下载安装包。上面的截图展示当前源码，已发布版本的功能以对应的[变更记录](CHANGELOG.md)为准。
 
-AppImage 下载后赋予执行权限并运行：
+| 平台 | 文件 |
+| --- | --- |
+| Windows x64 | `*_windows-x64.exe` |
+| Debian / Ubuntu x64 | `*_linux-x64.deb` |
+| 其他 Linux x64 环境 | `*_linux-x64.AppImage` |
+| macOS · Apple 芯片 | `*_macos-arm64.dmg` |
+| macOS · Intel | `*_macos-x64.dmg` |
 
-```sh
-chmod +x yingkuang_0.5.9-beta.3_linux-x64.AppImage
-./yingkuang_0.5.9-beta.3_linux-x64.AppImage
-```
+只需下载对应的安装包。可用 `SHA256SUMS.txt` 核对文件。`*_release-materials.zip` 包含许可、检查记录和依赖源码。
 
-系统不能挂载 AppImage 时，可添加 `--appimage-extract-and-run` 运行；此方式已在 CI 验证。
+Windows 测试包尚未使用可信证书签名，缺少 WebView2 时需联网获取运行时。macOS 实验版仅有 ad-hoc 签名，未经 Apple 公证。详见[安装说明与平台限制](docs/user-guide.md#安装)。
 
-## 开发启动
+## 隐私与模板
 
-安装 `.node-version` 指定的 Node.js、`rust-toolchain.toml` 指定的 Rust，以及对应平台的 [系统开发依赖](CONTRIBUTING.md)。在项目根目录运行：
+照片无需上传。内置模板和六款字体可离线使用，也能导入本地 TTF / OTF 字体。手动检查或下载官方模板时才会访问模板站点，也可以[下载离线模板包](https://huilux.github.io/yingkuang/)。
+
+分享成品前，请分别检查 EXIF、GPS 选项和画面上可见的文字。普通项目引用本机原片路径。便携项目包含原片副本，完整模板备份可能带有私人照片封面。
+
+## 从源码运行
+
+按[贡献指南](CONTRIBUTING.md)准备 Node.js、Rust 和系统依赖，在仓库根目录运行以下命令。
 
 ```sh
 npm ci
 npm run tauri dev
 ```
 
-`npm run dev` 仅启动浏览器开发界面；原生文件处理和正式导出需要 Tauri。
+应用使用 React、TypeScript、Konva 和 Tauri 2 / Rust。`npm run dev` 只启动浏览器工作区，原生文件操作和正式导出需要桌面版。
 
-## 文档与贡献
+[架构说明](docs/architecture.md) · [界面规范](docs/design-system.md) · [构建与发布](docs/release.md) · [安全反馈](SECURITY.md)
 
-- [使用指南](docs/user-guide.md)：导入、编辑、字体、模板、导出与恢复。
-- [架构](docs/architecture.md)：模块边界、渲染和状态约定。
-- [开发验证](docs/development.md)：单元测试、界面回归、渲染对比与性能测量。
-- [贡献指南](CONTRIBUTING.md)：环境、提交规范和文件范围。
-- [安全反馈](SECURITY.md)：报告安全问题。
+## 许可与样片
 
-## 许可证
-
-原创代码与文档采用 [MIT](LICENSE)，Copyright (c) 2026 Ming。内置字体等第三方资源保留各自许可证，见 [第三方许可说明](THIRD_PARTY_NOTICES.md)和 [字体来源](public/fonts/README.md)。照片与其他素材的授权范围以其单独声明为准。
+原创代码与文档采用 [MIT](LICENSE)，Copyright © 2026 Ming。截图使用项目演示照片和公开样片，拍摄参数仅作演示。照片、图标、字体与依赖的来源及许可见[素材与第三方许可](THIRD_PARTY_NOTICES.md)。

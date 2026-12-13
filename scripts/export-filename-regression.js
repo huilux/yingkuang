@@ -10,6 +10,7 @@
   const saved = localStorage.getItem(key);
   const requests = [];
   let preflights=0;
+  let directoryAvailable=false;
   localStorage.setItem(key, JSON.stringify({
     paths: ['retry-first.jpg', 'retry-second.jpg'], activePath: 'retry-first.jpg', checkedPaths: ['retry-first.jpg'],
     documentsByPath: { 'retry-first.jpg': createDefaultDocument(), 'retry-second.jpg': createDefaultDocument() },
@@ -21,8 +22,10 @@
     };
     if (command === 'preflight_export') {
       preflights++;
-      const ready=args.request.settings.suffix==='';
-      return {ready,total:1,warnings:[],errors:ready?[]:Array.from({length:20},(_,index)=>`/photos/source-${index}/${'a'.repeat(249)}.png：输出文件名或路径过长或无效，请缩短原文件名、后缀或输出目录路径`)};
+      const errors=args.request.settings.suffix!==''
+        ? Array.from({length:20},(_,index)=>`/photos/source-${index}/${'a'.repeat(249)}.png：输出文件名或路径过长或无效，请缩短原文件名、后缀或输出目录路径`)
+        : directoryAvailable ? [] : ['输出目录不存在'];
+      return {ready:errors.length===0,total:1,warnings:[],errors};
     }
     if (command === 'export_images') {
       requests.push(structuredClone(args.request));
@@ -38,7 +41,7 @@
     const { default: App } = await import(`/src/App.tsx?filename-preflight=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2, 'Photos were not restored');
-    button('导出当前').click();
+    await t.openExport(host, 'current');
     await t.waitFor(() => host.querySelector('.export-dialog'), 'Export settings missing');
     button('预检并开始导出').click();
     await t.waitFor(() => host.querySelector('.export-dialog')?.textContent.includes('请缩短'), 'Filename error is not shown');
@@ -49,7 +52,7 @@
     t.assert(issues.scrollWidth<=issues.clientWidth+1,'Long filename overflows the preflight error panel');
     t.assert(issues.querySelectorAll('small').length===20,'Preflight lost a same-name source error');
     t.assert(issues.textContent.includes('/source-0/')&&issues.textContent.includes('/source-19/'),'Same-name sources are not distinguishable');
-    const body=host.querySelector('.export-body');
+    const body=host.querySelector('.export-review');
     body.scrollTop=body.scrollHeight;await t.frame();
     const last=issues.querySelector('small:last-child').getBoundingClientRect();
     t.assert(last.bottom<=body.getBoundingClientRect().bottom+1&&last.bottom>body.getBoundingClientRect().top,'Last preflight error cannot be reached by scrolling');
@@ -58,14 +61,20 @@
     button('返回修改设置').click();await t.frame();
     t.assert(body.scrollTop===0&&document.activeElement.classList.contains('directory-picker'),'Return to settings did not restore the top and keyboard focus');
     t.assert(requests.length===0 && !host.querySelector('.progress-dialog'),'Failed preflight started image processing');
+    host.querySelector('#export-tab-naming').click();await t.frame();
     const suffix=[...host.querySelectorAll('.export-dialog label')].find(label=>label.textContent.includes('文件名后缀')).querySelector('input');
     suffix.scrollIntoView({block:'center'});await t.frame();
     t.change(suffix,'');await t.frame();
     t.assert(!button('预检并开始导出').disabled,'Correcting suffix does not enable retry');
     button('预检并开始导出').click();
+    await t.waitFor(()=>host.querySelector('.export-issues')?.textContent.includes('输出目录不存在'),'Missing directory error is not shown');
+    t.assert(requests.length===0,'Missing directory started image processing');
+    directoryAvailable=true;
+    t.assert(!button('预检并开始导出').disabled,'Restoring the directory outside the app leaves export disabled');
+    button('预检并开始导出').click();
     await t.waitFor(()=>host.querySelector('.result-dialog'),'Corrected settings did not export');
-    t.assert(preflights===2 && requests.length===1 && requests[0].settings.suffix==='','Corrected request was not rechecked');
-    return {filenameErrorVisible:true,noExportBeforePreflight:true,correctedSuffixRetried:true,preflights,distinctSourceErrors:20,lastErrorReachable:true,footerVisible:true,returnToSettings:true};
+    t.assert(preflights===3 && requests.length===1 && requests[0].settings.suffix==='' && requests[0].settings.directory==='/original-output','Corrected request was not rechecked with the same settings');
+    return {filenameErrorVisible:true,noExportBeforePreflight:true,correctedSuffixRetried:true,recoveredDirectoryWithoutSettingsChange:true,preflights,distinctSourceErrors:20,lastErrorReachable:true,footerVisible:true,returnToSettings:true};
   } finally {
     root.unmount(); host.remove(); clearMocks();
     if (saved === null) localStorage.removeItem(key); else localStorage.setItem(key, saved);

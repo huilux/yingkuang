@@ -10,7 +10,7 @@ export type TemplateChange = {
 const frameFields = [
   ["type", "背景类型"], ["color", "背景颜色"], ["blur", "模糊强度"],
   ["brightness", "背景亮度"], ["paddingX", "左右留白"], ["paddingY", "上下留白"],
-  ["radius", "圆角"], ["shadow", "阴影"],
+  ["radius", "圆角"], ["shadow", "阴影"], ["canvasRatio", "画布宽高比"],
 ] as const satisfies ReadonlyArray<readonly [keyof FrameSettings, string]>;
 
 const regionFields = [
@@ -24,6 +24,8 @@ const layerFields = [
   ["fontFamily", "字体"], ["fontSize", "字号"], ["fontWeight", "字重"],
   ["color", "文字颜色"], ["opacity", "不透明度"], ["rotation", "旋转"],
   ["visible", "显示"],
+  ["textOptions", "智能文字设置"],
+  ["groupId", "组合"], ["locked", "锁定"],
 ] as const satisfies ReadonlyArray<readonly [keyof WatermarkLayer, string]>;
 
 const regionNames = { top: "顶部区域", bottom: "底部区域", left: "左侧区域", right: "右侧区域" } as const;
@@ -44,11 +46,12 @@ function showValue(field: string, value: unknown): string {
   if (field === "direction" || field === "rotation") return `${value}°`;
   if (field === "opacity") return `${Number((Number(value) * 100).toFixed(2))}%`;
   if (field === "brightness") return `${value}%`;
+  if (value && typeof value === "object") return JSON.stringify(value);
   return value === "" ? "（空）" : String(value);
 }
 
 function compareField(changes: TemplateChange[], group: string, field: string, label: string, builtInValue: unknown, localValue: unknown) {
-  if (Object.is(builtInValue, localValue)) return;
+  if (Object.is(builtInValue, localValue) || builtInValue && localValue && typeof builtInValue === "object" && typeof localValue === "object" && JSON.stringify(builtInValue) === JSON.stringify(localValue)) return;
   const before = showValue(field, builtInValue);
   const after = showValue(field, localValue);
   changes.push({ group, field: label, builtInValue: before, localValue: field === "cover" && before === after ? "另一张本机照片封面" : after });
@@ -83,7 +86,7 @@ function compareDocument(changes: TemplateChange[], orientation: string, builtIn
       continue;
     }
     for (const [key, label] of layerFields) {
-      compareField(changes, `${orientation} · 水印「${layer.name}」`, key, label, layer[key], changed[key]);
+      compareField(changes, `${orientation} · 水印「${layer.name}」`, key, label, key === "locked" ? !!layer[key] : layer[key], key === "locked" ? !!changed[key] : changed[key]);
     }
   }
   for (const layer of local.layers) {

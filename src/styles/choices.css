@@ -1,0 +1,79 @@
+/* One check shape for native fields, contact prints, photo picks and menus.
+   Only photo surfaces need a fixed-contrast well over arbitrary content. */
+.app-shell {
+  --tick-size: clamp(15px, calc(15px * var(--ui-text-scale, 1)), 17px);
+  --tick-border: #949598;
+  --tick-well: #232324;
+  --tick-fill: #b0ccec;
+  --tick-ink: #162535;
+}
+:root[data-theme=light] .app-shell {
+  --tick-border: #85878b;
+  --tick-well: #fff;
+  --tick-fill: #345f93;
+  --tick-ink: white;
+}
+.app-shell .check-field {
+  grid-template-columns: var(--tick-size) minmax(0,1fr);
+  align-items: center; column-gap: 9px; cursor: pointer; min-height: 28px;
+}
+.app-shell .check-field:has(small) { align-items: start; }
+.app-shell .check-field:has(small) input { margin-top: calc(.75em - var(--tick-size) / 2); }
+.app-shell .check-field:has(:disabled) { cursor: default; }
+.app-shell .check-field:not(.disabled):has(input:focus-visible) { color: var(--text); }
+.app-shell input[type=checkbox], .app-shell .check-control {
+  --box: var(--tick-size);
+  appearance: none; -webkit-appearance: none; display: inline-grid; place-items: center;
+  flex: none; box-sizing: border-box; vertical-align: middle; position: relative;
+  width: var(--box); height: var(--box); min-width: var(--box); min-height: var(--box);
+  margin: 0; padding: 0; border: 1px solid var(--tick-border);
+  border-radius: 3.5px; background: var(--tick-well);
+  color: var(--tick-ink); cursor: pointer;
+  transition: background-color var(--fast), border-color var(--fast), box-shadow var(--fast);
+}
+.app-shell input[type=checkbox]::after, .app-shell .check-control::after {
+  content:""; display: block; box-sizing: border-box; width: calc(var(--box) - 2px);
+  height: calc(var(--box) - 2px); color: inherit; background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m2.9 8.25 3.25 3.2 6.85-7' fill='none' stroke='black' stroke-width='2.15' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  transform: scale(.62); opacity: 0; pointer-events: none;
+  transition: transform var(--popup-time) var(--motion-in), opacity var(--fast);
+}
+.app-shell :is(input[type=checkbox]:is(:checked,:indeterminate),
+  :is([aria-pressed=true],[aria-checked=true]) > .check-control) {
+  background: var(--tick-fill); border-color: var(--tick-fill);
+}
+.app-shell :is(input[type=checkbox]:is(:checked,:indeterminate),
+  :is([aria-pressed=true],[aria-checked=true]) > .check-control)::after {
+  opacity:1; transform:none;
+}
+.app-shell input[type=checkbox]:indeterminate::after {
+  mask:none; width: 64%; height: 2px; border-radius:1px;
+}
+.app-shell :is(label:hover input[type=checkbox]:enabled,input[type=checkbox]:enabled:hover,
+  button:enabled:hover > .check-control) {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px color-mix(in srgb,var(--text) 9%,transparent);
+}
+.app-shell input[type=checkbox]:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px;
+}
+.app-shell input[type=checkbox]:disabled { opacity: .5; cursor: default; }
+.app-shell .disabled input[type=checkbox]:disabled { opacity: 1; }
+.app-shell .grid-check .check-control {
+  --box: clamp(16px,calc(16px * var(--ui-text-scale,1)),18px);
+  --tick-well: rgb(20 21 25 / .55); --tick-border: rgb(255 255 255 / .9);
+  --tick-fill: #f5f6f8; --tick-ink: #1b2027;
+  box-shadow:0 0 0 1px rgb(10 12 16 / .25);
+}
+.app-shell .photo-filmstrip .photo-check-button { width:24px; height:23px; }
+.app-shell .photo-filmstrip .check-control { --box:14px; }
+.app-shell .photo-filmstrip .focus-navigation .check-control { --box:16px; }
+.app-shell .focus-navigation span:not(.check-control) { min-width:5.5em; }
+.app-shell .photo-filmstrip .photo-check-button .check-control { --tick-fill:var(--photo-checked); --tick-ink:var(--photo-well); }
+.app-shell .grid-check:enabled:hover .check-control { border-color:#fff; box-shadow:0 0 0 2px #0005; }
+.app-shell[data-motion=quiet] :is(input[type=checkbox],.check-control)::after { transform:none; }
+@media (forced-colors: active) {
+  .app-shell input[type=checkbox] { appearance:auto; }
+  .app-shell input[type=checkbox]::after { display:none; }
+  .app-shell .check-control { forced-color-adjust:none; --tick-fill:Highlight; --tick-ink:HighlightText; --tick-well:Canvas; --tick-border:CanvasText; }
+}

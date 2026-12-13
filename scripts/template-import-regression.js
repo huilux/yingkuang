@@ -13,8 +13,13 @@
   const invalid = JSON.parse(valid);
   invalid.templates[1].layouts.landscape.frame.paddingX = -1;
   let content = JSON.stringify(invalid);
-  const imports = [];
-  mockIPC(command => command === 'plugin:dialog|open' ? '/tmp/template-backup.json' : command === 'read_template_backup' ? content : undefined);
+  const imports = [], exports = [];
+  let closed = 0;
+  mockIPC((command, args) => {
+    if (command === 'plugin:dialog|open' || command === 'plugin:dialog|save') return '/tmp/template-backup.json';
+    if (command === 'read_template_backup') return content;
+    if (command === 'write_template_backup') exports.push(args.content);
+  });
   const host = document.createElement('div'); host.style.cssText = 'position:fixed;inset:0;z-index:1000'; document.body.append(host);
   const root = createRoot(host);
   const button = text => [...host.querySelectorAll('button')].find(button => button.textContent.trim() === text);
@@ -23,21 +28,30 @@
     root.render(React.createElement(TemplateManager, {
       templates, defaultTemplateId: templates[0].id,officialCatalog:bundledCatalog(),overrideBases:{},
       updates:{native:false,current:{version:'2026.10.1',revision:1},previousVersion:null,candidate:null,busy:false,message:'',error:'',ready:true,canApply:true,check(){},install(){},importPackage(){},rollback(){}},
-      onClose() {}, onDefaultChange() {}, onRename() {}, onDuplicate() {}, onDelete() {}, onReset() {},
+      onClose() { closed++; }, onRename() {}, onDuplicate() {}, onDelete() {}, onReset() {},
       onImport: (...args) => imports.push(args),
     }));
-    await t.waitFor(() => button('导入备份'), 'Template manager did not mount');
-    button('导入备份').click();
+    await t.waitFor(() => host.querySelector('.template-more-menu'), 'Template manager did not mount');
+    const more = host.querySelector('.template-more-menu'), summary = more.querySelector('summary');
+    t.assert(!more.open && !button('导入模板').getClientRects().length && !button('备份模板').getClientRects().length, 'Backup menu starts expanded');
+    summary.click(); await t.frame();
+    button('导入模板').focus();
+    button('导入模板').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await t.frame();
+    t.assert(!more.open && closed === 0 && document.activeElement === summary, 'Escape escaped the menu or lost focus');
+    summary.click(); await t.frame(); button('备份模板').click();
+    await t.waitFor(() => exports.length === 1, 'Backup is inaccessible from More');
+    t.assert(JSON.parse(exports[0]).templates.length === templates.length && !more.open, 'Backup lost templates or left its menu open');
+    summary.click(); await t.frame(); button('导入模板').click();
     await t.waitFor(() => host.querySelector('[role="alert"]')?.textContent.includes('第 2 个模板'), 'Invalid template was not identified');
     t.assert(!host.querySelector('.template-import-list') && imports.length === 0, 'Invalid backup reached import confirmation');
     t.assert(host.querySelectorAll('.template-manager-row').length === templates.length, 'Rejected backup changed the library');
     content = valid;
-    button('导入备份').click();
+    summary.click(); await t.frame(); button('导入模板').click();
     await t.waitFor(() => button('确认导入'), 'Valid backup cannot be retried after failure');
     t.assert(!button('确认导入').disabled && !host.querySelector('[role="alert"]'), 'Valid backup retains an error');
     button('确认导入').click(); await t.frame();
     t.assert(imports.length === 1 && imports[0][0].length === 2, 'Valid backup was not imported exactly once');
     t.assert(imports[0][0].every(decision => decision.choice === 'copy') && imports[0][1] === incoming[0].id && imports[0][2], 'Import choices or default changed');
-    return { invalidIndexReported: 2, invalidBackupPreservedLibrary: true, validRetryImported: 2 };
+    return { collapsedBackupMenu: true, menuEscapeRestoresFocus: true, backupExported: true, invalidIndexReported: 2, invalidBackupPreservedLibrary: true, validRetryImported: 2 };
   } finally { root.unmount(); host.remove(); clearMocks(); }
 })();

@@ -55,13 +55,14 @@
   root.querySelector('.layer-main').click(); await t.frame();
   await check('字号');
   await check('透明度');
+  await t.watermarkPage(root,'排版');
   const coordinate = root.querySelector('input[aria-label="X 坐标"]');
   coordinate.focus();
   t.assert(!shortcut(coordinate, 'z').defaultPrevented, 'Editor intercepted numeric text undo');
   coordinate.blur(); await t.frame();
   root.querySelector('#tab-frame').click(); await t.frame();
   const before = root.querySelector('input[aria-label="模糊程度"]').value;
-  [...root.querySelectorAll('button')].find(button => button.textContent.includes('导出当前')).click();
+  await t.openExport(root, 'current');
   await t.frame();
   const quality = root.querySelector('input[aria-label="JPEG 质量"]');
   // A previous flow may have saved PNG. Choose JPEG for the modal guard check.

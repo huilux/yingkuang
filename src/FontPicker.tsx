@@ -48,14 +48,14 @@ export function FontPicker({ value, onChange }: { value: string; onChange: (valu
   }
 
   return <div className="font-picker" aria-busy={busy || library.loading}>
-    <label className="field"><span>字体</span><SelectControl aria-label="字体" value={selectedValue} onChange={event => onChange(event.currentTarget.value)}>
+    <div className="field"><div className="field-heading"><span>字体</span>
+      <button className="font-import-button" type="button" title="支持 TTF / OTF，每个文件最多 32 MB；导入后保存在本机，重启仍可使用。" disabled={busy || library.loading} onClick={() => void chooseFiles()}><UploadSimple aria-hidden="true" />{busy ? "正在导入字体…" : library.loading ? "正在加载字体库…" : "导入字体"}</button>
+    </div><SelectControl aria-label="字体" value={selectedValue} onChange={event => onChange(event.currentTarget.value)}>
       {!value && <option value="" disabled>多种字体</option>}
       {!known && <option value={value} disabled>{value.startsWith("YingkuangFont") ? "自定义字体（缺失，请重新导入）" : resolveFontFamily(value) !== value ? `${resolveFontFamily(value)}（旧字体已替换）` : `${value}（模板字体）`}</option>}
       {options.map(font => <option key={font.value} value={font.value}>{font.label}</option>)}
-    </SelectControl></label>
-    <button className="font-import-button" type="button" disabled={busy || library.loading} onClick={() => void chooseFiles()}><UploadSimple aria-hidden="true" />{busy ? "正在导入字体…" : library.loading ? "正在加载字体库…" : "导入字体"}</button>
+    </SelectControl></div>
     <input ref={fileInput} type="file" accept=".ttf,.otf" multiple hidden aria-label="导入字体文件" onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importSources(files); }} />
-    <p className="selection-note">支持 TTF / OTF，每个文件最多 32 MB。导入后保存在本机，重启仍可使用。</p>
     {feedback && <p className="font-feedback" role={failed ? "alert" : "status"}>{feedback}</p>}
     {!!library.errors.length && <div className="font-feedback" role="alert"><p>{library.errors.join("\n")}</p><button type="button" className="restore-field" disabled={busy || library.loading} onClick={() => void restoreImportedFonts(true)}>重试加载字体库</button></div>}
   </div>;

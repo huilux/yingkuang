@@ -1,6 +1,7 @@
+import { isValidTextOptions } from "./text-options.ts";
 import catalogSource from "./data/builtin-templates.json" with { type: "json" };
 import { diffTemplates, type TemplateChange } from "./template-diff.ts";
-import { arrangementAxis } from "./selection-model.ts";
+import { alignmentFractions, arrangementAxis } from "./selection-model.ts";
 import type { AlignmentRule, EditorDocument, TemplateRecord } from "./types";
 
 const catalogFormat = "yingkuang-builtin-templates";
@@ -24,7 +25,7 @@ const knownLayerSources = new Set([
   "camera", "make", "model", "lens", "focalLength", "aperture", "shutter", "iso",
   "capturedAt", "capturedDate", "capturedTime", "exposureBias", "whiteBalance",
   "meteringMode", "exposureProgram", "focalLength35mm", "artist", "copyright",
-  "fileName", "dimensions", "custom",
+  "fileName", "dimensions", "custom", "profileName", "profileCopyright", "signatureImage",
 ]);
 const validLayerSource = (value: unknown): value is string => typeof value === "string" &&
   (knownLayerSources.has(value) || /^exif:[A-Za-z0-9_ ()/.,+:-]{1,120}$/.test(value));
@@ -32,6 +33,7 @@ const validLayerSource = (value: unknown): value is string => typeof value === "
 export function isValidEditorDocument(value: unknown): value is EditorDocument {
   if (!record(value) || value.version !== 1 || !record(value.frame) || !record(value.regions) || !Array.isArray(value.layers)) return false;
   const frame = value.frame;
+  if(frame.canvasRatio!==undefined&&(!finite(frame.canvasRatio)||frame.canvasRatio<.1||frame.canvasRatio>10))return false;
   if ((frame.type !== "blur" && frame.type !== "solid") || !color(frame.color) ||
       !bounded(frame.blur, 200) || !bounded(frame.brightness, 200) || !bounded(frame.paddingX, 100) ||
       !bounded(frame.paddingY, 100) || !bounded(frame.radius, 100) || !bounded(frame.shadow, 100)) return false;
@@ -42,6 +44,15 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
   }
   if (value.layers.length > 100) return false;
   if (new Set(value.layers.map(layer => record(layer) ? layer.id : undefined)).size !== value.layers.length) return false;
+  const groups = new Map<string, number>();
+  for (const layer of value.layers) {
+    if (!record(layer) || (layer.locked !== undefined && typeof layer.locked !== "boolean")) return false;
+    if (layer.groupId !== undefined) {
+      if (!text(layer.groupId, 100) || !layer.groupId.trim()) return false;
+      groups.set(layer.groupId, (groups.get(layer.groupId) ?? 0) + 1);
+    }
+  }
+  if ([...groups.values()].some(size => size < 2)) return false;
   if (value.distributions !== undefined) {
     if (!Array.isArray(value.distributions) || value.distributions.length > 100) return false;
     const used = new Set<string>();
@@ -60,10 +71,13 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
     if (!Array.isArray(value.alignments) || value.alignments.length > 200) return false;
     const used = new Set<string>();
     for (const rule of value.alignments) {
-      if (!record(rule) || !["left", "center-x", "right", "top", "center-y", "bottom", "third-1", "third-2"].includes(rule.action as string) ||
+      if (!record(rule) || !["left", "center-x", "right", "top", "center-y", "bottom", ...Object.keys(alignmentFractions)].includes(rule.action as string) ||
           !["canvas", "photo", "selection", "top", "bottom", "left", "right"].includes(rule.reference as string) ||
           !Array.isArray(rule.layerIds) || !rule.layerIds.length || rule.layerIds.length > 100) return false;
-      const axis = arrangementAxis(rule.action as AlignmentRule["action"], rule.reference as AlignmentRule["reference"]);
+      const action = rule.action as AlignmentRule["action"], reference = rule.reference as AlignmentRule["reference"];
+      // Legacy thirds remain readable; new fractions need a stable outer reference.
+      if (reference === "selection" && (action.startsWith("quarter-") || action.startsWith("fifth-"))) return false;
+      const axis = arrangementAxis(action, reference);
       for (const id of rule.layerIds) {
         const key = `${axis}:${id}`;
         if (typeof id !== "string" || !value.layers.some(layer => record(layer) && layer.id === id) || used.has(key)) return false;
@@ -73,6 +87,7 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
   }
   return value.layers.every((layer) => record(layer) && text(layer.id, 100) && !!layer.id.trim() && text(layer.name, 120) &&
     validLayerSource(layer.source) &&
+    (layer.textOptions === undefined || isValidTextOptions(layer.textOptions) && layer.source !== "signatureImage" && (!layer.textOptions.variables || layer.source === "custom")) &&
     text(layer.customValue, 2000) &&
     ["canvas", "top", "bottom", "left", "right"].includes(layer.region as string) &&
     [layer.x, layer.y].every(value => finite(value) && Number.isFinite(Math.fround(value))) &&
@@ -95,7 +110,7 @@ export function isValidTemplate(value: unknown): value is TemplateRecord {
 
 export function parseBuiltInCatalog(value: unknown): BuiltInTemplateCatalog {
   if (record(value) && value.format === "yingkuang-template-backup") {
-    throw new Error("当前文件是“导出备份”生成的完整备份，不能替换内置模板文件。请在模板库使用“导出内置文件”，再替换 src/data/builtin-templates.json。");
+    throw new Error("当前文件是模板备份，不能直接替换内置模板文件。请使用模板发布工具转换备份。");
   }
   if (!record(value) || value.format !== catalogFormat || value.version !== catalogVersion ||
       !text(value.defaultTemplateId, 100) || !Array.isArray(value.templates) ||

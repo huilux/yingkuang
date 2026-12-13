@@ -26,6 +26,15 @@ test('export plan freezes the selected photo documents and supports retry filter
   assert.deepEqual(retry.items.map(item => item.path), ['/photos/b.jpg']);
 });
 
+test('selected export uses project order regardless of checkbox order', () => {
+  const input = { photos, documents, activeId: 'b', checkedIds: ['b', 'missing', 'a', 'b'], settings };
+  const plan = workflow.buildExportPlan(input);
+  const all = workflow.buildExportPlan({ ...input, settings: { ...settings, range: 'all' } });
+  assert.deepEqual(plan.items.map(item => item.path), ['/photos/a.jpg', '/photos/b.jpg']);
+  assert.equal(plan.sampleFileName, all.sampleFileName);
+  assert.equal(plan.sampleDimensions, all.sampleDimensions);
+});
+
 test('client validation blocks invalid dimensions, unsafe suffixes, missing folders and empty ranges', () => {
   const invalid = workflow.buildExportPlan({
     photos,
@@ -41,6 +50,15 @@ test('an intentionally empty suffix matches the backend filename behavior', () =
   const plan = workflow.buildExportPlan({ photos, documents, activeId: 'a', checkedIds: ['a'], settings: { ...settings, suffix: '' } });
   assert.equal(plan.sampleFileName, 'a.jpg');
   assert.equal(plan.issues.length, 0);
+});
+
+test('export filename samples use the physical migrated name and retain browser file names', () => {
+  for (const path of ['/moved/photos/Original (2).JPG', 'C:\\moved\\photos\\Original (2).JPG', '']) {
+    const photo = { ...photos[0], path, fileName: 'Original.JPG' };
+    const plan = workflow.buildExportPlan({ photos: [photo], documents, activeId: 'a', checkedIds: ['a'], settings });
+    assert.equal(plan.sampleFileName, `${path ? 'Original (2)' : 'Original'}-相框.jpg`);
+    assert.equal(photo.fileName, 'Original.JPG');
+  }
 });
 
 test('template suffixes follow each photo, sanitize names and survive retries', () => {

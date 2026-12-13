@@ -70,6 +70,12 @@ export function previewFontRuns(value: string, text: string) {
   return runs;
 }
 
+/** Call after ensureFontsLoaded so these are the same fallback bytes used for rendering. */
+export function missingFontCharacters(value:string,text:string):string[] {
+  const families=renderingFamilies(value);
+  return [...new Set([...text].filter(character=>!/^[\t\n\v\f\r ]$/.test(character)&&!families.some(family=>coverage.get(family)?.some(hasGlyph=>hasGlyph(character)))))];
+}
+
 /** Canvas text must wait for actual font bytes, including fonts in saved templates. */
 export async function ensureFontsLoaded(families: string[]) {
   await restoreImportedFonts();

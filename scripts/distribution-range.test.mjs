@@ -9,8 +9,8 @@ import { parseTemplateBackup, serializeTemplateBackup } from '../src/template-li
 import { prepareOfficialCatalog } from '../src/official-templates.ts';
 
 const template=builtInTemplates().find(item=>item.id==='wide-float');
-const a={id:'a',width:6000,height:4000,metadata:{focalLength:'50mm',aperture:'f/2',iso:'ISO100'}};
-const b={...a,id:'b',width:8000,height:4000,metadata:{focalLength:'135mm',aperture:'f/11',iso:'ISO12800'}};
+const a={id:'a',width:6000,height:4000,metadata:{focalLength:'50mm',aperture:'f/2',iso:'ISO100',shutter:'1/100s'}};
+const b={...a,id:'b',width:8000,height:4000,metadata:{focalLength:'135mm',aperture:'f/11',iso:'ISO12800',shutter:'1/200s'}};
 const size=(layer,text)=>({width:Math.max(...text.split('\n').map(line=>line.length*12.37)),height:text.split('\n').length*layer.fontSize});
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-8,`${actual} != ${expected}`);
 function fixture(axis='x',count=3) {
@@ -82,7 +82,7 @@ test('whole group translation updates the anchor; moving one member releases the
 });
 test('long metadata expands only the effective span and keeps the saved target',()=>{
   const doc=fixture();setDistributionRange(doc,a,ids(doc),'x',{reference:'canvas',ratio:.3},size);
-  const long={...b,metadata:{focalLength:'LONG '.repeat(30),aperture:'f/11',iso:'ISO12800'}};
+  const long={...b,metadata:{focalLength:'LONG '.repeat(30),aperture:'f/11',iso:'ISO12800',shutter:'1/200s'}};
   const overflow=resolveDocumentLayout(doc,long,size),m=metrics(overflow,long,'x');
   assert.ok(m.ratio>.3);near(m.ratio,m.minimumRatio);equalGaps(overflow,long,'x');
   assert.equal(overflow.distributions[0].range.ratio,.3);

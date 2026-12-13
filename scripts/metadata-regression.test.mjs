@@ -49,6 +49,22 @@ test('添加参数覆盖原型常用字段并说明元数据来源', () => {
 
 test('clearing a display value does not recover original metadata, including whitespace', () => {
   for (const value of ['', '   ']) {
-    assert.equal(editorModel.resolveLayerText({ source: 'model', name: '型号' }, { ...photo, overrides: { model: value } }), '未读取到型号');
+    assert.equal(editorModel.resolveLayerText({ source: 'model', name: '型号' }, { ...photo, overrides: { model: value } }), '');
   }
+});
+
+
+test('missing EXIF stays empty in composition and explicit empty overrides suppress original values', () => {
+  for (const source of ['lens', 'iso', 'exif:MissingTag']) {
+    assert.equal(editorModel.resolveLayerText({ source, name: '缺失参数' }, photo), '');
+  }
+  assert.equal(editorModel.resolveLayerText({source:'custom',customValue:'未读取到是用户文字'},photo),'未读取到是用户文字');
+});
+
+test('empty metadata does not contribute placeholder bounds to responsive layout', async () => {
+  const {measureDocumentLayers} = await import('../src/document-layout.ts');
+  const design = editorModel.createDefaultDocument();
+  design.layers = [{...design.layers[0],id:'missing',source:'lens'}, {...design.layers[0],id:'valid',source:'model'}];
+  const measured=measureDocumentLayers(design,photo,(_layer,text)=>({width:text.length*10,height:20}),['missing','valid']);
+  assert.deepEqual(measured.map(item=>item.id),['valid']);
 });

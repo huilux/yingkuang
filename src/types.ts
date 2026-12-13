@@ -20,12 +20,18 @@ export type KnownMetadataKey =
   | "artist"
   | "copyright"
   | "fileName"
-  | "dimensions";
+  | "dimensions"
+  /** Local profile fields, never read from or written to the original EXIF. */
+  | "profileName"
+  | "profileCopyright"
+  | "signatureImage";
 
 export type MetadataKey = KnownMetadataKey | `exif:${string}`;
 export type PhotoMetadata = Partial<Record<MetadataKey, string>>;
 
 export interface PhotoAsset {
+  /** Native SHA-256 for this inspection. Never serialized into an authored document. */
+  sourceRevision?: string;
   id: string;
   path: string;
   fileName: string;
@@ -34,6 +40,7 @@ export interface PhotoAsset {
   megapixels: number;
   thumbnailDataUrl: string;
   metadata: PhotoMetadata;
+  profile?: { name: string; copyright: string; signatureDataUrl?: string };
   overrides?: Partial<Record<MetadataKey, string>>;
   /** Normalized coordinates after EXIF orientation, rotation and automatic edge trimming. */
   crop?: PhotoCrop;
@@ -49,6 +56,7 @@ export interface PhotoCrop {
 }
 
 export interface FrameSettings {
+  canvasRatio?: number;
   type: FrameType;
   color: string;
   blur: number;
@@ -69,8 +77,14 @@ export interface RegionSettings {
   direction: 0 | 90 | -90;
 }
 
+export type TextOptions = {variables?:boolean;missing?:"hide"|"fallback"|"error";fallback?:string;maxWidth?:number;minFontSize?:number;wrap?:boolean};
+
 export interface WatermarkLayer {
+  textOptions?: TextOptions;
   id: string;
+  /** Selection membership only; layout rules continue to determine geometry. */
+  groupId?: string;
+  locked?: boolean;
   name: string;
   source: LayerSource;
   customValue: string;
@@ -100,7 +114,7 @@ export type DistributionRange = { reference: RegionId | "photo"; ratio: number; 
 export type DistributionRule = { axis: "x" | "y"; layerIds: string[]; range?: DistributionRange };
 
 export type AlignmentRule = {
-  action: "left" | "center-x" | "right" | "top" | "center-y" | "bottom" | "third-1" | "third-2";
+  action: "left" | "center-x" | "right" | "top" | "center-y" | "bottom" | "third-1" | "third-2" | "quarter-1" | "quarter-2" | "quarter-3" | "fifth-1" | "fifth-2" | "fifth-3" | "fifth-4";
   reference: RegionId | "photo" | "selection";
   layerIds: string[];
 };
@@ -133,10 +147,14 @@ export interface CanvasGeometry {
 }
 
 export interface ExportSettings {
+  targetKb?:number;
+  minQuality?:number;
   directory: string;
   format: "jpeg" | "png";
   quality: number;
-  size: "original" | "long-edge";
+  size: "original" | "long-edge" | "exact";
+  width?:number;
+  height?:number;
   longEdge: number;
   noUpscale: boolean;
   metadata: "none" | "basic" | "supported";
@@ -149,6 +167,8 @@ export interface ExportSettings {
 }
 
 export interface ExportProgress {
+  runId?:string;
+  outcome?:"succeeded"|"failed"|"skipped";
   current: number;
   completed: number;
   total: number;
@@ -172,6 +192,7 @@ export interface ExportSummary {
 }
 
 export interface ExportPreflight {
+  changedSources?: string[];
   ready: boolean;
   total: number;
   estimatedPixels: number;

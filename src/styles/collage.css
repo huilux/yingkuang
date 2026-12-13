@@ -1,0 +1,185 @@
+/* Separate composition desk, loaded with the collage editor. */
+.contact-sheet-dialog,.collage-chooser {
+  display:flex; flex-direction:column; width:min(1560px,calc(100vw - 64px)); height:min(1060px,calc(100vh - 64px));
+  overflow:hidden; background:var(--bg-panel); border:1px solid var(--line-strong);
+  border-radius:var(--panel-radius); box-shadow:var(--shadow-modal); color:var(--text);
+  font-size:var(--body);
+}
+.contact-sheet-header,.contact-sheet-footer,.contact-preview-bottom,.collage-history,
+.contact-page-navigation,.collage-proof-actions,.collage-mark-header,.collage-target,.collage-presets {
+  display:flex; align-items:center; gap:9px; min-width:0; flex:none;
+}
+.contact-sheet-dialog .button,.collage-chooser .button { min-height:31px; padding:4px 12px; font-size:var(--label); white-space:nowrap; }
+.contact-sheet-dialog .icon-button,.collage-chooser .icon-button {
+  width:30px; height:30px; min-height:30px; flex:none; background:transparent; border-color:transparent;
+}
+.contact-sheet-dialog .icon-button:hover:not(:disabled),.collage-chooser .icon-button:hover:not(:disabled) { background:var(--bg-hover); }
+.contact-sheet-header { flex:none; min-height:55px; padding:8px 14px 8px 20px; border-bottom:1px solid var(--divider); background:var(--chrome); }
+.contact-sheet-header h2 { display:flex; align-items:center; gap:8px; padding-right:15px; margin:0 5px 0 0; border-right:1px solid var(--line-strong); font-weight:580; font-size:var(--section,14px); }
+.contact-sheet-header h2 svg { width:18px; height:18px; }
+.contact-sheet-header .select-control { max-width:220px; width:auto; }
+.contact-sheet-header .select-trigger { min-width:148px; height:31px; padding:3px 10px; }
+.contact-sheet-header .outside { font-size:var(--caption); color:var(--warning); }
+.collage-history { gap:2px; padding-right:11px; margin-left:auto; border-right:1px solid var(--line-strong); }
+.contact-sheet-body { display:grid; grid-template-columns:minmax(0,1fr) clamp(314px,25vw,358px); flex:1; min-height:0; }
+.contact-preview-workspace { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.contact-sheet-stage { position:relative; display:flex; align-items:center; justify-content:center; flex:1; min-height:0; overflow:hidden; padding:22px; background:var(--bg-canvas); }
+.contact-sheet-stage:focus-visible { outline-offset:-2px; }
+.contact-sheet-stage:focus-visible:has(.collage-focus-ring, .collage-print-mark[data-selected]) {outline:none;}
+.contact-sheet-stage:focus-visible .collage-focus-ring {stroke-width:2.4px;}
+.contact-sheet-paper { display:block; width:100%; height:100%; touch-action:none; user-select:none; -webkit-user-select:none; }
+.collage-slot,.collage-print-mark { cursor:grab; }
+.collage-slot:active,.collage-print-mark:active { cursor:grabbing; }
+.collage-slot:not([data-selected]):hover > rect[stroke=none] { stroke:var(--photo-active); stroke-width:1; }
+.contact-sheet-preview { display:flex; align-items:center; justify-content:center; width:100%; height:100%; min-height:0; margin:0; }
+.contact-sheet-preview img { display:block; max-width:100%; max-height:100%; object-fit:contain; }
+.contact-preview-empty { text-align:center; max-width:390px; font-size:var(--label); color:var(--text-secondary); }
+.contact-preview-empty strong { color:var(--text); font-size:var(--body); }
+.contact-preview-message { position:absolute; bottom:12px; left:20px; right:20px; margin:0; padding:10px 14px; border:1px solid var(--line-strong); border-radius:var(--control-radius); background:var(--bg-panel); font-size:var(--label); }
+.contact-preview-message p { margin:0 0 8px; }
+.contact-preview-bottom { justify-content:space-between; flex-wrap:wrap; gap:6px; min-height:42px; padding:5px 14px; border-top:1px solid var(--divider); color:var(--text-secondary); background:var(--chrome); font-size:var(--label); }
+.contact-preview-bottom .button { min-height:29px; padding:3px 9px; font-size:var(--caption); }
+.contact-page-navigation { gap:2px; }
+.contact-page-navigation span { padding-inline:6px; text-align:center; font-variant-numeric:tabular-nums; }
+.contact-settings { display:flex; flex-direction:column; min-width:0; min-height:0; border-left:1px solid var(--divider); }
+.contact-settings-tabs { display:grid; grid-template-columns:repeat(4,1fr); padding:0 10px; gap:3px; border-bottom:1px solid var(--line); }
+.contact-settings-tabs button { padding:0; min-height:43px; cursor:pointer; color:var(--text-secondary); background:none; border:0; border-bottom:2px solid transparent; font-size:var(--body); }
+.contact-settings-tabs button[aria-selected=true] { border-color:var(--accent); color:var(--text); font-weight:570; }
+.contact-settings-tabs button:hover { color:var(--text); background:var(--bg-raised); }
+.contact-settings-scroll { flex:1; min-height:0; min-width:0; margin:0; padding:16px 17px; border:0; overflow-y:auto; overflow-x:hidden; scrollbar-gutter:stable; }
+.contact-settings-page,.contact-settings-section,.contact-custom-settings { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:13px; }
+.contact-settings-page[hidden] { display:none; }
+.contact-settings-section { padding-top:14px; border-top:1px solid var(--line); }
+.contact-settings-section h3,.collage-mark-header h3 { margin:0; font-size:var(--body); font-weight:570; }
+.contact-field-grid,.collage-swap { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; }
+.contact-sheet-dialog .field { margin:0; gap:6px; font-size:var(--label); }
+.contact-sheet-dialog .field input.text-input,.contact-sheet-dialog .select-trigger { min-height:30px; font-size:var(--label); }
+.contact-sheet-dialog .check-field { padding:0; margin:0; border:0; background:transparent; font-size:var(--label); }
+.contact-sheet-dialog :is(.field-hint,.field-message,.restore-field),.collage-missing { margin:0; font-size:var(--caption); line-height:1.55; }
+.collage-missing { padding:7px 16px; color:var(--warning); }
+.contact-custom-settings summary { cursor:pointer; color:var(--text-secondary); font-size:var(--label); }
+.contact-custom-settings summary:hover { color:var(--text); }
+.contact-custom-settings[open] > :not(summary) { margin-top:10px; }
+.contact-output-summary { display:grid; gap:8px; padding:16px 0 0; border-top:1px solid var(--line); color:var(--text-secondary); font-size:var(--label); line-height:1.5; }
+.contact-output-summary strong { color:var(--text); font-size:var(--body); }
+.contact-sheet-footer { justify-content:space-between; gap:14px; min-height:54px; padding:10px 16px 10px 20px; border-top:1px solid var(--divider); background:var(--bg-status); color:var(--text-secondary); font-size:var(--label); }
+.contact-sheet-footer > div { display:flex; align-items:center; flex:none; gap:8px; }
+/* Preserve the paper's pixel grid when the interface text grows to 130%. */
+.contact-sheet-footer .button { line-height:1.4; }
+.collage-output-size { margin-right:8px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.collage-output-size[data-preview] {color:var(--accent);}
+.contact-sheet-dialog .contact-settings-error { flex:none; max-height:120px; overflow-y:auto; padding:12px 17px; border-top:1px solid var(--line); color:var(--danger); overflow-wrap:anywhere; }
+.collage-styles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; }
+.collage-styles button { flex-direction:column; gap:5px; padding:6px 0; white-space:nowrap; font-size:var(--caption); background:transparent; color:var(--text-secondary); border:1px solid transparent; border-radius:var(--control-radius); cursor:pointer; }
+.collage-styles button:hover { background:var(--bg-hover); }
+.collage-styles svg { width:31px; height:24px; color:var(--thumb); }
+.collage-styles button[aria-pressed=true] { color:var(--text); background:var(--selected); border-color:var(--accent); }
+.collage-styles button[aria-pressed=true] svg { color:var(--accent); }
+.collage-ratio { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:7px; }
+.collage-target img { flex:none; width:52px; height:42px; background:var(--photo-well); object-fit:contain; }
+.collage-target div { display:grid; flex:1; min-width:0; gap:3px; }
+.collage-target small {color:var(--text-secondary); font-size:var(--caption); line-height:1.35; font-variant-numeric:tabular-nums;}
+.collage-target div > span { color:var(--text-tertiary); font-size:var(--caption); }
+.collage-target strong { color:var(--text); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:var(--body); font-weight:550; }
+.contact-settings-section.collage-position { border-top:0; padding-top:0; }
+.collage-mark-header { justify-content:space-between; }
+.collage-mark-list { max-height:154px; overflow:auto; }
+.collage-mark-list > div { display:flex; border-radius:var(--control-radius); }
+.collage-mark-list .active { background:var(--selected); }
+.collage-mark-list button { height:32px; min-width:30px; background:transparent; border:0; color:var(--text-secondary); font-size:var(--label); cursor:pointer; }
+.collage-mark-list button:hover { background:var(--bg-hover); color:var(--text); }
+.collage-mark-list button:first-child { flex:1; min-width:0; justify-content:flex-start; gap:7px; }
+.collage-mark-list span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.collage-mark-list svg { width:15px; height:15px; flex:none; }
+.collage-presets { flex-wrap:wrap; }
+.collage-position .segmented-field legend { float:left; margin-bottom:0; }
+.collage-position .segmented-field { display:block; }
+.collage-position .segmented { clear:both; }
+.contact-sheet-dialog textarea.text-input { height:auto; resize:vertical; min-height:58px; max-height:180px; padding:8px; font:inherit; }
+.mark-locator { display:grid; grid-template-columns:auto 1fr; gap:24px; align-items:start; }
+.mark-locator fieldset { min-width:0; border:0; padding:0; margin:0; font-size:var(--label); color:var(--text-secondary); }
+.mark-locator fieldset > div { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; margin-top:7px; }
+.mark-locator fieldset button { width:30px; height:25px; border:1px solid var(--line-strong); border-radius:2px; background:var(--bg-input); cursor:pointer; }
+.mark-locator fieldset button span { width:4px; height:4px; border-radius:50%; background:var(--thumb); }
+.mark-locator fieldset button:is(:hover,[aria-pressed=true]) { border-color:var(--accent); background:var(--selected); }
+.collage-chooser { width:min(1150px,calc(100vw - 108px)); height:min(850px,calc(100vh - 108px)); }
+.collage-chooser .photo-grid { flex:1; }
+.collage-chooser .contact-sheet-header > span { color:var(--text-secondary); font-size:var(--label); }
+.collage-chooser .icon-button { margin-left:auto; }
+@media (max-width:1190px),(max-height:790px) {
+ .modal-backdrop:has(> .contact-sheet-dialog) { padding:16px; }
+ .contact-sheet-dialog { width:calc(100vw - 32px); height:calc(100vh - 32px); }
+ .contact-sheet-stage { padding:12px 16px; }
+ .contact-sheet-header { min-height:48px; padding-block:6px; }
+ .contact-settings-scroll { padding:13px 15px; }
+ .contact-sheet-footer { min-height:48px; padding-block:7px; }
+ .contact-settings-tabs button { min-height:39px; }
+}
+
+/* Geometry is configured in the property dock. Always show the final size
+   next to the output action, even while the settings column is scrolled. */
+.contact-settings-page .inline-field { display:grid; grid-template-columns:5.25em minmax(0,1fr); align-items:center; }
+.collage-mode .segmented-field, .collage-source .segmented-field { display:block; width:100%; }
+.collage-mode .segmented-field legend { position:absolute; clip-path: inset(50%); width:1px; height:1px; overflow:hidden; }
+.collage-mode .segmented,.collage-source .segmented { width:100%; }
+.collage-mode .segmented button,.collage-source .segmented button { flex:1; min-width:0; min-height:30px; padding-inline:4px; }
+.collage-mode .segmented button.selected,.collage-source .segmented button.selected { background:var(--tool-selected); color:var(--text); }
+.collage-source {display:grid; gap:8px; min-width:0;}
+.collage-source .source-measure { margin-top:3px; font-size:var(--label); color:var(--text-secondary); }
+.source-measure strong { color:var(--text); font-size:var(--subhead); font-weight:570; }
+.source-limit { margin:0; color:var(--warning); font-size:var(--caption); }
+.sheet-dimensions {gap:8px;}
+.sheet-spacing-row {display:grid; grid-template-columns:minmax(72px,1.25fr) 3fr;align-items:end;gap:10px;}
+.spacing-presets {display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); align-items:stretch;border-radius:var(--control-radius); background:var(--bg-input);padding:2px;gap:2px;}
+.spacing-presets button {height:27px;border:0;border-radius:2px; font-size:var(--caption);padding:0; background:transparent;color:var(--text-secondary);cursor:pointer;}
+.spacing-presets button:hover {background:var(--bg-hover);color:var(--text);}
+.spacing-presets button[aria-pressed=true] { background:var(--tool-selected); color:var(--text); }
+.collage-styles button,.spacing-presets button {transition:background-color var(--fast), border-color var(--fast),color var(--fast);}
+.collage-styles button[aria-pressed=true] svg {transition:color var(--popup-time);}
+
+.collage-focus-ring {
+  transition: x var(--indicator-time) var(--motion-in), y var(--indicator-time) var(--motion-in),
+    width var(--indicator-time) var(--motion-in), height var(--indicator-time) var(--motion-in);
+}
+.collage-slot:active ~ .collage-focus-ring { transition:none; }
+
+.contact-settings .inline-field .select-control { min-width:0; }
+.contact-settings .inline-field .select-trigger { padding-inline:8px; }
+.contact-settings .inline-field .select-trigger > span { min-width:0; }
+.contact-settings .sheet-dimensions .inline-field:first-of-type .select-trigger {
+  min-height:30px; height:auto; padding-block:4px;
+}
+.contact-settings .sheet-dimensions .inline-field:first-of-type .select-trigger > span {
+  white-space:normal; overflow-wrap:anywhere; text-align:left;
+}
+
+/* A draft dissolves above the current SVG. Neither this temporary surface
+   nor the pointer hint is part of a printable document. */
+.collage-outgoing {
+  position:absolute; inset:0; pointer-events:none; z-index:2;
+  background:var(--bg-canvas); padding:inherit; display:grid; place-items:center;
+}
+.collage-outgoing > svg,.collage-outgoing > img {
+  display:block; position:absolute; inset:0; padding:inherit; width:100%; height:100%; object-fit:contain;
+}
+.contact-sheet-paper[data-carry] {cursor:grabbing;}
+.contact-sheet-paper[data-reflow] .collage-slot > rect { stroke:none; }
+.contact-sheet-paper[data-reflow] .collage-slot text { opacity:0; }
+.contact-sheet-paper .collage-slot text {transition:opacity var(--fast);}
+.collage-drop-hint {
+  position:absolute; top:0; left:0; pointer-events:none; z-index:3;
+  display:flex; align-items:center; gap:7px; padding:7px 10px;
+  background:var(--bg-raised); border:1px solid var(--line-strong); color:var(--text);
+  border-radius:var(--control-radius); box-shadow:var(--shadow-popup);
+  white-space:nowrap; font-size:var(--caption); font-variant-numeric:tabular-nums;
+}
+.collage-drop-hint[hidden]{ display:none; }
+.collage-drop-hint[data-lift] {
+  padding:2px; border:1px solid var(--photo-active); border-radius:2px; background:var(--bg-canvas);
+  box-shadow:0 2px 7px #0004;
+}
+.collage-drop-hint[data-lift] img {display:block; max-width:74px; max-height:50px; object-fit:contain;}
+.collage-drop-hint svg { width:16px; height:16px; color:var(--accent); }
+.collage-drop-hint:not([hidden]) {animation:show-tools var(--popup-time) ease-out;}
+.contact-sheet-stage .contact-preview-message[role=status] {animation:collage-progress 100ms 175ms both;}
+@keyframes collage-progress {from{opacity:0}to{opacity:1}}

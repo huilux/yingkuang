@@ -1,58 +1,107 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ResourceCache } from "./resource-cache";
 import type { PhotoAsset } from "./types";
 
 // Keep compressed browser originals, never all decoded full-size bitmaps.
 const browserFiles = new Map<string, Blob>();
-export function retainBrowserPhoto(id: string, file: Blob) { browserFiles.set(id, file); }
-export function releaseBrowserPhoto(id: string) { browserFiles.delete(id); }
-export function releaseBrowserPhotos() { browserFiles.clear(); }
+export function retainBrowserPhoto(id: string, file: Blob) {
+  browserFiles.set(id, file);
+}
+export function releaseBrowserPhoto(id: string) {
+  browserFiles.delete(id);
+  editorPhotos.remove((key) => key.startsWith(`${id}\0`));
+}
+export function releaseBrowserPhotos() {
+  browserFiles.clear();
+  editorPhotos.clear();
+}
+const editorPhotos = new ResourceCache<HTMLImageElement | HTMLCanvasElement>(
+  24_000_000,
+  3,
+  (image) => image.width * image.height,
+);
+const photoKey = (photo: PhotoAsset) =>
+  `${photo.id}\0${photo.path}\0${photo.sourceRevision ?? photo.thumbnailDataUrl}`;
+export function invalidateEditorPhoto(photo: PhotoAsset) {
+  editorPhotos.remove((key) => key === photoKey(photo));
+}
 
+type EditorImage = HTMLImageElement | HTMLCanvasElement;
+async function decodeEditorPhoto(photo: PhotoAsset): Promise<EditorImage> {
+  const file = browserFiles.get(photo.id);
+  if (file) {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("无法生成高清编辑图");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    } finally {
+      bitmap.close();
+    }
+  }
+  const source = await invoke<string>("load_editor_photo", {
+    path: photo.path,
+    sourceRevision: photo.sourceRevision,
+  });
+  const decoded = new Image();
+  decoded.src = source;
+  await decoded.decode();
+  return decoded;
+}
+
+type PhotoView = { key: string; image: EditorImage | null; loading: boolean; error: string };
 export function useEditorPhoto(photo: PhotoAsset) {
-  const [image, setImage] = useState<HTMLImageElement | HTMLCanvasElement | null>(null);
-  const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const identity = photoKey(photo);
+  const [revision, setRevision] = useState(0);
+  const key = revision + "\0" + identity;
+  const [view, setView] = useState<PhotoView>();
+  const retry = useCallback(() => {
+    invalidateEditorPhoto(photo);
+    setRevision((n) => n + 1);
+  }, [identity]);
   useEffect(() => {
     let cancelled = false;
-    setImage(null);
-    setError(false);
-    setLoading(true);
+    let image: EditorImage | null = null;
     async function load() {
-      // Avoid duplicate IPC work from StrictMode's discarded first effect.
+      // StrictMode can throw away the first effect before any IPC starts.
       await Promise.resolve();
       if (cancelled) return;
-      const fallback = new Image();
-      fallback.src = photo.thumbnailDataUrl;
-      await fallback.decode();
-      if (cancelled) return;
-      setImage(fallback);
-      const file = browserFiles.get(photo.id);
-      if (file) {
-        const bitmap = await createImageBitmap(file);
+      const canDecode = browserFiles.has(photo.id) || !!(photo.path && "__TAURI_INTERNALS__" in window);
+      if (!editorPhotos.peek(identity)) {
+        const thumbnail = new Image();
+        thumbnail.src = photo.thumbnailDataUrl;
         try {
+          await thumbnail.decode();
           if (cancelled) return;
-          const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-          const context = canvas.getContext("2d");
-          if (!context) throw new Error("无法生成高清编辑图");
-          context.imageSmoothingQuality = "high";
-          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-          setImage(canvas);
-        } finally { bitmap.close(); }
-        return;
+          image = thumbnail;
+          setView({ key, image, loading: canDecode, error: "" });
+        } catch (cause) {
+          // A damaged preview must not block a still-readable local original.
+          if (cancelled) return;
+          if (!canDecode) throw cause;
+        }
       }
-      if (!photo.path || !("__TAURI_INTERNALS__" in window)) return;
-      const source = await invoke<string>("load_editor_photo", { path: photo.path });
-      if (cancelled) return;
-      const next = new Image();
-      next.src = source;
-      await next.decode();
-      if (!cancelled) setImage(next);
+      if (!canDecode) return;
+      const next = await editorPhotos.read(identity, () => decodeEditorPhoto(photo));
+      if (!cancelled) setView({ key, image: next, loading: false, error: "" });
     }
-    void load().catch(() => { if (!cancelled) setError(true); }).finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [photo.id, photo.path, photo.thumbnailDataUrl]);
-  return { image, error, loading };
+    void load().catch((cause) => {
+      if (!cancelled) setView({ key, image, loading: false, error: String(cause) });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [identity, key, photo.thumbnailDataUrl]);
+  // Never show the previous photo for a frame under the new filename, or
+  // flash the low-resolution thumbnail if decoded pixels already exist.
+  const cached = view?.key === key ? undefined : editorPhotos.peek(identity);
+  const result = view?.key === key ? view : { image: cached ?? null, error: "", loading: !cached };
+  return { image: result.image, error: result.error, loading: result.loading, retry };
 }

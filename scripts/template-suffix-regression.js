@@ -29,8 +29,9 @@
     const { default: App } = await import(`/src/App.tsx?template-suffix=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2, 'Photos not restored');
-    button('批量导出').click(); await t.frame();
+    button('导出').click(); await t.frame();
     t.assert(host.querySelector('.export-review code').textContent === `a-${templates[0].name}.jpg`, 'Preview does not use the first photo template');
+    host.querySelector('#export-tab-naming').click(); await t.frame();
     const toggle = [...host.querySelectorAll('label')].find(label => label.textContent === '使用相框名称').querySelector('input');
     toggle.click(); await t.frame();
     const custom = host.querySelector('input[aria-invalid]');

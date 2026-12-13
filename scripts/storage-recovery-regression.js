@@ -47,7 +47,8 @@
         await waitFor(modal);
       };
       const duplicate = async () => {
-        button('模板库').click(); await waitFor(() => host.querySelector('.template-manager'));
+        if (host.querySelector('#tab-template')) await t.browseTemplates(host);
+        button('管理模板库').click(); await waitFor(() => host.querySelector('.template-manager'));
         host.querySelector('[aria-label^="复制"]').click(); await t.frame();
         host.querySelector('[aria-label="关闭模板库"]').click(); await t.frame();
       };

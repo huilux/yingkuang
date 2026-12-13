@@ -7,8 +7,14 @@ export type MeasuredLayer = { id: string; position: Point; bounds: Rect };
 export type ArrangeAction = AlignmentRule["action"] | "distribute-x" | "distribute-y";
 export type AlignReference = AlignmentRule["reference"];
 
+export const alignmentFractions: Partial<Record<ArrangeAction, number>> = {
+  "third-1": 1 / 3, "third-2": 2 / 3,
+  "quarter-1": 1 / 4, "quarter-2": 2 / 4, "quarter-3": 3 / 4,
+  "fifth-1": 1 / 5, "fifth-2": 2 / 5, "fifth-3": 3 / 5, "fifth-4": 4 / 5,
+};
+
 export function arrangementAxis(action: ArrangeAction, reference: AlignReference): "x" | "y" {
-  if (action === "third-1" || action === "third-2") return reference === "left" || reference === "right" ? "x" : "y";
+  if (alignmentFractions[action] !== undefined) return reference === "left" || reference === "right" ? "x" : "y";
   return ["left", "center-x", "right", "distribute-x"].includes(action) ? "x" : "y";
 }
 
@@ -115,10 +121,10 @@ export function arrangeSelection(action: ArrangeAction, reference: AlignReferenc
   const rawRect = reference === "selection" ? group : reference === "photo" ? geometry.photo : geometry.regions[reference];
   const rect = regions && reference !== "selection" && reference !== "photo" && reference !== "canvas"
     ? safeRect(rawRect, regions[reference].safePadding) : rawRect;
-  const thirds = action === "third-1" || action === "third-2";
+  const division = alignmentFractions[action];
   const dimension = axis === "x" ? "width" : "height";
-  const fraction = action === "third-1" ? 1 / 3 : action === "third-2" ? 2 / 3 : action === "left" || action === "top" ? 0 : action === "right" || action === "bottom" ? 1 : 0.5;
-  const anchor = thirds ? 0.5 : fraction;
+  const fraction = division ?? (action === "left" || action === "top" ? 0 : action === "right" || action === "bottom" ? 1 : 0.5);
+  const anchor = division !== undefined ? 0.5 : fraction;
   const target = rect[axis] + rect[dimension] * fraction;
   return measured.map(item => {
     const origin = reference === "selection" ? item.bounds : group;

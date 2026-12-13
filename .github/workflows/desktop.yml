@@ -53,7 +53,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2 python3-gi gir1.2-webkit2-4.1 xvfb
+          # The WebKit checks measure Chinese interface glyphs, including their ink bounds.
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2 python3-gi gir1.2-webkit2-4.1 xvfb fonts-wqy-zenhei
       - name: Install pinned Rust toolchain
         shell: bash
         run: rustup show active-toolchain
@@ -73,7 +74,7 @@ jobs:
           path: test-output/licenses/
       - run: npm test
       - run: npm run build
-      - name: Verify template updates and responsive layouts in WebKit
+      - name: Verify core and extended workflows in WebKit
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -84,7 +85,8 @@ jobs:
             if curl -fsS http://127.0.0.1:1422/ > /dev/null; then break; fi
             sleep 0.2
           done
-          WATERMARK_TEST_WIDTH=1100 WATERMARK_TEST_HEIGHT=720 xvfb-run -a /usr/bin/python3 scripts/run-webkit-regressions.py http://127.0.0.1:1422 template-layout-regression.js template-layout-persistence-regression.js template-orientation-regression.js distribution-range-regression.js distribution-direction-regression.js template-update-regression.js mixed-font-alignment-regression.js font-metrics-precision-regression.js mixed-font-layout-regression.js line-alignment-regression.js result-preview-regression.js
+          WATERMARK_TEST_WIDTH=1100 WATERMARK_TEST_HEIGHT=720 xvfb-run -a /usr/bin/python3 scripts/run-webkit-regressions.py http://127.0.0.1:1422 --suite core
+          xvfb-run -a /usr/bin/python3 scripts/run-webkit-regressions.py http://127.0.0.1:1422 --suite extended
           /usr/bin/python3 scripts/render-parity.py http://127.0.0.1:1422
       - name: Verify production CSP in WebKit
         if: runner.os == 'Linux'

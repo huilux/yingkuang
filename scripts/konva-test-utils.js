@@ -1,6 +1,37 @@
 // Browser integration helpers: use Konva's public scene API for observations,
 // but drive user actions through DOM mouse/wheel/input events.
 export const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+export async function browseTemplates(root) {
+  await waitFor(() => root.querySelector('#tab-template'), 'Template tab missing');
+  const tab = root.querySelector('#tab-template');
+  if (tab.getAttribute('aria-selected') !== 'true') { tab.click(); await frame(); }
+  await waitFor(() => root.querySelector('.template-section'), 'Template browser did not open');
+}
+export async function openExport(root = document, range = "current") {
+  root.querySelector('[aria-label="导出照片"]').click();
+  await waitFor(() => root.querySelector('.export-dialog'), 'Export dialog missing');
+  const field = [...root.querySelectorAll('.export-dialog fieldset')].find(node => node.querySelector('legend')?.textContent === '导出范围');
+  field.querySelectorAll('button')[["current", "selected", "all"].indexOf(range)].click();
+  await frame();
+}
+export async function photoActionMenu(root, label) {
+  const trigger = root.querySelector(`summary[aria-label="${label}"]`);
+  assert(trigger, 'Photo action menu missing: ' + label);
+  trigger.click(); await frame();
+  assert(trigger.parentElement.open, 'Photo action menu did not open: ' + label);
+}
+export async function photoFilters(root = document) {
+  const filters = root.querySelector('.photo-filters');
+  assert(filters, 'Photo filters missing');
+  if (!filters.open) { filters.querySelector('summary').click(); await frame(); }
+  assert(root.querySelector('.photo-filter-popover').getClientRects().length, 'Photo filters are not visible');
+}
+export async function watermarkPage(root, label) {
+  const tab = [...root.querySelectorAll('.inspector-property-nav [role="tab"]')].find(tab => tab.textContent === label);
+  assert(tab, `Watermark property tab missing: ${label}`);
+  tab.focus(); tab.click(); await frame();
+  assert(tab.getAttribute('aria-selected') === 'true' && root.querySelector(`[id="${tab.getAttribute('aria-controls')}"]`).getClientRects().length, `Watermark property page not visible: ${label}`);
+}
 export const assert = (condition, message) => { if (!condition) throw new Error(message); };
 // Export/batch tests need editable custom text regardless of published styles.
 export function withBrandFixture(document) {
@@ -11,6 +42,14 @@ export function withBrandFixture(document) {
   return document;
 }
 export const near = (actual, expected, message, tolerance = 0.5) => assert(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} != ${expected}`);
+// A crop must stay fixed inside its viewport, including while the containing
+// dialog is still moving into view. Preserve subpixel precision on both axes.
+export function cropSelectionBounds(root) {
+  const viewport = root.querySelector('.crop-viewport');
+  const origin = viewport.getBoundingClientRect();
+  const rect = viewport.querySelector('.crop-selection').getBoundingClientRect();
+  return { x: rect.left - origin.left, y: rect.top - origin.top, width: rect.width, height: rect.height };
+}
 export async function waitFor(predicate, message = 'Timed out', timeout = 5000) {
   const start = performance.now();
   while (!predicate() && performance.now() - start < timeout) await frame();
@@ -76,7 +115,7 @@ export async function canvasCheck() {
     assert(ctx.viewport.scrollWidth === ctx.viewport.clientWidth && ctx.viewport.scrollHeight === ctx.viewport.clientHeight, 'Zoom introduced DOM scrolling');
   }
   await fit(ctx);
-  assert([...ctx.root.querySelectorAll('button')].some(button => button.textContent.includes('导出当前')), 'Export entry disappeared');
+  assert([...ctx.root.querySelectorAll('button')].some(button => button.textContent.includes('导出')), 'Export entry disappeared');
   return { fixedViewport: true, clipped: true, layers: 3 };
 }
 
@@ -87,6 +126,7 @@ export async function zoomCheck() {
   const clientX = Math.round(rect.left + ctx.stage.width() * 0.63);
   const clientY = Math.round(rect.top + ctx.stage.height() * 0.44);
   const pointer = { x: clientX - rect.left, y: clientY - rect.top };
+  const originalScale = ctx.world.scaleX();
   const anchor = ctx.world.getAbsoluteTransform().copy().invert().point(pointer);
   let maxDrift = 0;
   for (let step = 0; step < 60; step++) {
@@ -96,7 +136,8 @@ export async function zoomCheck() {
     maxDrift = Math.max(maxDrift, Math.hypot(current.x - pointer.x, current.y - pointer.y));
   }
   assert(maxDrift < 0.1, `Pointer zoom drift: ${maxDrift}`);
-  near(Number(ctx.slider.value), 80, 'Wheel round trip zoom', 0.01);
+  near(ctx.world.scaleX(), originalScale, 'Wheel round trip changed camera scale', .00001);
+  await waitFor(() => Math.abs(Number(ctx.slider.value) - 80)<.01, 'Wheel round trip readout did not settle at 80%');
   const before = ctx.world.getAbsoluteTransform().copy().invert().point({ x: ctx.stage.width() / 2, y: ctx.stage.height() / 2 });
   for (const value of [20, 300, 40, 180, 80]) await zoom(ctx, value);
   const center = ctx.world.getAbsoluteTransform().point(before);
@@ -145,19 +186,20 @@ export async function dragCheck(root = document) {
     mouse(ctx.content, 'mousedown', grab); await frame();
     mouse(window, 'mousemove', { x: grab.x + 1, y: grab.y + 1 }); await frame();
     near(screen(ctx, node).x, before.x, 'Click tremor moved watermark', 0.01);
-    const readout = root.querySelector('.coordinate-readout')?.textContent;
+    const coordinates = () => [...root.querySelectorAll('.coordinate-inputs input')].map(input => input.value).join(',');
+    const readout = coordinates();
     for (const [dx, dy] of [[8, 4], [16, 8], [24, 12]]) {
       mouse(window, 'mousemove', { x: grab.x + dx, y: grab.y + dy }); await frame();
       const moved = screen(ctx, node);
       maxDragError = Math.max(maxDragError, Math.hypot(moved.x - before.x - dx, moved.y - before.y - dy));
-      assert(root.querySelector('.coordinate-readout')?.textContent === readout, 'Drag wrote transient positions into the document');
+      assert(coordinates() === readout, 'Drag wrote transient positions into the document');
     }
     assert(backgroundDraws === 0, `Dragging redrew the background ${backgroundDraws} times`);
     const frozenScale = ctx.world.scaleX();
     wheel(ctx, { ctrlKey: true, deltaY: -80 }); await frame();
     near(ctx.world.scaleX(), frozenScale, 'Zoom changed coordinates during drag', 1e-9);
     mouse(window, 'mouseup', { x: grab.x + 24, y: grab.y + 12 }, 0); await frame();
-    assert(root.querySelector('.coordinate-readout')?.textContent !== readout, 'Drag end did not commit');
+    assert(coordinates() !== readout, 'Drag end did not commit');
     const undo = root.querySelector('button[aria-label="撤销"]');
     assert(!undo.disabled, 'Drag did not create an undo step');
     undo.click(); await frame();
@@ -246,6 +288,7 @@ export async function editingCheck() {
   let start = screen(ctx, node);
   mouse(ctx.content, 'mousedown', start); mouse(window, 'mouseup', start, 0); await frame();
   const undo = () => ctx.root.querySelector('button[aria-label="撤销"]').click();
+  await watermarkPage(ctx.root, '排版');
   const rotate = [...ctx.root.querySelectorAll('button')].find(button => button.textContent === '右转');
   assert(rotate, 'Rotation control missing');
   rotate.click(); await frame();
@@ -264,7 +307,7 @@ export async function editingCheck() {
   ctx.viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true, cancelable: true })); await frame();
   near(node.y(), y + 10, 'Shift keyboard nudge'); undo(); await frame();
   const id = node.id();
-  ctx.root.querySelector('.layer-main[aria-pressed="true"]').parentElement.querySelector('.layer-visibility').click(); await frame();
+  ctx.root.querySelector('.layer-main[aria-pressed="true"]').parentElement.querySelector('.layer-visibility[aria-label^="隐藏"]').click(); await frame();
   assert(!ctx.world.findOne(n => n.id() === id), 'Hidden layer is still rendered/hit-testable');
   undo(); await frame(); node = ctx.world.findOne(n => n.id() === id);
   assert(node, 'Undo did not restore hidden layer');

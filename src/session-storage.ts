@@ -1,3 +1,4 @@
+import { parseCollages, type StoredCollage } from "./collage/library.ts";
 import { isValidEditorDocument } from "./builtin-template-catalog.ts";
 import { isValidPhotoCrop } from "./photo-crop.ts";
 import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop } from "./types";
@@ -6,6 +7,8 @@ import {remapTemplateReference,templateReferenceEpoch,type TemplateReferenceMigr
 export type SessionSnapshot = {
   paths: string[];
   activePath?: string;
+  collages?: StoredCollage[];
+  activeCollage?: string;
   checkedPaths?: string[];
   documentsByPath?: Record<string, EditorDocument>;
   overridesByPath?: Record<string, PhotoAsset["overrides"]>;
@@ -13,9 +16,13 @@ export type SessionSnapshot = {
   activeTemplate?: string;
   templateIdsByPath?: Record<string, string>;
   dimensionsByPath?: Record<string, { width: number; height: number }>;
+  /** Original display names when portable-copy collisions rename a physical file. */
+  fileNamesByPath?: Record<string, string>;
   cropsByPath?: Record<string, PhotoCrop>;
   templateReferenceEpoch?:number;
+  projectInfo?: ProjectInfo;
 };
+export type ProjectInfo = { id:string; name:string; path:string; savedDigest?:string };
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const string = (value: unknown): value is string => typeof value === "string";
@@ -28,7 +35,11 @@ export function parseSession(source: string | null): SessionSnapshot {
       (value.activePath !== undefined && !string(value.activePath)) ||
       (value.activeTemplate !== undefined && !string(value.activeTemplate))) throw new Error("工作记录格式不正确");
   if(value.templateReferenceEpoch!==undefined && (!Number.isSafeInteger(value.templateReferenceEpoch) || Number(value.templateReferenceEpoch)<0))throw new Error("模板引用版本无效");
-  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath"] as const) {
+  const info=value.projectInfo;
+  if(info!==undefined && (!record(info) || !["id","name","path"].every(key=>string(info[key])) ||
+      !/^[a-zA-Z0-9_-]{1,100}$/.test(info.id as string) || !(info.name as string).trim() || (info.name as string).length>120 ||
+      (info.savedDigest!==undefined && (typeof info.savedDigest!=="string" || !/^[a-f0-9]{64}$/.test(info.savedDigest)))))throw new Error("项目关联记录无效");
+  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath"] as const) {
     const entries = value[key];
     if (entries === undefined) continue;
     if (!record(entries)) throw new Error("工作记录字段不完整");
@@ -37,6 +48,7 @@ export function parseSession(source: string | null): SessionSnapshot {
       if (key === "documentsByPath" && !isValidEditorDocument(entry)) throw new Error("工作记录中的编辑文档无效");
       if (key === "overridesByPath" && (!record(entry) || !Object.values(entry).every(string))) throw new Error("工作记录中的文字覆盖无效");
       if (key === "templateIdsByPath" && !string(entry)) throw new Error("工作记录中的模板关联无效");
+      if (key === "fileNamesByPath" && (!string(entry) || !entry || entry.length > 1024 || /[\\/\0]/u.test(entry) || entry === "." || entry === "..")) throw new Error("工作记录中的照片文件名无效");
       if (key === "dimensionsByPath" && (!record(entry) || ![entry.width, entry.height].every(size => typeof size === "number" && Number.isInteger(size) && size > 0))) throw new Error("工作记录中的照片尺寸无效");
     }
   }
@@ -44,7 +56,7 @@ export function parseSession(source: string | null): SessionSnapshot {
     if (!record(value.exportSettings)) throw new Error("导出设置格式不正确");
     const settings = value.exportSettings;
     const enums: Record<string, string[]> = {
-      format: ["jpeg", "png"], size: ["original", "long-edge"], metadata: ["none", "basic", "supported"],
+      format: ["jpeg", "png"], size: ["original", "long-edge", "exact"], metadata: ["none", "basic", "supported"],
       range: ["current", "selected", "all"], collision: ["number", "skip"], pngCompression: ["fast", "standard", "small"],
       suffixMode: ["custom", "template"],
     };
@@ -52,10 +64,21 @@ export function parseSession(source: string | null): SessionSnapshot {
       if (settings[key] !== undefined && !choices.includes(settings[key] as string)) throw new Error("导出设置包含不支持的选项");
     }
     for (const key of ["directory", "suffix"]) if (settings[key] !== undefined && !string(settings[key])) throw new Error("导出路径或后缀无效");
-    for (const key of ["quality", "longEdge"]) if (settings[key] !== undefined && (typeof settings[key] !== "number" || !Number.isFinite(settings[key]))) throw new Error("导出尺寸或质量无效");
+    for (const key of ["quality", "longEdge", "width", "height", "targetKb", "minQuality"]) if (settings[key] !== undefined && (typeof settings[key] !== "number" || !Number.isFinite(settings[key]))) throw new Error("导出尺寸或质量无效");
     for (const key of ["includeGps", "noUpscale"]) if (settings[key] !== undefined && typeof settings[key] !== "boolean") throw new Error("导出开关设置无效");
   }
-  return { ...value, paths: value.paths ?? [] } as SessionSnapshot;
+  // Older projects already store each photo's edits in documentsByPath.
+  // Discard retired template copies on read so they cannot be saved again.
+  const session: Record<string, unknown> = { ...value, paths: value.paths ?? [] };
+  if (value.collages !== undefined) {
+    const sheets = parseCollages(value.collages, value.paths?.length ?? 0);
+    if (sheets.length) session.collages = sheets;
+    else delete session.collages;
+    if (!sheets.some(sheet => sheet.id === value.activeCollage)) delete session.activeCollage;
+  } else delete session.activeCollage;
+  delete session.templateSnapshots;
+  delete session.templateSnapshotByPath;
+  return session as SessionSnapshot;
 }
 
 export function migrateSessionTemplateReferences(session:SessionSnapshot,migrations:TemplateReferenceMigration[]):SessionSnapshot {
@@ -68,19 +91,26 @@ export function migrateSessionTemplateReferences(session:SessionSnapshot,migrati
   };
 }
 
-export function relocateSessionPath(session: SessionSnapshot, oldPath: string, newPath: string): SessionSnapshot {
-  if (!session.paths.includes(oldPath)) throw new Error("原照片已不在当前工作记录中");
-  if (!newPath || (newPath !== oldPath && session.paths.includes(newPath))) throw new Error("所选照片已在当前批次中，请选择对应的原图");
-  const next = structuredClone(session);
-  next.paths = next.paths.map(path => path === oldPath ? newPath : path);
-  if (next.activePath === oldPath) next.activePath = newPath;
-  if (next.checkedPaths) next.checkedPaths = next.checkedPaths.map(path => path === oldPath ? newPath : path);
-  for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "cropsByPath"] as const) {
-    const entries = next[key];
-    if (entries && Object.prototype.hasOwnProperty.call(entries, oldPath) && oldPath !== newPath) {
-      Object.defineProperty(entries, newPath, { value: entries[oldPath], enumerable: true, writable: true, configurable: true });
-      delete entries[oldPath];
-    }
+export function relocateSessionPaths(session:SessionSnapshot,pairs:{oldPath:string;newPath:string}[]):SessionSnapshot {
+  const paths=new Set(session.paths),mapping=new Map<string,string>();
+  for(const {oldPath,newPath}of pairs){
+    if(!paths.has(oldPath)||mapping.has(oldPath))throw new Error("原照片已不在当前工作记录中或重复指定");
+    if(!newPath||newPath.includes("\0")||["__proto__","constructor","prototype"].includes(newPath))throw new Error("新的照片路径无效");
+    mapping.set(oldPath,newPath);
+  }
+  const mapped=session.paths.map(path=>mapping.get(path)??path);
+  if(new Set(mapped).size!==mapped.length)throw new Error("所选照片已在当前批次中，请选择对应的原图");
+  const next=structuredClone(session);next.paths=mapped;
+  if(next.activePath)next.activePath=mapping.get(next.activePath)??next.activePath;
+  if(next.checkedPaths)next.checkedPaths=next.checkedPaths.map(path=>mapping.get(path)??path);
+  for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath"] as const){
+    const entries=next[key];if(!entries)continue;
+    const moves=pairs.filter(pair=>Object.prototype.hasOwnProperty.call(entries,pair.oldPath)).map(pair=>({...pair,value:entries[pair.oldPath]}));
+    for(const pair of moves)if(pair.oldPath!==pair.newPath)delete entries[pair.oldPath];
+    for(const pair of moves)Object.defineProperty(entries,pair.newPath,{value:pair.value,enumerable:true,writable:true,configurable:true});
   }
   return next;
+}
+export function relocateSessionPath(session:SessionSnapshot,oldPath:string,newPath:string):SessionSnapshot {
+  return relocateSessionPaths(session,[{oldPath,newPath}]);
 }

@@ -93,10 +93,13 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                       await new Promise(resolve => setTimeout(resolve, 25));
                     }
                   };
-                  await waitFor(() => localStorage.getItem('yingkuang-session-v2') && [...document.querySelectorAll('button')].some(b => b.textContent.includes('添加照片') && !b.disabled), 'Editor not ready');
+                  await waitFor(() => localStorage.getItem('yingkuang-session-v2') && document.querySelector('.welcome-actions button.primary:enabled'), 'Import workspace not ready');
                   await invoke('plugin:event|emit', {event:'tauri://drag-drop',payload:{paths:[path],position:{x:20,y:30}}});
                   const stage = () => window.Konva?.stages.find(s => s.findOne('.preview-photo'));
-                  await waitFor(() => (stage()?.findOne('.preview-photo').image().naturalWidth ?? 0) >= 4096 && document.querySelectorAll('.template-card .template-preview img').length === templateCount && !document.querySelector('.canvas-photo-status'), '24 MP photo and five template previews not ready');
+                  await waitFor(() => stage() && document.querySelector('#tab-template:enabled'), 'Imported photo did not open in the editor');
+                  // Frame controls open first. Only the active template browser generates previews.
+                  document.querySelector('#tab-template').click();
+                  await waitFor(() => stage()?.findOne('.preview-photo').image().naturalWidth === 4096 && document.querySelectorAll('.template-card .template-preview img').length === templateCount && !document.querySelector('.canvas-photo-status'), '24 MP photo and template previews not ready');
                   const samples = [];
                   for (const card of document.querySelectorAll('.template-card')) {
                     const image = card.querySelector('.template-preview img'); await image.decode();
@@ -110,10 +113,15 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                   if (Math.abs(backingWidth-cssWidth*devicePixelRatio) > 1) throw Error('Canvas did not match display pixel ratio');
                   if (highDpi && devicePixelRatio !== 2) throw Error('Native Wayland 2x scaling not applied: '+devicePixelRatio);
                   if (highDpi) {
+                    // Wayland can acknowledge maximize before delivering the new
+                    // surface size. A toggle in that gap can be coalesced away.
+                    const initialWidth = innerWidth, initialHeight = innerHeight;
                     document.querySelector('[aria-label="最大化窗口"]').click();
-                    await waitFor(() => document.querySelector('[aria-label="还原窗口"]'), 'Native maximize did not complete');
+                    await waitFor(() => document.querySelector('[aria-label="还原窗口"]') &&
+                      innerWidth > initialWidth && innerHeight > initialHeight, 'Native maximize did not resize the viewport');
                     document.querySelector('[aria-label="还原窗口"]').click();
-                    await waitFor(() => document.querySelector('[aria-label="最大化窗口"]'), 'Native restore did not complete');
+                    await waitFor(() => document.querySelector('[aria-label="最大化窗口"]') &&
+                      innerWidth <= initialWidth && innerHeight <= initialHeight, 'Native restore did not resize the viewport');
                   }
                   return {passed:true,templatePhotoPreviews:'passed',editorBitmapWidth:stage().findOne('.preview-photo').image().naturalWidth,devicePixelRatio,cssWidth,backingWidth,samples};
                 })().then(done,error=>done({passed:false,reason:String(error)}));''', [str(display_photo), wayland, len(json.loads((root / 'src/data/builtin-templates.json').read_text())['templates'])])
@@ -129,9 +137,13 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                   const invoke = window.__TAURI_INTERNALS__.invoke;
                   const photos = await invoke('inspect_images', {paths:[path]});
                   if (photos.length !== 1 || photos[0].width !== 96 || photos[0].height !== 64) throw Error('PNG import dimensions');
-                  const preview = await invoke('load_editor_photo', {path});
+                  const {sourceRevision} = photos[0];
+                  if (!sourceRevision) throw Error('PNG inspection returned no source revision');
+                  const preview = await invoke('load_editor_photo', {path,sourceRevision});
                   if (!preview.startsWith('data:image/')) throw Error('Native preview missing');
-                  const request = {items:[{path,document,overrides:{},crop:{x:0,y:0,width:1,height:1,rotation:90}}],settings};
+                  const request = {items:[{path,sourceRevision,document,overrides:{},crop:{x:0,y:0,width:1,height:1,rotation:90}}],settings};
+                  const missing = await invoke('preflight_export', {request:{items:[{path,document,overrides:{}}],settings}}).then(() => '', String);
+                  if (!missing.includes('缺少原片版本信息')) throw Error('Preflight did not reject an unversioned original: '+missing);
                   const unrotated = await invoke('preflight_export', {request:{...request,items:[{...request.items[0],crop:{...request.items[0].crop,rotation:0}}]}});
                   const preflight = await invoke('preflight_export', {request});
                   if (unrotated.largestWidth === preflight.largestWidth && unrotated.largestHeight === preflight.largestHeight) throw Error('Rotation was not applied');
@@ -150,7 +162,7 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                   const photos = await invoke('inspect_images', {paths:[path]});
                   if (photos.length !== 1 || photos[0].width !== dimensions.width || photos[0].height !== dimensions.height) throw Error('JPEG reimport/export dimensions differ from rotated preflight');
                   settings.format='png';
-                  const summary = await invoke('export_images', {request:{items:[{path,document,overrides:{}}],settings}});
+                  const summary = await invoke('export_images', {request:{items:[{path,sourceRevision:photos[0].sourceRevision,document,overrides:{}}],settings}});
                   if (summary.succeeded !== 1 || summary.failed !== 0) throw Error(JSON.stringify(summary));
                   done({passed:true});
                 })().catch(error=>done({passed:false,error:String(error)}));''', [str(jpeg), document, settings, dimensions])
@@ -162,18 +174,19 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
             result = execute('''const [path, document, settings, families, done] = arguments;
                 (async () => {
                   const invoke = window.__TAURI_INTERNALS__.invoke;
+                  const [{sourceRevision}] = await invoke('inspect_images', {paths:[path]});
+                  const request={items:[{path,sourceRevision,document,overrides:{}}],settings};
                   document.layers=[{name:'离线字体',source:'custom',customValue:'映框　© ® 50mm',region:'canvas',x:0.5,y:0.5,fontFamily:families[0],fontSize:20,fontWeight:400,color:'#000000',opacity:1,rotation:0,visible:true}];
                   settings.format='png';
                   for (const [index,family] of families.entries()) {
                     document.layers[0].fontFamily=family;settings.suffix='-offline-'+index;
-                    const request={items:[{path,document,overrides:{}}],settings};
                     const preflight=await invoke('preflight_export',{request});
                     if (!preflight.ready) throw Error(family+': '+JSON.stringify(preflight));
                     const summary=await invoke('export_images',{request});
                     if (summary.succeeded!==1 || summary.failed!==0) throw Error(family+': '+JSON.stringify(summary));
                   }
                   document.layers[0].fontFamily='Long Cang';document.layers[0].customValue='體';
-                  const preflight=await invoke('preflight_export',{request:{items:[{path,document,overrides:{}}],settings}});
+                  const preflight=await invoke('preflight_export',{request});
                   if (preflight.ready || !preflight.errors.some(error=>error.includes('字符'))) throw Error('Missing glyph was not reported');
                   done({passed:true});
                 })().catch(error=>done({passed:false,error:String(error)}));''', [str(photo), document, settings, families])

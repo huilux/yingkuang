@@ -16,16 +16,14 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
 
 scripts = Path(__file__).resolve().parent
-checks = ["konva-canvas-regression.js", "multi-selection-regression.js", "precision-regression.js", "drag-persistence-regression.js", "current-canvas-batch-regression.js", "export-document-regression.js", "export-workflow-regression.js", "export-retry-regression.js", "photo-detail-regression.js", "browser-import-regression.js", "editor-photo-loading-regression.js", "import-regression.js", "restore-regression.js", "session-failure-regression.js", "modal-regression.js", "metadata-undo-regression.js", "template-save-regression.js", "export-improvements-regression.js", "photo-relink-regression.js", "missing-photo-removal-regression.js", "storage-recovery-regression.js", "template-import-regression.js", "editing-guards-regression.js", "batch-filter-regression.js", "export-filename-regression.js", "parameter-picker-regression.js", "export-feedback-regression.js", "slider-undo-regression.js", "interface-controls-regression.js", "control-content-alignment-regression.js", "template-suffix-regression.js", "import-location-regression.js", "native-photo-drop-regression.js", "browser-photo-drop-regression.js", "font-library-regression.js", "native-font-import-regression.js", "mixed-font-alignment-regression.js"]
-if len(sys.argv) > 2:
-    checks = sys.argv[2:]
+registry = json.loads((scripts / "ui-checks.json").read_text())
+requested = sys.argv[2:]
+if requested[:1] == ["--suite"]:
+    if len(requested) != 2 or requested[1] not in ["core", "extended", "all"]:
+        raise SystemExit("Use --suite core, extended or all")
+    checks = registry["core"] + registry["extended"] if requested[1] == "all" else registry[requested[1]]
 else:
-    checks.append("font-metrics-precision-regression.js")
-    checks.append("mixed-font-layout-regression.js")
-    checks.append("line-alignment-regression.js")
-    checks.append("result-preview-regression.js")
-    checks.append("template-orientation-regression.js")
-    checks.extend(["template-layout-regression.js", "template-layout-persistence-regression.js", "distribution-range-regression.js", "distribution-direction-regression.js", "template-update-regression.js", "crop-loading-regression.js", "photo-crop-regression.js", "photo-rotation-regression.js", "photo-rotation-interaction-regression.js", "theme-layout-regression.js"])
+    checks = requested or registry["core"] + registry["extended"]
 
 result = 1
 current_check = "page load"

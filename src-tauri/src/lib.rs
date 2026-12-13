@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use exif::{In, Reader as ExifReader, Tag, Value};
 use image::{DynamicImage, GenericImageView, codecs::jpeg::JpegEncoder};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, hash_map::DefaultHasher},
     fs::{self, File},
@@ -14,11 +14,15 @@ use tauri_plugin_opener::OpenerExt;
 
 mod export;
 mod fonts;
+mod inspection_cache;
+mod original;
+mod projects;
+mod session_snapshots;
 mod templates;
 #[cfg(test)]
 mod test_fixtures;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PhotoMetadata {
     camera: Option<String>,
@@ -45,10 +49,11 @@ struct PhotoMetadata {
     extra: HashMap<String, String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PhotoAsset {
     id: String,
+    source_revision: String,
     path: String,
     file_name: String,
     width: u32,
@@ -155,6 +160,21 @@ fn rational_number(exif: &exif::Exif, tag: Tag) -> Option<f64> {
 }
 
 pub(crate) fn read_exif(path: &Path) -> ExifSnapshot {
+    let exif = File::open(path).ok().and_then(|file| {
+        ExifReader::new()
+            .read_from_container(&mut BufReader::new(file))
+            .ok()
+    });
+    exif_snapshot(path, exif, || {
+        little_exif::metadata::Metadata::new_from_path(path).ok()
+    })
+}
+
+fn exif_snapshot(
+    path: &Path,
+    exif: Option<exif::Exif>,
+    legacy: impl FnOnce() -> Option<little_exif::metadata::Metadata>,
+) -> ExifSnapshot {
     let mut snapshot = ExifSnapshot {
         file_name: path
             .file_name()
@@ -162,22 +182,15 @@ pub(crate) fn read_exif(path: &Path) -> ExifSnapshot {
             .map(str::to_owned),
         ..ExifSnapshot::default()
     };
-    let Ok(file) = File::open(path) else {
-        return snapshot;
-    };
-    let mut reader = BufReader::new(file);
-    let exif = ExifReader::new()
-        .read_from_container(&mut reader)
-        .ok()
-        .or_else(|| {
-            // Older exports stored EXIF in PNG zTXt chunks. Decode that legacy
-            // container only as a fallback; new exports use the standard eXIf chunk.
-            if image::ImageFormat::from_path(path).ok() != Some(image::ImageFormat::Png) {
-                return None;
-            }
-            let metadata = little_exif::metadata::Metadata::new_from_path(path).ok()?;
-            ExifReader::new().read_raw(metadata.encode().ok()?).ok()
-        });
+    let exif = exif.or_else(|| {
+        // Older exports stored EXIF in PNG zTXt chunks. Decode that legacy
+        // container only as a fallback; new exports use the standard eXIf chunk.
+        if image::ImageFormat::from_path(path).ok() != Some(image::ImageFormat::Png) {
+            return None;
+        }
+        let metadata = legacy()?;
+        ExifReader::new().read_raw(metadata.encode().ok()?).ok()
+    });
     let Some(exif) = exif else {
         return snapshot;
     };
@@ -259,8 +272,20 @@ pub(crate) fn apply_orientation(image: DynamicImage, orientation: u32) -> Dynami
 }
 
 fn inspect_image(path: PathBuf) -> Result<PhotoAsset, String> {
-    let exif = read_exif(&path);
-    let image = DynamicImage::ImageRgba8(export::decode_color_managed(&path, exif.orientation)?);
+    inspection_cache::inspect(path)
+}
+
+fn photo_id(path: &Path) -> String {
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    format!("photo-{:x}", hasher.finish())
+}
+
+fn inspect_image_uncached(path: PathBuf) -> Result<PhotoAsset, String> {
+    let source = original::Original::open(&path, None)?;
+    let source_revision = source.revision.clone();
+    let exif = source.exif(&path);
+    let image = DynamicImage::ImageRgba8(source.decode(exif.orientation)?);
     let (width, height) = image.dimensions();
     let thumbnail = image.thumbnail(720, 720);
     let mut bytes = Vec::new();
@@ -268,8 +293,6 @@ fn inspect_image(path: PathBuf) -> Result<PhotoAsset, String> {
         .encode_image(&thumbnail)
         .map_err(|error| format!("无法生成缩略图：{error}"))?;
 
-    let mut hasher = DefaultHasher::new();
-    path.hash(&mut hasher);
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -277,7 +300,8 @@ fn inspect_image(path: PathBuf) -> Result<PhotoAsset, String> {
         .to_owned();
 
     Ok(PhotoAsset {
-        id: format!("photo-{:x}", hasher.finish()),
+        source_revision,
+        id: photo_id(&path),
         path: path.to_string_lossy().into_owned(),
         file_name: file_name.clone(),
         width,
@@ -371,7 +395,10 @@ fn vips_editor_jpeg(path: &Path) -> Option<Vec<u8>> {
 }
 
 #[tauri::command]
-async fn load_editor_photo(path: String) -> Result<String, String> {
+async fn load_editor_photo(
+    path: String,
+    source_revision: Option<String>,
+) -> Result<String, String> {
     use std::sync::{
         Mutex,
         atomic::{AtomicU64, Ordering},
@@ -384,7 +411,11 @@ async fn load_editor_photo(path: String) -> Result<String, String> {
         if request != LATEST.load(Ordering::SeqCst) {
             return Err("已取消过期的图片加载".to_owned());
         }
-        editor_photo(Path::new(&path))
+        let path = Path::new(&path);
+        original::verify(path, source_revision.as_deref())?;
+        let preview = editor_photo(path)?;
+        original::verify(path, source_revision.as_deref())?;
+        Ok(preview)
     })
     .await
     .map_err(|error| format!("高清图片任务异常结束：{error}"))?
@@ -534,12 +565,25 @@ async fn read_template_backup(path: String) -> Result<String, String> {
 async fn write_template_backup(path: String, content: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let destination = Path::new(&path);
+        // Save-dialog filters are only hints. Never allow the backup writer to
+        // replace an original or a project chosen in the same directory.
+        if !destination
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            || path.to_ascii_lowercase().ends_with(".yingkuang.json")
+        {
+            return Err("请选择单独的 .json 备份文件，不能覆盖原片或项目".to_owned());
+        }
         let parent = destination.parent().ok_or("无法确定备份文件夹")?;
         let mut temporary = tempfile::NamedTempFile::new_in(parent)
             .map_err(|error| format!("无法创建备份临时文件：{error}"))?;
         temporary
             .write_all(content.as_bytes())
             .map_err(|error| format!("无法写入备份：{error}"))?;
+        temporary
+            .as_file()
+            .sync_all()
+            .map_err(|error| format!("无法完成备份写入：{error}"))?;
         temporary
             .persist(destination)
             .map_err(|error| format!("无法保存备份：{}", error.error))?;
@@ -571,6 +615,9 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             fonts::initialize(app.path().app_data_dir()?.join("fonts"));
+            if let Ok(directory) = app.path().app_cache_dir() {
+                inspection_cache::initialize(directory.join("photo-inspections-v1"));
+            }
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -583,6 +630,13 @@ pub fn run() {
             list_image_files,
             read_template_backup,
             write_template_backup,
+            session_snapshots::write_session_snapshot,
+            session_snapshots::read_session_snapshot,
+            session_snapshots::release_session_snapshot,
+            projects::read_project_file,
+            projects::write_project_file,
+            projects::delete_project_file,
+            projects::write_portable_project,
             templates::read_official_templates,
             templates::check_template_update,
             templates::install_template_update,
@@ -593,6 +647,8 @@ pub fn run() {
             export::preflight_export,
             resolve_photo_paths,
             export::export_images,
+            export::preview_jpeg,
+            export::preview_contact_sheet,
             export::cancel_export
         ])
         .run(tauri::generate_context!())
@@ -618,6 +674,28 @@ mod tests {
     }
 
     #[test]
+    fn backup_cannot_replace_an_original_or_a_project() {
+        let root = tempfile::tempdir().unwrap();
+        for name in [
+            "original.JPG",
+            "original.jpeg",
+            "scan.png",
+            "print.yingkuang.json",
+        ] {
+            let file = root.path().join(name);
+            fs::write(&file, b"preserve").unwrap();
+            assert!(
+                tauri::async_runtime::block_on(write_template_backup(
+                    file.to_string_lossy().into_owned(),
+                    "{}".into()
+                ))
+                .is_err()
+            );
+            assert_eq!(fs::read(&file).unwrap(), b"preserve");
+        }
+    }
+
+    #[test]
     fn recovery_backup_keeps_raw_content_and_cleans_failed_writes() {
         let root = tempfile::tempdir().unwrap();
         let destination = root.path().join("recovery.json");
@@ -628,7 +706,7 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(fs::read_to_string(&destination).unwrap(), content);
-        let blocked = root.path().join("existing-directory");
+        let blocked = root.path().join("existing-directory.json");
         fs::create_dir(&blocked).unwrap();
         fs::write(blocked.join("keep.txt"), "existing contents").unwrap();
         assert!(

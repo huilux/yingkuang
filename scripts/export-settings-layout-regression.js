@@ -1,0 +1,67 @@
+(async()=>{
+  const t=await import('/scripts/konva-test-utils.js'),{mockIPC,clearMocks}=await import('/node_modules/@tauri-apps/api/mocks.js');
+  const resource=name=>performance.getEntriesByType('resource').find(e=>e.name.includes(`/deps/${name}.js?`)).name;
+  const {default:React}=await import(resource('react')),{default:{createRoot}}=await import(resource('react-dom_client'));
+  const {createDefaultDocument}=await import('/src/editor-model.ts');
+  const keys=['yingkuang-session-v2','yingkuang-ui-preferences-v1','yingkuang-export-presets-v1'],saved=keys.map(key=>[key,localStorage.getItem(key)]),theme=document.documentElement.dataset.theme;
+  const photo={id:'export-layout',path:'/photos/travel.jpg',fileName:'travel.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}};
+  mockIPC(command=>command==='inspect_images_resilient'?{items:[photo],failures:[]}:command==='load_editor_photo'?'/demo.jpg':command==='list_fonts'?{fonts:[],errors:[]}:undefined,{shouldMockEvents:true});
+  const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2500';document.body.append(host);let root;const reports=[];
+  const inside=(node,parent,label)=>{const a=node.getBoundingClientRect(),b=parent.getBoundingClientRect();t.assert(a.width>0&&a.top>=b.top-1&&a.bottom<=b.bottom+1&&a.left>=b.left-1&&a.right<=b.right+1,`${label} is clipped or requires initial scrolling`);};
+  try{
+    const {default:App}=await import(`/src/App.tsx?export-layout=${Date.now()}`);
+    for(const mode of ['dark','light'])for(const scale of [1,1.3]){
+      document.documentElement.dataset.theme=mode;localStorage.removeItem(keys[2]);
+      localStorage.setItem(keys[1],JSON.stringify({version:1,textScale:scale,libraryWidth:240,inspectorWidth:332,libraryVisible:true,inspectorVisible:true}));
+      localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'/output/'+ 'long-folder/'.repeat(15),range:'current',suffixMode:'custom',suffix:'-edited',metadata:'basic'}}));
+      root=createRoot(host);root.render(React.createElement(App));
+      await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Export layout fixture missing');
+      await t.openExport(host, 'current');await t.frame();
+      const dialog=host.querySelector('.export-dialog'),main=host.querySelector('.export-main'),review=host.querySelector('.export-review'),footer=host.querySelector('.export-dialog-footer');
+      inside(dialog,host,'Export dialog');inside(footer,dialog,'Fixed export actions');
+      for(const label of ['导出预设','格式','成品尺寸','JPEG 质量'])inside(host.querySelector(`[role="combobox"][aria-label="${label}"],input[type="range"][aria-label="${label}"]`),main,label);
+      inside(host.querySelector('.directory-picker'),review,'Output directory');inside(host.querySelector('.export-output-summary'),review,'Filename, dimensions and privacy');
+      t.assert(dialog.scrollWidth<=dialog.clientWidth+1&&review.scrollWidth<=review.clientWidth+1,'Long directory causes horizontal overflow');
+      t.assert(!host.querySelector('.export-compression').open,'Optional compression controls dominate the default view');
+      const original=JSON.stringify(JSON.parse(localStorage.getItem(keys[0])).exportSettings);
+      const tab=host.querySelector('#export-tab-image');tab.focus();tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));await t.frame();
+      t.assert(document.activeElement.id==='export-tab-naming'&&host.querySelector('#export-panel-naming').getClientRects().length&&!host.querySelector('#export-panel-image').getClientRects().length,'Export pages do not switch by keyboard');
+      inside(host.querySelector('[role="combobox"][aria-label="元数据"]'),main,'Metadata on its own page');
+      inside([...host.querySelectorAll('.check-field')].find(node=>node.querySelector('strong')?.textContent==='保留 GPS 位置'),main,'GPS privacy control');
+      t.assert(JSON.stringify(JSON.parse(localStorage.getItem(keys[0])).exportSettings)===original,'Switching export pages changed saved settings');
+      const suffix=host.querySelector('[aria-label="文件名后缀"]');t.change(suffix,'/invalid');await t.frame();
+      host.querySelector('#export-tab-image').click();await t.frame();
+      [...host.querySelectorAll('button')].find(node=>node.textContent==='返回修改设置').click();await t.frame();
+      t.assert(document.activeElement===suffix&&host.querySelector('#export-tab-naming').getAttribute('aria-selected')==='true','Validation cannot reveal and focus a hidden naming field');
+      t.change(suffix,'-edited');await t.frame();
+      t.assert(host.querySelector('.export-output-summary').textContent.includes('不保留 GPS'),'Privacy is concealed while browsing other settings');
+      host.querySelector('#export-tab-image').click();await t.frame();
+      [...host.querySelectorAll('button')].find(node=>node.textContent==='管理预设').click();await t.frame();
+      main.scrollTop=main.scrollHeight;await t.frame();inside(host.querySelector('.directory-picker'),review,'Directory during expanded settings');inside(footer,dialog,'Actions during expanded settings');
+      t.assert(review.scrollTop===0,'Scrolling image settings moved the output summary');
+      reports.push({theme:mode,scale,coreFieldsVisible:true,independentScroll:true,keyboardTabs:true,validationFocus:true,privacyVisible:true});
+      root.unmount();root=undefined;
+    }
+    localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'',range:'current'}}));
+    let chosen=0;mockIPC((command)=>{if(command==='inspect_images_resilient')return {items:[photo],failures:[]};if(command==='load_editor_photo')return '/demo.jpg';if(command==='list_fonts')return {fonts:[],errors:[]};if(command==='plugin:dialog|open'){chosen++;return '/chosen-output';}},{shouldMockEvents:true});
+    root=createRoot(host);root.render(React.createElement(App));await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Directory fixture missing');await t.openExport(host,'current');await t.frame();
+    t.assert(!host.querySelector('.export-issues'),'An unchosen directory is presented as an error on opening');
+    const choose=[...host.querySelectorAll('button')].find(node=>node.textContent==='选择输出目录');t.assert(choose&&!choose.disabled,'Directory action is unavailable');choose.click();await t.waitFor(()=>chosen&&host.querySelector('.directory-picker').textContent.includes('/chosen-output'),'Directory button did not select output');
+    t.assert([...host.querySelectorAll('button')].some(node=>node.textContent==='预检并开始导出'),'Choosing a directory skipped review or did not enable export');root.unmount();root=undefined;
+    photo.width=18000;photo.height=12000;photo.megapixels=216;
+    localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:createDefaultDocument()},exportSettings:{directory:'/output',range:'current',size:'original'}}));
+    root=createRoot(host);root.render(React.createElement(App));
+    await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Large-photo export fixture missing');
+    await t.openExport(host, 'current');await t.frame();
+    const modify=()=>[...host.querySelectorAll('button')].find(node=>node.textContent==='返回修改设置');
+    t.assert(host.querySelector('.export-issues').textContent.includes('2.56 亿'),'Large original did not trigger the pixel limit');
+    modify().click();await t.frame();
+    t.assert(document.activeElement.getAttribute('aria-label')==='成品尺寸','Oversized original focuses JPEG quality instead of output size');
+    host.querySelector('.preset-multiple-toggle').click();await t.frame();host.querySelector('[aria-label="导出规格 高清留存"]').click();await t.frame();
+    t.assert(!host.querySelector('.export-current-settings').getClientRects().length&&host.querySelector('.export-issues'),'Invalid multi-variant fixture is not active');
+    modify().click();await t.frame();
+    t.assert(document.activeElement===host.querySelector('.preset-multiple-toggle'),'Multi-variant errors focus a hidden single-output field');
+    reports.push({largeOriginalSizeFocus:true,multiVariantErrorFocus:true});
+    return reports;
+  }finally{root?.unmount();host.remove();clearMocks();saved.forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));theme===undefined?delete document.documentElement.dataset.theme:document.documentElement.dataset.theme=theme;}
+})();

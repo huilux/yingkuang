@@ -35,6 +35,7 @@
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2 && snapshot().paths.length === 2, 'Photos not restored');
     await t.zoom(await t.context(host), 200);
     await open();
+    t.assert(host.querySelector('.crop-dialog').getBoundingClientRect().top >= host.querySelector('.window-controls').getBoundingClientRect().bottom, 'Native window controls overlap crop dialog');
     await setField('选区宽度', 1500); await setField('选区高度', 2000); await setField('左侧位置', 1000); await setField('顶部位置', 800);
     button('取消').click(); await t.frame();
     t.assert(!snapshot().cropsByPath['/a.png'], 'Cancel applied a draft crop');
@@ -72,15 +73,15 @@
     t.assert(Number(field('选区宽度').value) === 3000 && Number(field('左侧位置').value) === 1500, 'Per-photo crop was overwritten');
     host.querySelector('.crop-viewport').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await t.frame();
     t.assert(!host.querySelector('.crop-dialog'), 'Escape did not cancel crop');
-    button('将当前画布应用到已勾选 2 张').click(); await t.frame();
+    button('批量复制设置').click(); await t.frame(); button('整套画布').click(); await t.frame(); button('复制到 1 张照片').click(); await t.frame();
     t.assert(snapshot().cropsByPath['/a.png'].width === .25 && snapshot().cropsByPath['/b.png'].width === .5, 'Batch style application copied crop');
     host.querySelector('[aria-label="预览 a.png"]').click(); await t.frame();
     button('重新套用')?.click(); await t.frame(); t.assert(snapshot().cropsByPath['/a.png'].width === .25, 'Template application reset crop');
-    button('批量导出').click(); await t.frame();
+    button('导出').click(); await t.frame();
     const settings = snapshot().exportSettings;
     const expected = buildExportPlan({ photos: photos.map(photo => ({ ...photo, crop: snapshot().cropsByPath[photo.path] })), documents: { a: snapshot().documentsByPath['/a.png'], b: snapshot().documentsByPath['/b.png'] }, settings, activeId: 'a', checkedIds: ['a', 'b'] });
     t.assert(host.querySelector('.export-dialog').textContent.includes(expected.sampleDimensions), 'Export preview ignored crop');
-    button('预检并开始导出').click(); await t.waitFor(() => exported, 'Export request missing');
+    button('预检并开始导出').click(); await t.waitFor(() => exported && host.querySelector('.result-dialog'), 'Export request missing');
     t.assert(exported.items[0].crop.width === .25 && exported.items[1].crop.width === .5, 'Export did not freeze each photo crop');
     host.querySelector('.result-dialog [aria-label="关闭"]').click(); await t.frame();
     root.unmount(); root = createRoot(host); root.render(React.createElement(App));

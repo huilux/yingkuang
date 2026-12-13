@@ -8,7 +8,7 @@ export type TextSize = (layer: WatermarkLayer, text: string) => { width: number;
 export const hasLayoutRules = (document: EditorDocument) => !!(document.distributions?.length || document.alignments?.length);
 
 export function measureDocumentLayers(document: EditorDocument, photo: PhotoAsset, measure: TextSize, layerIds: string[], geometry = calculateGeometry(photo, document)) {
-  return document.layers.filter(layer => layerIds.includes(layer.id) && isVisible(layer, document.regions)).map(layer => {
+  return document.layers.filter(layer => layerIds.includes(layer.id) && isVisible(layer, document.regions) && !!resolveLayerText(layer, photo).trim()).map(layer => {
     const size = measure(layer, resolveLayerText(layer, photo));
     const width = layer.rotation ? size.height : size.width, height = layer.rotation ? size.width : size.height;
     const position = layerPosition(layer, geometry);

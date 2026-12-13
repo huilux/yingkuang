@@ -5,7 +5,7 @@
   const moduleUrl = name => performance.getEntriesByType('resource').find(entry => entry.name.includes(`/deps/${name}.js?`)).name;
   const { default: React } = await import(moduleUrl('react'));
   const { default: { createRoot } } = await import(moduleUrl('react-dom_client'));
-  const keys = ['yingkuang-session-v2', 'yingkuang-import-directory-v1'];
+  const keys = ['yingkuang-session-v2', 'yingkuang-import-directory-v1', 'yingkuang-default-template-v1'];
   const saved = keys.map(key => localStorage.getItem(key));
   keys.forEach(key => localStorage.removeItem(key));
   const calls = [];
@@ -21,13 +21,23 @@
   try {
     const { default: App } = await import(`/src/App.tsx?import-location=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
-    await t.waitFor(() => button('添加照片') && !button('添加照片').disabled, 'App not ready');
-    button('添加照片').click();
+    await t.waitFor(() => button('导入照片') && !button('导入照片').disabled, 'App not ready');
+    const choices=host.querySelectorAll('.welcome-templates button');
+    t.assert(!host.querySelector('[aria-label="新照片使用模板"]') && choices.length>1, 'Empty batch duplicated or lost its default template list');
+    t.assert(button('导入文件夹').getClientRects().length && button('导入文件夹').closest('.welcome-actions'), 'Empty state should offer direct folder import');
+    const card=[...choices].find(node=>node.getAttribute('aria-pressed')==='false');card.click();await t.frame();
+    const chosenDefault=localStorage.getItem(keys[2]);t.assert(card.getAttribute('aria-pressed')==='true' && host.querySelectorAll('.welcome-templates [aria-pressed=true]').length===1 && host.querySelector('.welcome-stepping strong').textContent===card.title,'Choosing a default template did not update the list and main proof');
+    button('导入照片').click();
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 1 && !button('添加照片').disabled, 'Photo not imported');
-    button('导入文件夹').click(); await t.frame();
+    await t.browseTemplates(host);
+    t.assert(host.querySelector('select[aria-label="新照片使用模板"]').value===chosenDefault&&JSON.parse(localStorage.getItem(keys[0])).templateIdsByPath['/photos/trip/first.JPG']===chosenDefault, 'Import did not use the template chosen in the empty batch');
+    await t.photoActionMenu(host, '更多照片导入方式');
+    button('导入文件夹').focus();button('导入文件夹').click(); await t.frame();
+    t.assert(!host.querySelector('.library-import-actions details').open, 'Import menu stays open over the native picker');
+    t.assert(document.activeElement===host.querySelector('summary[aria-label="更多照片导入方式"]'), 'Cancelling folder import lost keyboard focus');
     t.assert(calls[1].defaultPath === '/photos/trip', 'Folder picker did not remember file picker directory');
     t.assert(localStorage.getItem(keys[1]) === '/photos/trip', 'Cancellation changed the saved directory');
-    button('导入文件夹').click(); await t.frame();
+    await t.photoActionMenu(host, '更多照片导入方式');button('导入文件夹').click(); await t.frame();
     t.assert(localStorage.getItem(keys[1]) === '/photos/empty', 'Empty folder choice was not remembered');
     button('添加照片').click();
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2 && !button('添加照片').disabled, 'Second photo not imported');

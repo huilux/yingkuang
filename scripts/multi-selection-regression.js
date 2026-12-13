@@ -15,13 +15,18 @@
   t.assert(selected().length === 3, `Shift selection failed: ${selected()}`);
   await pick(nodes[1], true); t.assert(selected().length === 2, 'Shift did not toggle membership');
   await pick(nodes[1], true);
-  t.assert(ctx.stage.find('.selection-box').length === 3 && ctx.stage.findOne('.selection-bounds').visible(), 'Multi-selection outlines missing');
+  const overlay = ctx.stage.findOne('.overlay-world');
+  t.assert(overlay.find('.selection-box').length === 3 && !overlay.findOne('.selection-bounds'), 'Each member needs one outline without a second group frame');
+  t.assert(overlay.find('Rect').every(node=>!node.dash()?.length&&!node.fill()),'A region or selection still adds a dashed line or tint');
+
   const original = nodes.map(node => node.position());
   for (const level of [40, 100, 250]) {
     await t.zoom(ctx, level); await t.centerNode(ctx, nodes[0]);
     const start = t.screen(ctx, nodes[0]);
     const before = nodes.map(node => t.screen(ctx, node));
     const scale = ctx.world.scaleX();
+    const box = overlay.findOne('.selection-box'), content = nodes.find(node => `selection-${node.id()}` === box.id()).findOne('Text');
+    t.near((box.width()-content.width())*scale, 6, 'Padding changed with zoom', 0.05);
     t.mouse(ctx.content, 'mousedown', start); await t.frame();
     t.mouse(window, 'mousemove', { x: start.x + 24, y: start.y + 12 }); await t.frame();
     nodes.forEach((node, index) => {
@@ -40,6 +45,7 @@
   // Use unequal text widths and measured rotated bounds, not centre intervals.
   const bounds = () => nodes.map(node => node.findOne('Text').getClientRect({ relativeTo: ctx.world })).sort((a,b) => a.x-b.x);
   const initialBounds = bounds();
+  await t.watermarkPage(document,'排版');
   const distribute = [...document.querySelectorAll('button')].find(button => button.textContent === '横向等间距');
   t.assert(!distribute.disabled, 'Three selected elements cannot distribute');
   distribute.click(); await t.frame();
@@ -51,7 +57,7 @@
   t.near(gap1, gap2, 'Gaps differ', .001);
   document.querySelector('button[aria-label="撤销"]').click(); await t.frame();
   nodes.forEach((node,index) => t.near(node.x(), original[index].x, 'Distribution undo', .001));
-  const reference = document.querySelector('select[aria-label="对齐参照"]');
+  const reference = document.querySelector('select[aria-label="对齐到"]');
   reference.value = 'photo'; reference.dispatchEvent(new Event('change', {bubbles:true})); await t.frame();
   [...document.querySelectorAll('button')].find(button => button.textContent === '垂直居中').click(); await t.frame();
   const ys = nodes.map((node,index) => node.y()-original[index].y);

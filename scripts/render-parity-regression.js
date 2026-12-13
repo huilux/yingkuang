@@ -4,8 +4,8 @@
   const libraryUrl=performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname==='/src/font-library.ts').name;
   const fontLibrary=await import(libraryUrl);
   const { rasterize } = await import('/src/use-preview-backdrop.ts');
-  async function compare(name, geometry, frame, sample) {
-    const actual = await rasterize(fixtures.source, frame, geometry, new AbortController().signal);
+  async function compare(name, geometry, frame, sample, maximum=1600) {
+    const actual = await rasterize(fixtures.source, frame, geometry, new AbortController().signal,true,maximum);
     const ref = new Image(); ref.src = fixtures[name]; await ref.decode();
     const canvas = document.createElement('canvas'); canvas.width = actual.width; canvas.height = actual.height;
     const context = canvas.getContext('2d'); context.drawImage(ref, 0, 0, canvas.width, canvas.height);
@@ -24,6 +24,9 @@
     if (!n || sum / n > 3 || max > 12) throw Error(JSON.stringify(result));
     return result;
   }
+  const {createDefaultDocument,calculateGeometry}=await import('/src/editor-model.ts');
+  const fixedDocument=createDefaultDocument();Object.assign(fixedDocument.frame,{type:'solid',color:'#ffffff',paddingX:4,paddingY:4,canvasRatio:.8,radius:0,shadow:0});for(const [id,region]of Object.entries(fixedDocument.regions)){region.enabled=id==='bottom';region.extra=id==='bottom'?13:0;}
+  const fixedCanvas=await compare('fixed_canvas',calculateGeometry({width:600,height:400},fixedDocument),fixedDocument.frame,(x,y)=>x>50&&x<180&&y>160&&y<300||x>270&&x<360&&y>160&&y<230,560);
   const common = { color: '#ffffff', blur: 32, brightness: 75, radius: 0, shadow: 0 };
   const background = await compare('background', { width: 680, height: 580, photo: { x: 40, y: 40, width: 600, height: 400 } },
     { ...common, type: 'blur' }, (x, y) => x >= 80 && x < 600 && y >= 480 && y < 560);
@@ -76,7 +79,10 @@
       const {waitFor}=await import('/scripts/konva-test-utils.js');
       const source=document.createElement('canvas');source.width=600;source.height=400;source.getContext('2d').fillRect(0,0,600,400);
       const photo={id:'parity-card',path:'',fileName:'fixture.png',width:600,height:400,megapixels:.24,thumbnailDataUrl:source.toDataURL(),metadata:{}};
-      const design=createDefaultDocument();design.frame.paddingX=0;design.frame.paddingY=0;
+      // Match the full-bleed black photo used by the mixed-font test. Frame
+      // effects have separate pixel comparisons above and must not count as ink.
+      const design=createDefaultDocument();
+      Object.assign(design.frame,{type:'solid',color:'#ffffff',paddingX:0,paddingY:0,radius:0,shadow:0});
       for(const region of Object.values(design.regions)){region.enabled=false;region.extra=0;}
       delete design.distributions;delete design.alignments;
       design.layers=[{...design.layers[0],id:'signature',source:'custom',customValue:textValue,region:'canvas',x:.5,y:.5,fontFamily,fontWeight,fontSize:fontSize*2.5,rotation,color:'#fff',opacity,visible:true}];
@@ -110,6 +116,7 @@
     if (widthError > 4 || heightError > 4 || centerError > 3) throw Error(JSON.stringify({ ...result, widthError, heightError, centerError }));
     return result;
   }
+  const multiline=[];for(const rotation of [-90,0,90])multiline.push(await textBounds(`multiline_${rotation}`,rotation,'Space Mono',400,'Camera A\n名字 50mm\nISO100',32));
   const text = await textBounds('text', 0);
   const textRotated = await textBounds('text_rotated', 90);
   const retiredSans = await textBounds('retired_sans', 0, 'DejaVu Sans, sans-serif');
@@ -127,8 +134,27 @@
   signatures.push(await textBounds('allura_signature_rotated_back',-90,'Allura',400,'名字 ming 123',48));
   signatures.push(await textBounds('allura_signature_translucent',0,'Allura',400,'名字 ming 123',48,600,16,.3));
   const edgeCases=[];
+  const {pngSignatureParity}=await import('/scripts/png-signature-parity.js');
+  const pngComponentParity=await pngSignatureParity(fixtures);
+  const pngSignatures=[];
+  for(const rotation of [-90,0,90]) {
+    const {loadSignatureImage}=await import('/src/signature-image.ts');
+    const {signatureLayout}=await import('/src/personal-profile.ts');
+    const image=await loadSignatureImage(fixtures.png_signature_source),layout=signatureLayout(20,fixtures.png_signature_source);
+    const canvas=document.createElement('canvas');canvas.width=600;canvas.height=400;
+    const context=canvas.getContext('2d');context.translate(300,200);context.rotate(rotation*Math.PI/180);context.globalAlpha=.65;
+    context.drawImage(image,-layout.width/2,-layout.height/2,layout.width,layout.height);
+    const ref=new Image();ref.src=fixtures[`png_signature_${rotation}`];await ref.decode();
+    const reference=document.createElement('canvas');reference.width=600;reference.height=400;reference.getContext('2d').drawImage(ref,0,0);
+    const a=context.getImageData(0,0,600,400).data,b=reference.getContext('2d').getImageData(0,0,600,400).data;
+    const bounds=pixels=>{let left=600,top=400,right=-1,bottom=-1;for(let y=0;y<400;y++)for(let x=0;x<600;x++)if(pixels[(y*600+x)*4+3]>16){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}return {left,right,top,bottom};};
+    const preview=bounds(a),exported=bounds(b);
+    if(Object.keys(preview).some(key=>Math.abs(preview[key]-exported[key])>2))throw Error(`PNG signature geometry mismatch ${rotation}: ${JSON.stringify({preview,exported})}`);
+    for(let channel=0;channel<4;channel++)if(Math.abs(a[(200*600+300)*4+channel]-b[(200*600+300)*4+channel])>2)throw Error(`PNG signature center/opacity mismatch ${rotation}`);
+    pngSignatures.push({rotation,preview,export:exported,centerAndOpacity:true});
+  }
   for(const [name,family] of [['cinzel_alternating','Cinzel'],['allura_alternating','Allura'],['spacemono_alternating','Space Mono']])edgeCases.push(await textBounds(name,0,family,400,'A1'.repeat(12),32));
   edgeCases.push(await textBounds('allura_faint',0,'Allura',400,'.',8,600,0));
   edgeCases.push(await textBounds('longcang_long',0,'Long Cang',400,'名字'+'123'.repeat(100),80,9000));
-  return { edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText };
+  return { fixedCanvas, multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText };
 })();

@@ -1,3 +1,4 @@
+import { expandTextPattern } from "./text-options.ts";
 import type {
   CanvasGeometry,
   EditorDocument,
@@ -8,6 +9,7 @@ import type {
 } from "./types";
 import { builtInDefaultTemplateId, builtInTemplates } from "./builtin-template-catalog.ts";
 import { cropPixels } from "./photo-crop.ts";
+import { isProfileSource } from "./personal-profile.ts";
 
 export { builtInTemplates };
 
@@ -39,6 +41,9 @@ export const metadataOptions: MetadataOption[] = [
   { source: "copyright", label: "版权", sourceLabel: "EXIF Copyright" },
   { source: "fileName", label: "文件名", sourceLabel: "文件属性 FileName" },
   { source: "dimensions", label: "照片尺寸", sourceLabel: "图像属性 Width × Height" },
+  { source: "profileName", label: "个人姓名", sourceLabel: "本机个人署名" },
+  { source: "profileCopyright", label: "个人版权", sourceLabel: "本机个人署名" },
+  { source: "signatureImage", label: "图片签名", sourceLabel: "本机当前 PNG 签名" },
   { source: "custom", label: "自定义文字", sourceLabel: "手动输入" },
 ];
 
@@ -47,6 +52,9 @@ export function formatCapturedAt(value: string): string {
 }
 
 export function metadataValue(photo: PhotoAsset, source: MetadataKey): string | undefined {
+  if (source === "profileName") return photo.profile?.name;
+  if (source === "profileCopyright") return photo.profile?.copyright;
+  if (source === "signatureImage") return photo.profile?.signatureDataUrl;
   const direct = photo.metadata[source];
   if (direct) return source === "capturedAt" ? formatCapturedAt(direct) : direct;
   if (source === "fileName") return photo.fileName;
@@ -63,7 +71,7 @@ export function metadataValue(photo: PhotoAsset, source: MetadataKey): string | 
 export function metadataOptionsForPhoto(photo?: PhotoAsset): MetadataOption[] {
   const common = metadataOptions.map(option => option.source === "custom" || !photo
     ? option
-    : { ...option, value: metadataValue(photo, option.source) });
+    : { ...option, value: option.source === "signatureImage" ? (photo.profile?.signatureDataUrl ? "当前 PNG 签名" : undefined) : metadataValue(photo, option.source) });
   if (!photo) return common;
   const raw = Object.keys(photo.metadata)
     .filter((source): source is `exif:${string}` => source.startsWith("exif:"))
@@ -127,12 +135,22 @@ export function photoOrientation(photo: PhotoAsset): "landscape" | "portrait" {
   return crop.width >= crop.height ? "landscape" : "portrait";
 }
 
+export function resolveLayerContent(layer: WatermarkLayer, photo: PhotoAsset) {
+  const valueFor = (key: string) => {
+    if (!metadataOptions.some(option => option.source === key && key !== "custom" && key !== "signatureImage") && !/^exif:[^{}|\r\n]{1,120}$/.test(key)) throw new Error(`未知文字参数：${key}`);
+    const source=key as MetadataKey;
+    return (isProfileSource(source)?undefined:photo.overrides?.[source]) ?? metadataValue(photo,source);
+  };
+  if(layer.source === "custom" && layer.textOptions?.variables) return expandTextPattern(layer.customValue,valueFor,layer.textOptions);
+  const override = isProfileSource(layer.source) ? undefined : layer.source === "custom" ? undefined : photo.overrides?.[layer.source];
+  const value = layer.source === "custom" ? layer.customValue : override ?? metadataValue(photo, layer.source);
+  if (!value?.trim()) return {text:layer.textOptions?.missing==='fallback'?layer.textOptions.fallback??'':'',issues:layer.textOptions?.missing==='error'?[`缺少参数：${layer.name}`]:[],missing:[layer.source]};
+  const text=layer.source === "capturedAt" ? formatCapturedAt(value) : value;
+  return {text,issues:text.replace(/\r\n?/g,"\n").split("\n").length>40?["文字最多支持 40 行"]:[],missing:[] as string[]};
+}
+
 export function resolveLayerText(layer: WatermarkLayer, photo: PhotoAsset): string {
-  if (layer.source === "custom") return layer.customValue;
-  const override = photo.overrides?.[layer.source];
-  const value = override ?? metadataValue(photo, layer.source);
-  if (!value?.trim()) return `未读取到${layer.name}`;
-  return layer.source === "capturedAt" ? formatCapturedAt(value) : value;
+  return resolveLayerContent(layer,photo).text;
 }
 
 export function calculateGeometry(photo: PhotoAsset, document: EditorDocument): CanvasGeometry {
@@ -146,11 +164,14 @@ export function calculateGeometry(photo: PhotoAsset, document: EditorDocument): 
   const rightExtra = document.regions.right.enabled ? document.regions.right.extra * 10 : 0;
   const topExtra = document.regions.top.enabled ? document.regions.top.extra * 10 : 0;
   const bottomExtra = document.regions.bottom.enabled ? document.regions.bottom.extra * 10 : 0;
-  const width = photoWidth + horizontal * 2 + leftExtra + rightExtra;
-  const height = photoHeight + vertical * 2 + topExtra + bottomExtra;
+  const baseWidth = photoWidth + horizontal * 2 + leftExtra + rightExtra;
+  const baseHeight = photoHeight + vertical * 2 + topExtra + bottomExtra;
+  const target=document.frame.canvasRatio;
+  const width=target?Math.max(baseWidth,baseHeight*target):baseWidth;
+  const height=target?Math.max(baseHeight,baseWidth/target):baseHeight;
   const photoRect: Rect = {
-    x: horizontal + leftExtra,
-    y: vertical + topExtra,
+    x: horizontal + leftExtra + (width-baseWidth)/2,
+    y: vertical + topExtra + (height-baseHeight)/2,
     width: photoWidth,
     height: photoHeight,
   };
@@ -184,7 +205,17 @@ export function layerPosition(layer: WatermarkLayer, geometry: CanvasGeometry) {
 
 export function nextLayer(source: WatermarkLayer["source"], index: number): WatermarkLayer {
   const option = metadataOptionForSource(source);
-  return layer(`layer-${Date.now()}-${index}`, option?.label ?? "文字", source, 0.5, 0.5, {
-    customValue: source === "custom" ? "双击或在右侧修改文字" : "",
-  });
+  return layer(`layer-${Date.now()}-${index}`, option?.label ?? "文字", source, 0.5, 0.5);
+}
+
+export function createCaptionDraft(layer: WatermarkLayer, design: EditorDocument): WatermarkLayer {
+  const region = (["bottom", "top"] as const).find(key => design.regions[key].enabled) ?? "canvas";
+  const neighbors = design.layers.filter(item => item.visible && item.region === region);
+  const text = neighbors.find(item => item.source !== "signatureImage");
+  const preferred = [0.12, 0.88, 0.5, 0.3, 0.7];
+  const x = preferred.find(x => neighbors.every(item => Math.abs(item.x - x) > 0.1)) ?? 0.5;
+  const rgb = design.frame.color.slice(1).match(/../g)?.map(value => parseInt(value, 16));
+  const light = rgb && design.frame.type === "solid" && (rgb[0]*0.299 + rgb[1]*0.587 + rgb[2]*0.114 > 155);
+  return { ...layer, region, x: neighbors.length ? x : 0.5, y: region === "canvas" ? 0.92 : 0.5,
+    color: text?.color ?? (light ? "#202122" : "#FFFFFF") };
 }

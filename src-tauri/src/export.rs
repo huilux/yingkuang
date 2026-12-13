@@ -1,5 +1,11 @@
-use crate::{ExifSnapshot, apply_orientation, read_exif};
+mod contact_sheet;
+use crate::{
+    ExifSnapshot, apply_orientation,
+    original::{self, Original},
+    read_exif,
+};
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+use base64::prelude::*;
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Pixel, Rgba, RgbaImage,
     codecs::{
@@ -35,6 +41,10 @@ pub struct ExportRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExportItem {
+    #[serde(default)]
+    source_revision: Option<String>,
+    #[serde(default)]
+    contact_sheet: Option<contact_sheet::ContactSheet>,
     path: String,
     document: EditorDocument,
     #[serde(default)]
@@ -43,6 +53,27 @@ struct ExportItem {
     output_suffix: Option<String>,
     #[serde(default)]
     crop: Option<PhotoCrop>,
+}
+
+impl ExportRequest {
+    // The public desktop boundary requires an inspected version for every
+    // real photo, including the children of a contact sheet. Synthetic page
+    // envelopes do not refer to an additional original.
+    fn check_revisions(&self) -> Result<(), String> {
+        for item in &self.items {
+            let originals = item.contact_sheet.as_ref().map_or_else(
+                || std::slice::from_ref(item),
+                |sheet| sheet.items.as_slice(),
+            );
+            if originals
+                .iter()
+                .any(|item| item.source_revision.as_deref().is_none_or(str::is_empty))
+            {
+                return Err("缺少原片版本信息，请重新载入照片并核对后再导出".into());
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -190,8 +221,16 @@ struct ExportSettings {
     directory: String,
     format: String,
     quality: u8,
+    #[serde(default)]
+    target_kb: Option<u32>,
+    #[serde(default)]
+    min_quality: Option<u8>,
     size: String,
     long_edge: u32,
+    #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
     #[serde(default)]
     no_upscale: bool,
     metadata: String,
@@ -209,6 +248,7 @@ fn default_png_compression() -> String {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EditorDocument {
+    version: u8,
     frame: FrameSettings,
     regions: Regions,
     layers: Vec<WatermarkLayer>,
@@ -226,6 +266,8 @@ struct FrameSettings {
     padding_y: f32,
     radius: f32,
     shadow: f32,
+    #[serde(default)]
+    canvas_ratio: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -288,6 +330,10 @@ pub struct ExportProgress {
     failed: usize,
     skipped: usize,
     stage: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outcome: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -316,6 +362,7 @@ pub struct ExportSummary {
 #[serde(rename_all = "camelCase")]
 pub struct ExportPreflight {
     ready: bool,
+    changed_sources: Vec<String>,
     total: usize,
     estimated_pixels: u64,
     largest_width: u32,
@@ -367,11 +414,19 @@ fn calculate_geometry(width: u32, height: u32, document: &EditorDocument) -> Geo
     } else {
         0.0
     };
-    let canvas_width = photo_width + horizontal * 2.0 + left_extra + right_extra;
-    let canvas_height = photo_height + vertical * 2.0 + top_extra + bottom_extra;
+    let base_width = photo_width + horizontal * 2.0 + left_extra + right_extra;
+    let base_height = photo_height + vertical * 2.0 + top_extra + bottom_extra;
+    let canvas_width = document
+        .frame
+        .canvas_ratio
+        .map_or(base_width, |ratio| base_width.max(base_height * ratio));
+    let canvas_height = document
+        .frame
+        .canvas_ratio
+        .map_or(base_height, |ratio| base_height.max(base_width / ratio));
     let photo = Rect {
-        x: horizontal + left_extra,
-        y: vertical + top_extra,
+        x: horizontal + left_extra + (canvas_width - base_width) / 2.0,
+        y: vertical + top_extra + (canvas_height - base_height) / 2.0,
         width: photo_width,
         height: photo_height,
     };
@@ -429,8 +484,26 @@ fn calculate_geometry(width: u32, height: u32, document: &EditorDocument) -> Geo
     }
 }
 
+fn output_geometry(
+    width: u32,
+    height: u32,
+    document: &EditorDocument,
+    settings: &ExportSettings,
+) -> Geometry {
+    if settings.size == "exact"
+        && let (Some(target_width), Some(target_height)) = (settings.width, settings.height)
+    {
+        let mut document = document.clone();
+        document.frame.canvas_ratio = Some(target_width as f32 / target_height.max(1) as f32);
+        return calculate_geometry(width, height, &document);
+    }
+    calculate_geometry(width, height, document)
+}
 fn output_scale(source_width: u32, geometry: &Geometry, settings: &ExportSettings) -> f32 {
     let original = source_width as f32 / geometry.photo.width;
+    if settings.size == "exact" {
+        return settings.width.unwrap_or(1) as f32 / geometry.width;
+    }
     if settings.size != "long-edge" {
         return original;
     }
@@ -448,7 +521,10 @@ fn output_dimensions(
     document: &EditorDocument,
     settings: &ExportSettings,
 ) -> (u32, u32) {
-    let geometry = calculate_geometry(width, height, document);
+    let geometry = output_geometry(width, height, document, settings);
+    if settings.size == "exact" {
+        return (settings.width.unwrap_or(0), settings.height.unwrap_or(0));
+    }
     let scale = output_scale(width, &geometry, settings);
     (
         (geometry.width * scale).round().max(1.0) as u32,
@@ -461,8 +537,26 @@ fn validate_export_settings(settings: &ExportSettings) -> Vec<String> {
     if !matches!(settings.format.as_str(), "jpeg" | "png") {
         errors.push("不支持的导出格式".to_owned());
     }
-    if !matches!(settings.size.as_str(), "original" | "long-edge") {
+    if let Some(target) = settings.target_kb {
+        if settings.format != "jpeg" || !(16..=100000).contains(&target) {
+            errors.push("JPEG 目标大小须为 16–100000 KiB 的整数".into());
+        }
+        let minimum = settings.min_quality.unwrap_or(40);
+        if minimum == 0 || minimum > 100 || minimum > settings.quality {
+            errors.push("JPEG 最低质量须在 1–100 之间，且不高于指定质量".into());
+        }
+    }
+    if !matches!(settings.size.as_str(), "original" | "long-edge" | "exact") {
         errors.push("不支持的成品尺寸模式".to_owned());
+    }
+    if settings.size == "exact"
+        && !settings.width.zip(settings.height).is_some_and(|(w, h)| {
+            (16..=30000).contains(&w)
+                && (16..=30000).contains(&h)
+                && (0.1..=10.0).contains(&(w as f64 / h as f64))
+        })
+    {
+        errors.push("精确宽高须为 16–30000 的整数，宽高比须在 1:10 至 10:1 之间".into());
     }
     if settings.size == "long-edge" && !(800..=30_000).contains(&settings.long_edge) {
         errors.push("成品长边须为 800–30000 之间的整数".to_owned());
@@ -506,13 +600,17 @@ fn validate_output_dimensions(width: u32, height: u32) -> Result<(), String> {
         || width as u64 * height as u64 > MAX_OUTPUT_PIXELS
     {
         return Err(format!(
-            "成品 {width} × {height} px 超出限制：单边最多 30000，像素总数最多 2.56 亿；请降低成品长边或边框尺寸"
+            "成品 {width} × {height} px（{} 像素）超出限制，单边最多 30000，像素总数最多 2.56 亿，请降低成品长边或边框尺寸",
+            u64::from(width) * u64::from(height)
         ));
     }
     Ok(())
 }
 
 fn validate_document(document: &EditorDocument) -> Result<(), String> {
+    if document.version != 1 {
+        return Err("不支持的编辑文档版本".into());
+    }
     let frame = &document.frame;
     let bounded = |value: f32, maximum: f32| value.is_finite() && (0.0..=maximum).contains(&value);
     let color = |value: &str| {
@@ -528,6 +626,9 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
         || !bounded(frame.padding_y, 100.0)
         || !bounded(frame.radius, 100.0)
         || !bounded(frame.shadow, 100.0)
+        || frame
+            .canvas_ratio
+            .is_some_and(|ratio| !ratio.is_finite() || !(0.1..=10.0).contains(&ratio))
     {
         return Err("边框参数超出支持范围，请检查模板".into());
     }
@@ -552,8 +653,10 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
             || !(1.0..=1000.0).contains(&layer.font_size)
             || !bounded(layer.opacity, 1.0)
             || !color(&layer.color)
-            || layer.custom_value.chars().count() > 2000
-            || layer.font_family.len() > 800
+            || layer.custom_value.encode_utf16().count() > 2000
+            || layer.font_family.encode_utf16().count() > 200
+            || layer.name.encode_utf16().count() > 120
+            || !matches!(layer.font_weight, 400 | 500 | 600 | 700)
             || !matches!(layer.rotation, -90 | 0 | 90)
             || !matches!(
                 layer.region.as_str(),
@@ -581,6 +684,11 @@ fn validate_export_request(request: &ExportRequest) -> Vec<String> {
         errors.push("当前范围没有可导出的本地照片".to_owned());
     }
     for item in &request.items {
+        if let Some(sheet) = &item.contact_sheet
+            && let Err(error) = contact_sheet::validate(sheet)
+        {
+            errors.push(error);
+        }
         if let Some(suffix) = &item.output_suffix {
             let mut settings = request.settings.clone();
             settings.suffix.clone_from(suffix);
@@ -605,8 +713,72 @@ fn validate_export_request(request: &ExportRequest) -> Vec<String> {
     errors
 }
 
+fn check_layer_sources(
+    item: &ExportItem,
+    exif: &ExifSnapshot,
+    fonts: &mut HashMap<String, FontArc>,
+) -> Result<(), String> {
+    for layer in item
+        .document
+        .layers
+        .iter()
+        .filter(|layer| layer.visible && region_enabled(&layer.region, &item.document.regions))
+    {
+        if layer.source == "signatureImage" {
+            let source = item
+                .overrides
+                .get("signatureImage")
+                .ok_or("未设置个人 PNG 签名")?;
+            decode_signature(source).map_err(|error| format!("{}：{error}", layer.name))?;
+            continue;
+        }
+        let text = resolve_text(layer, exif, &item.overrides);
+        if matches!(layer.source.as_str(), "profileName" | "profileCopyright") && text.is_none() {
+            return Err(format!("请先设置{}", layer.name));
+        }
+        let font = load_font(&layer.font_family, layer.font_weight, fonts)
+            .map_err(|error| format!("{}：{error}", layer.name))?;
+        if let Some(text) = text {
+            if text
+                .replace("\r\n", "\n")
+                .replace('\r', "\n")
+                .split('\n')
+                .count()
+                > 40
+            {
+                return Err("文字最多支持 40 行".into());
+            }
+            font_runs(&text, font, layer.font_weight, fonts)
+                .map_err(|error| format!("{}：{error}", layer.name))?;
+        }
+    }
+    Ok(())
+}
+
+fn inspect_export_source(
+    item: &ExportItem,
+    fonts: &mut HashMap<String, FontArc>,
+) -> Result<(u32, u32), String> {
+    validate_document(&item.document)?;
+    let path = Path::new(&item.path);
+    if !path.is_file() {
+        return Err("原图不存在或不可读取".into());
+    }
+    original::verify(path, item.source_revision.as_deref())?;
+    let exif = read_exif(path);
+    check_layer_sources(item, &exif, fonts)?;
+    let (mut width, mut height) =
+        image::image_dimensions(path).map_err(|e| format!("无法读取图片尺寸（{e}）"))?;
+    if matches!(exif.orientation, 5..=8) {
+        std::mem::swap(&mut width, &mut height);
+    }
+    let (_, _, width, height) = crop_rectangle(width, height, item.crop.as_ref())?;
+    Ok((width, height))
+}
+
 fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
     let mut errors = validate_export_request(request);
+    let mut changed_sources = Vec::new();
     let mut estimated_pixels = 0_u64;
     let mut largest_width = 0;
     let mut largest_height = 0;
@@ -637,29 +809,21 @@ fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
         } else {
             file_name
         };
-        if !path.is_file() {
-            errors.push(format!("{error_name}：原图不存在或不可读取"));
-            continue;
-        }
-        let exif = read_exif(path);
-        for layer in
-            item.document.layers.iter().filter(|layer| {
-                layer.visible && region_enabled(&layer.region, &item.document.regions)
-            })
-        {
-            let checked = load_font(&layer.font_family, layer.font_weight, &mut checked_fonts)
-                .and_then(|font| {
-                    if let Some(text) = resolve_text(layer, &exif, &item.overrides) {
-                        font_runs(&text, font, layer.font_weight, &mut checked_fonts).map(|_| ())
-                    } else {
-                        Ok(())
-                    }
-                });
-            if let Err(error) = checked {
-                errors.push(format!("{error_name}：{}：{error}", layer.name));
-                break;
+        let dimensions = if item.contact_sheet.is_some() {
+            contact_sheet::preflight(item, &mut checked_fonts)
+        } else {
+            inspect_export_source(item, &mut checked_fonts)
+        };
+        let (width, height) = match dimensions {
+            Ok(dimensions) => dimensions,
+            Err(error) => {
+                if item.contact_sheet.is_none() && error == original::CHANGED {
+                    changed_sources.push(item.path.clone());
+                }
+                errors.push(format!("{error_name}：{error}"));
+                continue;
             }
-        }
+        };
         let mut item_settings = request.settings.clone();
         if let Some(suffix) = &item.output_suffix {
             item_settings.suffix.clone_from(suffix);
@@ -674,25 +838,11 @@ fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
                 continue;
             }
         }
-        let (mut width, mut height) = match image::image_dimensions(path) {
-            Ok(dimensions) => dimensions,
-            Err(error) => {
-                errors.push(format!("{error_name}：无法读取图片尺寸（{error}）"));
-                continue;
-            }
+        let (output_width, output_height) = if item.contact_sheet.is_some() {
+            (width, height)
+        } else {
+            output_dimensions(width, height, &item.document, &request.settings)
         };
-        if matches!(exif.orientation, 5..=8) {
-            std::mem::swap(&mut width, &mut height);
-        }
-        let (_, _, width, height) = match crop_rectangle(width, height, item.crop.as_ref()) {
-            Ok(rect) => rect,
-            Err(error) => {
-                errors.push(format!("{error_name}：{error}"));
-                continue;
-            }
-        };
-        let (output_width, output_height) =
-            output_dimensions(width, height, &item.document, &request.settings);
         if let Err(error) = validate_output_dimensions(output_width, output_height) {
             errors.push(format!("{error_name}：{error}"));
         }
@@ -708,11 +858,12 @@ fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
     let largest_pixels = largest_width as u64 * largest_height as u64;
     if largest_pixels > 80_000_000 {
         warnings.push(format!(
-            "最大成品 {largest_width} × {largest_height} px，导出时会占用较多内存"
+            "最大成品 {largest_width} × {largest_height} px（{largest_pixels} 像素），导出时会占用较多内存"
         ));
     }
     ExportPreflight {
         ready: errors.is_empty(),
+        changed_sources,
         total: request.items.len(),
         estimated_pixels,
         largest_width,
@@ -736,8 +887,15 @@ fn parse_color(value: &str, alpha: u8) -> Rgba<u8> {
 }
 
 pub(crate) fn decode_color_managed(path: &Path, orientation: u32) -> Result<RgbaImage, String> {
-    let reader = ImageReader::open(path)
-        .map_err(|error| format!("无法打开图片：{error}"))?
+    let reader = ImageReader::open(path).map_err(|error| format!("无法打开图片：{error}"))?;
+    decode_reader(reader, orientation)
+}
+
+pub(crate) fn decode_reader<R: std::io::BufRead + std::io::Seek>(
+    reader: ImageReader<R>,
+    orientation: u32,
+) -> Result<RgbaImage, String> {
+    let reader = reader
         .with_guessed_format()
         .map_err(|error| format!("无法识别图片格式：{error}"))?;
     let mut decoder = reader
@@ -877,16 +1035,20 @@ fn make_blurred_background(
     );
     // SVG filters run in linearRGB. Blur premultiplied linear light and apply
     // brightness there, then return to sRGB before the dark overlay.
+    // The resized input has exactly 256 possible channel values. Evaluate the
+    // same transfer function once per value, with no quantization of the blur.
+    let channels: [f32; 256] = std::array::from_fn(|value| srgb_to_linear(value as u8));
     let linear = image::Rgba32FImage::from_fn(filled.width(), filled.height(), |x, y| {
         let pixel = filled.get_pixel(x, y);
         let alpha = pixel[3] as f32 / 255.0;
         Rgba([
-            srgb_to_linear(pixel[0]) * alpha,
-            srgb_to_linear(pixel[1]) * alpha,
-            srgb_to_linear(pixel[2]) * alpha,
+            channels[pixel[0] as usize] * alpha,
+            channels[pixel[1] as usize] * alpha,
+            channels[pixel[2] as usize] * alpha,
             alpha,
         ])
     });
+    drop(filled);
     let filtered = if small_blur >= 4.0 {
         imageops::fast_blur(&linear, small_blur)
     } else if small_blur > 0.0 {
@@ -1177,6 +1339,14 @@ fn draw_layers(
         if !layer.visible || !region_enabled(&layer.region, &item.document.regions) {
             continue;
         }
+        if layer.source == "signatureImage" {
+            let source = item
+                .overrides
+                .get("signatureImage")
+                .ok_or("未设置个人 PNG 签名")?;
+            draw_signature(canvas, layer, source, geometry, scale)?;
+            continue;
+        }
         let Some(text) = resolve_text(layer, exif, &item.overrides) else {
             continue;
         };
@@ -1195,23 +1365,30 @@ fn draw_layers(
         let font = load_font(&layer.font_family, layer.font_weight, fonts)
             .map_err(|error| format!("{}：{error}", layer.name))?;
         let font_scale = css_font_scale(&font, (layer.font_size * scale).max(1.0));
-        let (faces, runs) = font_runs(&text, font.clone(), layer.font_weight, fonts)
-            .map_err(|error| format!("{}：{error}", layer.name))?;
-        let run_sizes: Vec<_> = runs
-            .iter()
-            .map(|(text, index)| {
-                let face = &faces[*index];
-                let scale = css_font_scale(face, (layer.font_size * scale).max(1.0));
-                (scale, text_advance(face, scale, text))
-            })
-            .collect();
-        let text_width = (run_sizes
-            .iter()
-            .map(|(_, width)| *width)
-            .sum::<f32>()
-            .ceil() as u32)
-            .saturating_add(1);
-        let text_height = (layer.font_size * scale).max(1.0).ceil() as u32;
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let lines: Vec<_> = text.split('\n').collect();
+        if lines.len() > 40 {
+            return Err(format!("文字图层“{}”最多支持 40 行", layer.name));
+        }
+        let mut line_runs = Vec::new();
+        let mut maximum_width = 0.0_f32;
+        for line in lines {
+            let (faces, runs) = font_runs(line, font.clone(), layer.font_weight, fonts)
+                .map_err(|error| format!("{}：{error}", layer.name))?;
+            let sizes: Vec<_> = runs
+                .iter()
+                .map(|(text, index)| {
+                    let face = &faces[*index];
+                    let run_scale = css_font_scale(face, (layer.font_size * scale).max(1.0));
+                    (run_scale, text_advance(face, run_scale, text))
+                })
+                .collect();
+            maximum_width = maximum_width.max(sizes.iter().map(|(_, width)| *width).sum());
+            line_runs.push((faces, runs, sizes));
+        }
+        let text_width = (maximum_width.ceil() as u32).saturating_add(1);
+        let line_height = (layer.font_size * scale).max(1.0);
+        let text_height = (line_height * line_runs.len() as f32).ceil() as u32;
         let padding = (font_scale.y * 0.35).ceil() as u32 + 4;
         let width = text_width.checked_add(padding.saturating_mul(2));
         let height = text_height.checked_add(padding.saturating_mul(2));
@@ -1229,35 +1406,41 @@ fn draw_layers(
         }
         let mut text_image = RgbaImage::new(width, height);
         let color = parse_color(&layer.color, 255);
-        let mut cursor = padding as f32;
-        for ((text, index), (run_scale, width)) in runs.iter().zip(run_sizes) {
-            let face = &faces[*index];
-            let mut run_image = RgbaImage::new(width.ceil() as u32 + 1 + padding * 2, height);
-            draw_text_mut(
-                &mut run_image,
-                color,
-                padding as i32,
-                padding as i32,
-                run_scale,
-                face,
-                text,
-            );
-            if let Some(middle) = text_ink_middle(&run_image) {
-                let top = (padding as f32 + text_height as f32 / 2.0 - middle).round() as i64;
-                let opacity = layer.opacity.clamp(0.0, 1.0);
-                if opacity < 1.0 {
-                    for pixel in run_image.pixels_mut() {
-                        pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
-                    }
-                }
-                imageops::overlay(
-                    &mut text_image,
-                    &run_image,
-                    cursor.round() as i64 - padding as i64,
-                    top,
+        for (line_index, (faces, runs, sizes)) in line_runs.into_iter().enumerate() {
+            let mut cursor = padding as f32;
+            for ((text, index), (run_scale, advance)) in runs.iter().zip(sizes) {
+                let face = &faces[*index];
+                let mut run_image = RgbaImage::new(
+                    advance.ceil() as u32 + 1 + padding * 2,
+                    line_height.ceil() as u32 + padding * 2,
                 );
+                draw_text_mut(
+                    &mut run_image,
+                    color,
+                    padding as i32,
+                    padding as i32,
+                    run_scale,
+                    face,
+                    text,
+                );
+                if let Some(middle) = text_ink_middle(&run_image) {
+                    let top = (padding as f32 + (line_index as f32 + 0.5) * line_height - middle)
+                        .round() as i64;
+                    let opacity = layer.opacity.clamp(0.0, 1.0);
+                    if opacity < 1.0 {
+                        for pixel in run_image.pixels_mut() {
+                            pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
+                        }
+                    }
+                    imageops::overlay(
+                        &mut text_image,
+                        &run_image,
+                        cursor.round() as i64 - padding as i64,
+                        top,
+                    );
+                }
+                cursor += advance;
             }
-            cursor += width;
         }
         let text_image = match layer.rotation {
             90 => imageops::rotate90(&text_image),
@@ -1268,6 +1451,95 @@ fn draw_layers(
         let y = (center_y - text_image.height() as f32 / 2.0).round() as i64;
         imageops::overlay(canvas, &text_image, x, y);
     }
+    Ok(())
+}
+
+fn decode_signature(source: &str) -> Result<RgbaImage, String> {
+    if source.len() > 350_000 {
+        return Err("PNG 签名超过大小限制".into());
+    }
+    let encoded = source
+        .strip_prefix("data:image/png;base64,")
+        .ok_or("签名必须为 PNG 图片")?;
+    let bytes = BASE64_STANDARD
+        .decode(encoded)
+        .map_err(|_| "PNG 签名编码无效")?;
+    let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))
+        .map_err(|_| "PNG 签名无法解码")?;
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 || width > 2048 || height > 2048 {
+        return Err("PNG 签名长边最多 2048px".into());
+    }
+    DynamicImage::from_decoder(decoder)
+        .map(|image| image.to_rgba8())
+        .map_err(|_| "PNG 签名无法解码".into())
+}
+
+fn draw_signature(
+    canvas: &mut RgbaImage,
+    layer: &WatermarkLayer,
+    source: &str,
+    geometry: &Geometry,
+    scale: f32,
+) -> Result<(), String> {
+    let source = decode_signature(source)?;
+    let width = (layer.font_size * 10.0 * scale).round().max(1.0) as u32;
+    let height = (width as f64 * f64::from(source.height()) / f64::from(source.width()))
+        .round()
+        .max(1.0) as u32;
+    if width > 30000 || height > 30000 || u64::from(width) * u64::from(height) > MAX_TEXT_PIXELS {
+        return Err("图片签名过大，请减小签名宽度".into());
+    }
+    // Interpolate premultiplied alpha so transparent signatures have no dark fringe.
+    let mut image = RgbaImage::from_fn(width, height, |x, y| {
+        let sx = ((f64::from(x) + 0.5) * f64::from(source.width()) / f64::from(width) - 0.5)
+            .clamp(0.0, f64::from(source.width() - 1));
+        let sy = ((f64::from(y) + 0.5) * f64::from(source.height()) / f64::from(height) - 0.5)
+            .clamp(0.0, f64::from(source.height() - 1));
+        let (x0, y0) = (sx.floor() as u32, sy.floor() as u32);
+        let (fx, fy) = (sx - f64::from(x0), sy - f64::from(y0));
+        let mut channels = [0.0_f64; 4];
+        for (xx, yy, weight) in [
+            (x0, y0, (1.0 - fx) * (1.0 - fy)),
+            ((x0 + 1).min(source.width() - 1), y0, fx * (1.0 - fy)),
+            (x0, (y0 + 1).min(source.height() - 1), (1.0 - fx) * fy),
+            (
+                (x0 + 1).min(source.width() - 1),
+                (y0 + 1).min(source.height() - 1),
+                fx * fy,
+            ),
+        ] {
+            let pixel = source.get_pixel(xx, yy);
+            let alpha = f64::from(pixel[3]) * weight;
+            for channel in 0..3 {
+                channels[channel] += f64::from(pixel[channel]) * alpha;
+            }
+            channels[3] += alpha;
+        }
+        if channels[3] <= 0.0 {
+            return Rgba([0, 0, 0, 0]);
+        }
+        Rgba([
+            (channels[0] / channels[3]).round() as u8,
+            (channels[1] / channels[3]).round() as u8,
+            (channels[2] / channels[3]).round() as u8,
+            (channels[3] * f64::from(layer.opacity)).round() as u8,
+        ])
+    });
+    image = match layer.rotation {
+        90 => imageops::rotate90(&image),
+        -90 => imageops::rotate270(&image),
+        _ => image,
+    };
+    let bounds = geometry
+        .regions
+        .get(layer.region.as_str())
+        .unwrap_or(&geometry.regions["canvas"]);
+    let x =
+        ((bounds.x + bounds.width * layer.x) * scale - image.width() as f32 / 2.0).round() as i64;
+    let y =
+        ((bounds.y + bounds.height * layer.y) * scale - image.height() as f32 / 2.0).round() as i64;
+    imageops::overlay(canvas, &image, x, y);
     Ok(())
 }
 
@@ -1336,21 +1608,33 @@ fn render_item_with_renderer(
     renderer: &mut ExportRenderer,
 ) -> Result<(RgbaImage, u32, u32), String> {
     validate_document(&item.document)?;
-    let mut exif = read_exif(Path::new(&item.path));
-    let (mut width, mut height) = image::image_dimensions(&item.path)
-        .map_err(|error| format!("无法读取图片尺寸：{error}"))?;
+    if item.contact_sheet.is_some() {
+        return contact_sheet::render(item, settings, renderer);
+    }
+    let source = Original::open(Path::new(&item.path), item.source_revision.as_deref())?;
+    render_original(item, settings, renderer, source)
+}
+
+fn render_original(
+    item: &ExportItem,
+    settings: &ExportSettings,
+    renderer: &mut ExportRenderer,
+    source: Original,
+) -> Result<(RgbaImage, u32, u32), String> {
+    let mut exif = source.exif(Path::new(&item.path));
+    let (mut width, mut height) = source.dimensions()?;
     if matches!(exif.orientation, 5..=8) {
         std::mem::swap(&mut width, &mut height);
     }
     let (_, _, width, height) = crop_rectangle(width, height, item.crop.as_ref())?;
     let (output_width, output_height) = output_dimensions(width, height, &item.document, settings);
     validate_output_dimensions(output_width, output_height)?;
-    let source = decode_color_managed(Path::new(&item.path), exif.orientation)?;
+    let source = source.decode(exif.orientation)?;
     let (source_width, source_height) = source.dimensions();
     exif.dimensions = Some(format!("{source_width} × {source_height}"));
     let source = transform_photo(source, item.crop.as_ref())?;
     let (source_width, source_height) = source.dimensions();
-    let geometry = calculate_geometry(source_width, source_height, &item.document);
+    let geometry = output_geometry(source_width, source_height, &item.document, settings);
     let scale = output_scale(source_width, &geometry, settings);
     let canvas_width = (geometry.width * scale).round().max(1.0) as u32;
     let canvas_height = (geometry.height * scale).round().max(1.0) as u32;
@@ -1458,6 +1742,192 @@ fn path_occupied(path: &Path) -> Result<bool, String> {
     }
 }
 
+fn jpeg_bytes(
+    image: &DynamicImage,
+    quality: u8,
+    exif: &[u8],
+    profile: &[u8],
+) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut bytes, quality);
+    encoder
+        .set_exif_metadata(exif.to_vec())
+        .map_err(|e| format!("无法写入 EXIF：{e}"))?;
+    encoder
+        .set_icc_profile(profile.to_vec())
+        .map_err(|e| format!("无法写入 sRGB 色彩标识：{e}"))?;
+    encoder
+        .encode_image(image)
+        .map_err(|e| format!("JPEG 编码失败：{e}"))?;
+    Ok(bytes)
+}
+fn jpeg_for_settings(
+    image: &DynamicImage,
+    settings: &ExportSettings,
+    exif: &[u8],
+    profile: &[u8],
+) -> Result<(Vec<u8>, u8), String> {
+    let maximum = settings.quality.clamp(1, 100);
+    let upper = jpeg_bytes(image, maximum, exif, profile)?;
+    let Some(target) = settings.target_kb else {
+        return Ok((upper, maximum));
+    };
+    let target = target as usize * 1024;
+    if upper.len() <= target {
+        return Ok((upper, maximum));
+    }
+    drop(upper);
+    let minimum = settings.min_quality.unwrap_or(40).clamp(1, maximum);
+    let mut best = jpeg_bytes(image, minimum, exif, profile)?;
+    let mut quality = minimum;
+    if best.len() > target {
+        return Err(format!(
+            "最低质量 {minimum} 仍为 {:.1} KiB，超过目标 {:.1} KiB；请降低成品尺寸或提高目标大小",
+            best.len() as f64 / 1024.0,
+            target as f64 / 1024.0
+        ));
+    }
+    let mut low = minimum + 1;
+    let mut high = maximum.saturating_sub(1);
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let candidate = jpeg_bytes(image, middle, exif, profile)?;
+        if candidate.len() <= target {
+            best = candidate;
+            quality = middle;
+            low = middle + 1;
+        } else {
+            high = middle.saturating_sub(1);
+        }
+    }
+    Ok((best, quality))
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompressionPreview {
+    data_url: String,
+    before_data_url: String,
+    bytes: usize,
+    quality: u8,
+    width: u32,
+    height: u32,
+}
+fn png_preview(image: &RgbaImage) -> Result<String, String> {
+    let scale = (1600.0 / image.width() as f64)
+        .min(1600.0 / image.height() as f64)
+        .min(1.0);
+    let thumbnail = imageops::resize(
+        image,
+        (image.width() as f64 * scale).round().max(1.0) as u32,
+        (image.height() as f64 * scale).round().max(1.0) as u32,
+        FilterType::Triangle,
+    );
+    let mut data = Vec::new();
+    PngEncoder::new(&mut data)
+        .write_image(
+            thumbnail.as_raw(),
+            thumbnail.width(),
+            thumbnail.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        BASE64_STANDARD.encode(data)
+    ))
+}
+fn compression_preview(request: ExportRequest) -> Result<CompressionPreview, String> {
+    if request.items.len() != 1 || request.settings.format != "jpeg" {
+        return Err("压缩预览需要一张照片和 JPEG 格式".into());
+    }
+    let errors = validate_export_settings(&request.settings);
+    if !errors.is_empty() {
+        return Err(errors.join("；"));
+    }
+    let item = &request.items[0];
+    validate_document(&item.document)?;
+    if item.contact_sheet.is_some() {
+        return Err("压缩预览请选择单张照片".into());
+    }
+    let path = Path::new(&item.path);
+    let source = Original::open(path, item.source_revision.as_deref())?;
+    let exif = source.exif(path);
+    let (mut source_width, mut source_height) = source.dimensions()?;
+    if matches!(exif.orientation, 5..=8) {
+        std::mem::swap(&mut source_width, &mut source_height);
+    }
+    let (_, _, source_width, source_height) =
+        crop_rectangle(source_width, source_height, item.crop.as_ref())?;
+    let (output_width, output_height) = output_dimensions(
+        source_width,
+        source_height,
+        &item.document,
+        &request.settings,
+    );
+    if output_width as u64 * output_height as u64 > 64_000_000 {
+        return Err("压缩预览最多支持 6400 万像素，请降低成品尺寸后预览".into());
+    }
+    let metadata = (request.settings.metadata != "none").then(|| source.metadata());
+    let (image, width, height) = render_original(
+        item,
+        &request.settings,
+        &mut ExportRenderer::default(),
+        source,
+    )?;
+    let (exif, _) = encode_metadata(path, metadata, &request.settings, width, height)?;
+    let profile = Profile::new_srgb().icc().map_err(|e| e.to_string())?;
+    let before_data_url = png_preview(&image)?;
+    let rgb = DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(image).into_rgb8());
+    let (bytes, quality) = jpeg_for_settings(&rgb, &request.settings, &exif, &profile)?;
+    drop(rgb);
+    let decoded = image::load_from_memory(&bytes)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let data_url = png_preview(&decoded)?;
+    Ok(CompressionPreview {
+        data_url,
+        before_data_url,
+        bytes: bytes.len(),
+        quality,
+        width,
+        height,
+    })
+}
+#[tauri::command]
+pub async fn preview_jpeg(request: ExportRequest) -> Result<CompressionPreview, String> {
+    request.check_revisions()?;
+    if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("已有导出或压缩预览正在运行".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = ExportGuard;
+        compression_preview(request)
+    })
+    .await
+    .map_err(|e| format!("压缩预览任务异常结束：{e}"))?
+}
+
+#[tauri::command]
+pub async fn preview_contact_sheet(request: ExportRequest) -> Result<String, String> {
+    request.check_revisions()?;
+    if request.items.len() != 1 || request.items[0].contact_sheet.is_none() {
+        return Err("需要一页拼图内容".into());
+    }
+    if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("已有导出或预览正在运行".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = ExportGuard;
+        let item = &request.items[0];
+        contact_sheet::preflight(item, &mut HashMap::new())?;
+        let image =
+            contact_sheet::preview(item, &request.settings, &mut ExportRenderer::default())?;
+        png_preview(&image)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn encode_image(
     image: RgbaImage,
     path: &Path,
@@ -1501,34 +1971,53 @@ fn encode_image(
             )
             .map_err(|error| format!("PNG 编码失败：{error}"))?;
     } else {
-        let rgb = DynamicImage::ImageRgba8(image).into_rgb8();
-        let mut encoder =
-            JpegEncoder::new_with_quality(&mut writer, settings.quality.clamp(1, 100));
-        encoder
-            .set_exif_metadata(exif)
-            .map_err(|error| format!("无法写入 EXIF：{error}"))?;
-        encoder
-            .set_icc_profile(srgb_profile)
-            .map_err(|error| format!("无法写入 sRGB 色彩标识：{error}"))?;
-        encoder
-            .encode_image(&DynamicImage::ImageRgb8(rgb))
-            .map_err(|error| format!("JPEG 编码失败：{error}"))?;
+        let rgb = DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(image).into_rgb8());
+        if settings.target_kb.is_some() {
+            let (bytes, _) = jpeg_for_settings(&rgb, settings, &exif, &srgb_profile)?;
+            writer
+                .write_all(&bytes)
+                .map_err(|error| format!("JPEG 写入失败：{error}"))?;
+        } else {
+            let mut encoder =
+                JpegEncoder::new_with_quality(&mut writer, settings.quality.clamp(1, 100));
+            encoder
+                .set_exif_metadata(exif)
+                .map_err(|e| format!("无法写入 EXIF：{e}"))?;
+            encoder
+                .set_icc_profile(srgb_profile)
+                .map_err(|e| format!("无法写入 sRGB 色彩标识：{e}"))?;
+            encoder
+                .encode_image(&rgb)
+                .map_err(|e| format!("JPEG 编码失败：{e}"))?;
+        }
     }
     writer
         .flush()
         .map_err(|error| format!("无法写入输出文件：{error}"))
 }
 
+#[cfg(test)]
 fn prepare_metadata(
     input: &Path,
     settings: &ExportSettings,
     width: u32,
     height: u32,
 ) -> Result<(Vec<u8>, Option<String>), String> {
-    if settings.metadata == "none" {
+    let source = (settings.metadata != "none").then(|| Metadata::new_from_path(input));
+    encode_metadata(input, source, settings, width, height)
+}
+
+fn encode_metadata(
+    input: &Path,
+    source: Option<std::io::Result<Metadata>>,
+    settings: &ExportSettings,
+    width: u32,
+    height: u32,
+) -> Result<(Vec<u8>, Option<String>), String> {
+    let Some(source) = source else {
         return Ok((Vec::new(), None));
-    }
-    let original = match Metadata::new_from_path(input) {
+    };
+    let original = match source {
         Ok(metadata) => metadata,
         Err(error) => {
             return Ok((
@@ -1622,9 +2111,17 @@ fn export_one_with_renderer(
         .map_err(|error| format!("无法创建临时文件：{error}"))?
         .into_temp_path();
     on_stage("rendering");
-    let (image, width, height) = render_item_with_renderer(item, settings, renderer)?;
+    let (rendered, metadata) = if item.contact_sheet.is_some() {
+        (render_item_with_renderer(item, settings, renderer)?, None)
+    } else {
+        validate_document(&item.document)?;
+        let source = Original::open(input, item.source_revision.as_deref())?;
+        let metadata = (settings.metadata != "none").then(|| source.metadata());
+        (render_original(item, settings, renderer, source)?, metadata)
+    };
+    let (image, width, height) = rendered;
     on_stage("metadata");
-    let (exif, warning) = prepare_metadata(input, settings, width, height)?;
+    let (exif, warning) = encode_metadata(input, metadata, settings, width, height)?;
     on_stage("encoding");
     encode_image(image, &temp, settings, exif)?;
     let warnings = warning.into_iter().collect();
@@ -1692,33 +2189,43 @@ fn run_export_with_progress(
             failed,
             skipped,
             stage: "preparing".to_owned(),
+            outcome: None,
+            run_id: None,
         });
-        match export_one_with_renderer(item, &request.settings, &mut renderer, |stage| {
-            progress(ExportProgress {
-                current: index + 1,
-                completed: index,
-                total,
-                file_name: file_name.clone(),
-                succeeded,
-                failed,
-                skipped,
-                stage: stage.to_owned(),
-            });
-        }) {
-            Ok(Some((_path, item_warnings))) => {
-                succeeded += 1;
-                warnings.extend(item_warnings);
-            }
-            Ok(None) => skipped += 1,
-            Err(reason) => {
-                failed += 1;
-                failures.push(ExportFailure {
+        let outcome =
+            match export_one_with_renderer(item, &request.settings, &mut renderer, |stage| {
+                progress(ExportProgress {
+                    current: index + 1,
+                    completed: index,
+                    total,
                     file_name: file_name.clone(),
-                    path: item.path.clone(),
-                    reason,
+                    succeeded,
+                    failed,
+                    skipped,
+                    stage: stage.to_owned(),
+                    outcome: None,
+                    run_id: None,
                 });
-            }
-        }
+            }) {
+                Ok(Some((_path, item_warnings))) => {
+                    succeeded += 1;
+                    warnings.extend(item_warnings);
+                    "succeeded"
+                }
+                Ok(None) => {
+                    skipped += 1;
+                    "skipped"
+                }
+                Err(reason) => {
+                    failed += 1;
+                    failures.push(ExportFailure {
+                        file_name: file_name.clone(),
+                        path: item.path.clone(),
+                        reason,
+                    });
+                    "failed"
+                }
+            };
         progress(ExportProgress {
             current: index + 1,
             completed: index + 1,
@@ -1728,6 +2235,8 @@ fn run_export_with_progress(
             failed,
             skipped,
             stage: "completed-item".to_owned(),
+            outcome: Some(outcome),
+            run_id: None,
         });
     }
     warnings.sort();
@@ -1747,6 +2256,7 @@ fn run_export_with_progress(
 
 #[tauri::command]
 pub async fn preflight_export(request: ExportRequest) -> Result<ExportPreflight, String> {
+    request.check_revisions()?;
     tauri::async_runtime::spawn_blocking(move || preflight_export_sync(&request))
         .await
         .map_err(|error| format!("导出预检异常结束：{error}"))
@@ -1756,7 +2266,9 @@ pub async fn preflight_export(request: ExportRequest) -> Result<ExportPreflight,
 pub async fn export_images(
     app: AppHandle,
     request: ExportRequest,
+    run_id: Option<String>,
 ) -> Result<ExportSummary, String> {
+    request.check_revisions()?;
     if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
         return Err("已有导出任务正在运行".to_owned());
     }
@@ -1764,7 +2276,8 @@ pub async fn export_images(
     tauri::async_runtime::spawn_blocking(move || {
         // The blocking worker can outlive the awaiting IPC future.
         let _guard = ExportGuard;
-        run_export_with_progress(request, &CANCEL_EXPORT, |progress| {
+        run_export_with_progress(request, &CANCEL_EXPORT, |mut progress| {
+            progress.run_id = run_id.clone();
             emit_progress(&app, progress)
         })
     })
@@ -1782,6 +2295,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_render_contract_matches_frontend_acceptance_cases() {
+        let catalog: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/data/builtin-templates.json")).unwrap();
+        let cases: serde_json::Value = serde_json::from_str(include_str!(
+            "../../scripts/fixtures/render-document-contract.json"
+        ))
+        .unwrap();
+        for case in cases.as_array().unwrap() {
+            let mut document = catalog["templates"][0]["layouts"]["landscape"].clone();
+            document["frame"]["canvasRatio"] = serde_json::json!(1);
+            let mut value = case["value"].clone();
+            if let Some(count) = case["repeat"].as_u64() {
+                value = value.as_str().unwrap().repeat(count as usize).into();
+            }
+            *document
+                .pointer_mut(case["path"].as_str().unwrap())
+                .unwrap() = value;
+            assert_eq!(
+                validate_template_document(&document).is_ok(),
+                case["valid"].as_bool().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn missing_metadata_and_empty_overrides_paint_no_placeholder_pixels() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("no-exif.png");
+        RgbaImage::from_pixel(80, 60, Rgba([120, 80, 40, 255]))
+            .save(&input)
+            .unwrap();
+        let mut item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
+            path: input.to_string_lossy().into_owned(),
+            document: test_document(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let settings = ExportSettings {
+            size: "original".into(),
+            ..test_settings(root.path())
+        };
+        let blank = render_item(&item, &settings).unwrap().0;
+        item.document.layers = vec![test_layer("lens"), test_layer("iso")];
+        assert_eq!(render_item(&item, &settings).unwrap().0, blank);
+        item.overrides.insert("iso".into(), "   ".into());
+        assert_eq!(render_item(&item, &settings).unwrap().0, blank);
+    }
+
+    #[test]
     fn queue_continues_after_failure_and_reports_exact_progress() {
         let root = tempfile::tempdir().unwrap();
         let input = root.path().join("good.png");
@@ -1789,6 +2356,8 @@ mod tests {
             .save(&input)
             .unwrap();
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: input.to_string_lossy().into_owned(),
             document: test_document(),
             overrides: HashMap::new(),
@@ -1799,6 +2368,8 @@ mod tests {
             items: vec![
                 item.clone(),
                 ExportItem {
+                    source_revision: None,
+                    contact_sheet: None,
                     path: root
                         .path()
                         .join("missing.png")
@@ -1817,7 +2388,7 @@ mod tests {
         };
         let mut events = Vec::new();
         let started = Instant::now();
-        let summary = run_export_with_progress(request, &AtomicBool::new(false), |event| {
+        let summary = run_export_with_progress(request.clone(), &AtomicBool::new(false), |event| {
             if events.is_empty() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -1841,6 +2412,14 @@ mod tests {
             events
                 .iter()
                 .filter(|event| event.stage == "completed-item")
+                .map(|event| event.outcome.unwrap())
+                .collect::<Vec<_>>(),
+            vec!["succeeded", "failed", "succeeded"]
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.stage == "completed-item")
                 .map(|event| event.completed)
                 .collect::<Vec<_>>(),
             vec![1, 2, 3]
@@ -1853,6 +2432,16 @@ mod tests {
             (2, 1)
         );
         assert!(root.path().join("good-frame-2.png").is_file());
+        let mut skipped_request = request;
+        skipped_request.settings.collision = "skip".into();
+        let mut outcomes = Vec::new();
+        run_export_with_progress(skipped_request, &AtomicBool::new(false), |event| {
+            if let Some(outcome) = event.outcome {
+                outcomes.push(outcome);
+            }
+        })
+        .unwrap();
+        assert_eq!(outcomes, vec!["skipped", "failed", "skipped"]);
     }
 
     #[test]
@@ -1862,6 +2451,8 @@ mod tests {
             let input = root.path().join("photo.png");
             RgbaImage::new(24, 16).save(&input).unwrap();
             let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -1900,6 +2491,8 @@ mod tests {
         let output = root.path().join("photo-frame.png");
         std::os::unix::fs::symlink(root.path().join("missing-target"), &output).unwrap();
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: input.to_string_lossy().into_owned(),
             document: test_document(),
             overrides: HashMap::new(),
@@ -1925,6 +2518,8 @@ mod tests {
         document.layers.push(layer);
         let geometry = calculate_geometry(1000, 1000, &document);
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: String::new(),
             document,
             overrides: HashMap::new(),
@@ -1944,11 +2539,54 @@ mod tests {
     }
 
     #[test]
+    fn multiline_normalizes_line_endings_and_rejects_excessive_lines() {
+        let render = |text: &str| {
+            let mut document = test_document();
+            let mut layer = test_layer("custom");
+            layer.custom_value = text.into();
+            layer.region = "canvas".into();
+            document.layers = vec![layer];
+            let geometry = calculate_geometry(600, 400, &document);
+            let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
+                path: String::new(),
+                document,
+                overrides: HashMap::new(),
+                output_suffix: None,
+                crop: None,
+            };
+            let mut image =
+                RgbaImage::new(geometry.width.ceil() as u32, geometry.height.ceil() as u32);
+            draw_layers(
+                &mut image,
+                &item,
+                &ExifSnapshot::default(),
+                &geometry,
+                1.0,
+                &mut HashMap::new(),
+            )
+            .map(|_| image)
+        };
+        let lf = render("Camera A\nISO100").unwrap();
+        assert!(lf == render("Camera A\r\nISO100").unwrap());
+        assert!(lf == render("Camera A\rISO100").unwrap());
+        assert!(lf != render("Camera A ISO100").unwrap());
+        assert!(
+            render(&vec!["A"; 41].join("\n"))
+                .unwrap_err()
+                .contains("40 行")
+        );
+    }
+
+    #[test]
     fn rendering_rejects_pixel_budget_without_relying_on_preflight() {
         let root = tempfile::tempdir().unwrap();
         let input = root.path().join("square.png");
         RgbaImage::new(100, 100).save(&input).unwrap();
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: input.to_string_lossy().into_owned(),
             document: test_document(),
             overrides: HashMap::new(),
@@ -1972,6 +2610,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut request = ExportRequest {
             items: vec![ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: "photo.png".into(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -2002,6 +2642,8 @@ mod tests {
         RgbaImage::new(100, 100).save(&input).unwrap();
         let request = ExportRequest {
             items: vec![ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -2030,6 +2672,8 @@ mod tests {
                 .save(&input)
                 .unwrap();
             let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -2280,6 +2924,26 @@ mod tests {
             }
         });
         source.save(root.join("source.png")).unwrap();
+        let fixed_item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
+            path: root.join("source.png").to_string_lossy().into_owned(),
+            document: test_document(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let fixed_settings = ExportSettings {
+            size: "exact".into(),
+            width: Some(448),
+            height: Some(560),
+            ..test_settings(&root)
+        };
+        render_item(&fixed_item, &fixed_settings)
+            .unwrap()
+            .0
+            .save(root.join("fixed_canvas.png"))
+            .unwrap();
         make_blurred_background(&source, 680, 580, 32.0, 75.0, Rgba([255, 255, 255, 255]))
             .save(root.join("background.png"))
             .unwrap();
@@ -2333,6 +2997,42 @@ mod tests {
                 },
             )]),
         };
+        let png_signature = test_signature_image();
+        png_signature
+            .save(root.join("png_signature_source.png"))
+            .unwrap();
+        let signature_url = signature_data_url(&png_signature);
+        for rotation in [-90, 0, 90] {
+            let mut layer = test_layer("signatureImage");
+            layer.region = "canvas".into();
+            layer.font_size = 20.0;
+            layer.rotation = rotation;
+            layer.opacity = 0.65;
+            let mut document = test_document();
+            document.layers.push(layer);
+            let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
+                path: String::new(),
+                document,
+                overrides: HashMap::from([("signatureImage".into(), signature_url.clone())]),
+                output_suffix: None,
+                crop: None,
+            };
+            let mut canvas = RgbaImage::new(600, 400);
+            draw_layers(
+                &mut canvas,
+                &item,
+                &ExifSnapshot::default(),
+                &text_geometry,
+                1.0,
+                &mut HashMap::new(),
+            )
+            .unwrap();
+            canvas
+                .save(root.join(format!("png_signature_{rotation}.png")))
+                .unwrap();
+        }
         let mut text_document = test_document();
         text_document.layers.push(WatermarkLayer {
             name: "文字度量".to_owned(),
@@ -2351,6 +3051,8 @@ mod tests {
         });
         let mut text_canvas = RgbaImage::new(600, 400);
         let text_item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: String::new(),
             document: text_document,
             overrides: HashMap::new(),
@@ -2367,6 +3069,28 @@ mod tests {
         )
         .unwrap();
         text_canvas.save(root.join("text.png")).unwrap();
+        for rotation in [-90, 0, 90] {
+            let mut item = text_item.clone();
+            let layer = &mut item.document.layers[0];
+            layer.custom_value = "Camera A\n名字 50mm\nISO100".into();
+            layer.font_family = "Space Mono".into();
+            layer.font_size = 32.0;
+            layer.rotation = rotation;
+            let mut canvas = RgbaImage::new(600, 400);
+            draw_layers(
+                &mut canvas,
+                &item,
+                &ExifSnapshot::default(),
+                &text_geometry,
+                1.0,
+                &mut HashMap::new(),
+            )
+            .unwrap();
+            canvas
+                .save(root.join(format!("multiline_{rotation}.png")))
+                .unwrap();
+        }
+
         for (name, family, weight) in [
             ("retired_sans", "DejaVu Sans, sans-serif", 400),
             ("system_mono", "monospace", 400),
@@ -2489,6 +3213,8 @@ mod tests {
         let mut rotated_document = text_item.document.clone();
         rotated_document.layers[0].rotation = 90;
         let rotated_item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: String::new(),
             document: rotated_document,
             overrides: HashMap::new(),
@@ -2521,6 +3247,8 @@ mod tests {
             document.frame.radius = 10.0;
             document.frame.shadow = 32.0;
             let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: path.into(),
                 document,
                 overrides: HashMap::new(),
@@ -2531,8 +3259,12 @@ mod tests {
                 directory: root.to_string_lossy().into_owned(),
                 format: "png".into(),
                 quality: 92,
+                target_kb: None,
+                min_quality: None,
                 size: "long-edge".into(),
                 long_edge: 1580,
+                width: None,
+                height: None,
                 no_upscale: false,
                 metadata: "none".into(),
                 include_gps: false,
@@ -2608,6 +3340,8 @@ mod tests {
         document.layers.push(layer);
         let geometry = calculate_geometry(1200, 400, &document);
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: String::new(),
             document,
             overrides: HashMap::new(),
@@ -2656,6 +3390,8 @@ mod tests {
                 document.layers.push(layer);
                 let geometry = calculate_geometry(600, 400, &document);
                 let item = ExportItem {
+                    source_revision: None,
+                    contact_sheet: None,
                     path: String::new(),
                     document,
                     overrides: HashMap::new(),
@@ -2727,6 +3463,8 @@ mod tests {
         document.layers.push(layer);
         let request = ExportRequest {
             items: vec![ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document,
                 overrides: HashMap::new(),
@@ -2759,6 +3497,8 @@ mod tests {
         );
         document.layers.push(layer);
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: input.to_string_lossy().into_owned(),
             document,
             overrides: HashMap::new(),
@@ -2782,6 +3522,7 @@ mod tests {
 
     fn test_document() -> EditorDocument {
         EditorDocument {
+            version: 1,
             frame: FrameSettings {
                 frame_type: "solid".to_owned(),
                 color: "#ffffff".to_owned(),
@@ -2791,6 +3532,7 @@ mod tests {
                 padding_y: 4.0,
                 radius: 0.0,
                 shadow: 0.0,
+                canvas_ratio: None,
             },
             regions: Regions {
                 top: RegionSettings {
@@ -2832,13 +3574,134 @@ mod tests {
         }
     }
 
+    fn test_signature_image() -> RgbaImage {
+        RgbaImage::from_fn(80, 32, |x, y| {
+            if (8..72).contains(&x) && (8..24).contains(&y) {
+                Rgba([40, 80, 160, 200])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        })
+    }
+
+    fn signature_data_url(image: &RgbaImage) -> String {
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes)
+            .write_image(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes))
+    }
+
+    #[test]
+    fn png_signature_preserves_alpha_center_rotation_and_requires_no_font() {
+        let mut document = test_document();
+        let mut layer = test_layer("signatureImage");
+        layer.region = "canvas".into();
+        layer.font_size = 20.0;
+        layer.opacity = 0.5;
+        layer.font_family = "MissingFont".into();
+        document.layers.push(layer);
+        let geometry = calculate_geometry(600, 400, &document);
+        let source = signature_data_url(&test_signature_image());
+        for rotation in [-90, 0, 90] {
+            document.layers[0].rotation = rotation;
+            let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
+                path: String::new(),
+                document: document.clone(),
+                overrides: HashMap::from([("signatureImage".into(), source.clone())]),
+                output_suffix: None,
+                crop: None,
+            };
+            let mut canvas = RgbaImage::new(geometry.width as u32, geometry.height as u32);
+            let mut fonts = HashMap::new();
+            draw_layers(
+                &mut canvas,
+                &item,
+                &ExifSnapshot::default(),
+                &geometry,
+                1.0,
+                &mut fonts,
+            )
+            .unwrap();
+            assert!(fonts.is_empty());
+            let center = canvas.get_pixel(
+                (geometry.width / 2.0) as u32,
+                (geometry.height / 2.0) as u32,
+            );
+            assert_eq!(center.0, [40, 80, 160, 100]);
+            assert_eq!(canvas.get_pixel(0, 0)[3], 0);
+            let ink: Vec<_> = canvas
+                .enumerate_pixels()
+                .filter(|(_, _, pixel)| pixel[3] > 0)
+                .map(|(x, y, _)| (x, y))
+                .collect();
+            let width = ink.iter().map(|point| point.0).max().unwrap()
+                - ink.iter().map(|point| point.0).min().unwrap();
+            let height = ink.iter().map(|point| point.1).max().unwrap()
+                - ink.iter().map(|point| point.1).min().unwrap();
+            assert_eq!(width > height, rotation == 0);
+        }
+        assert!(decode_signature("data:image/png;base64,AAAA").is_err());
+        assert!(decode_signature("https://example.invalid/signature.png").is_err());
+        assert!(decode_signature(&signature_data_url(&RgbaImage::new(2049, 1))).is_err());
+    }
+
+    #[test]
+    fn profile_preflight_rejects_missing_fields_and_accepts_frozen_signature_data() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("photo.png");
+        RgbaImage::new(600, 400).save(&input).unwrap();
+        let mut document = test_document();
+        document.layers = vec![test_layer("profileName"), test_layer("signatureImage")];
+        document.layers[1].font_family = "MissingFont".into();
+        let mut request = ExportRequest {
+            settings: test_settings(root.path()),
+            items: vec![ExportItem {
+                source_revision: None,
+                contact_sheet: None,
+                path: input.to_string_lossy().into_owned(),
+                document,
+                overrides: HashMap::new(),
+                output_suffix: None,
+                crop: None,
+            }],
+        };
+        assert!(!preflight_export_sync(&request).ready);
+        request.items[0].overrides = HashMap::from([
+            ("profileName".into(), "Ada 123".into()),
+            (
+                "signatureImage".into(),
+                signature_data_url(&test_signature_image()),
+            ),
+        ]);
+        let report = preflight_export_sync(&request);
+        assert!(report.ready, "{:?}", report.errors);
+        assert!(render_item(&request.items[0], &request.settings).is_ok());
+        request.items[0]
+            .overrides
+            .insert("signatureImage".into(), "data:image/png;base64,AAAA".into());
+        assert!(!preflight_export_sync(&request).ready);
+        assert!(render_item(&request.items[0], &request.settings).is_err());
+    }
+
     fn test_settings(directory: &Path) -> ExportSettings {
         ExportSettings {
             directory: directory.to_string_lossy().into_owned(),
             format: "jpeg".to_owned(),
             quality: 92,
+            target_kb: None,
+            min_quality: None,
             size: "long-edge".to_owned(),
             long_edge: 1200,
+            width: None,
+            height: None,
             no_upscale: false,
             metadata: "none".to_owned(),
             include_gps: false,
@@ -2846,6 +3709,693 @@ mod tests {
             collision: "number".to_owned(),
             png_compression: "standard".to_owned(),
         }
+    }
+
+    #[test]
+    fn a_changed_original_stops_preflight_preview_and_retry_but_not_other_queued_photos() {
+        let root = tempfile::tempdir().unwrap();
+        let path = crate::test_fixtures::jpeg_with_exif(root.path());
+        let unchanged = root.path().join("other.jpg");
+        fs::copy(&path, &unchanged).unwrap();
+        let before = fs::metadata(&path).unwrap().modified().unwrap();
+        let source = crate::inspect_image_uncached(path.clone()).unwrap();
+        let item = ExportItem {
+            path: source.path.clone(),
+            source_revision: Some(source.source_revision),
+            document: test_document(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+            contact_sheet: None,
+        };
+        let settings = test_settings(root.path());
+        let mut request = ExportRequest {
+            items: vec![item.clone()],
+            settings: settings.clone(),
+        };
+        request.check_revisions().unwrap();
+        request.items[0].source_revision = None;
+        assert!(request.check_revisions().is_err());
+        request.items[0] = item.clone();
+        assert!(preflight_export_sync(&request).ready);
+        let mut bytes = fs::read(&path).unwrap();
+        let field = b"FixtureCamera";
+        let offset = bytes
+            .windows(field.len())
+            .position(|part| part == field)
+            .unwrap();
+        bytes[offset..offset + field.len()].copy_from_slice(b"ChangedCamera");
+        fs::write(&path, &bytes).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(before)
+            .unwrap();
+        let check = preflight_export_sync(&request);
+        assert!(!check.ready);
+        assert_eq!(check.changed_sources, std::slice::from_ref(&source.path));
+        assert!(
+            compression_preview(request)
+                .err()
+                .unwrap()
+                .contains(original::CHANGED)
+        );
+        let batch = ExportRequest {
+            items: vec![
+                item.clone(),
+                ExportItem {
+                    path: unchanged.to_string_lossy().into_owned(),
+                    ..item.clone()
+                },
+            ],
+            settings: settings.clone(),
+        };
+        let summary = run_export_with_progress(batch, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!((summary.failed, summary.succeeded), (1, 1));
+        assert_eq!(summary.failures[0].path, source.path);
+        assert!(summary.failures[0].reason.contains(original::CHANGED));
+        assert!(export_one(&item, &settings).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(fs::read_dir(root.path()).unwrap().flatten().all(|entry| {
+            !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".yingkuang-part-")
+        }));
+    }
+
+    #[test]
+    fn collage_feature_uses_each_explicit_cell_and_retains_the_grid_limits() {
+        let root = tempfile::tempdir().unwrap();
+        let mut sources = Vec::new();
+        for (i, color) in [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
+            .into_iter()
+            .enumerate()
+        {
+            let path = root.path().join(format!("feature-{i}.png"));
+            RgbaImage::from_pixel(240, 160, Rgba(color))
+                .save(&path)
+                .unwrap();
+            sources.push(ExportItem {
+                path: path.to_string_lossy().into_owned(),
+                document: test_document(),
+                overrides: HashMap::new(),
+                source_revision: None,
+                output_suffix: None,
+                crop: None,
+                contact_sheet: None,
+            });
+        }
+        // The first photo spans the lead area. The other two fill one narrow
+        // column on the right and one short row at the bottom.
+        let cell = |left: u32, top: u32, width: u32, height: u32| {
+            serde_json::json!({
+                "left":left,"top":top,"width":width,"height":height,"x":0.5,"y":0.5,"zoom":1,"fit":"cover"
+            })
+        };
+        let mut layout = serde_json::json!({
+            "columns":1,"rows":1,"width":600,"height":400,"margin":0,"gap":0,
+            "useTemplate":false,"caption":false,"background":"#ffffff",
+            "cells":[cell(0,0,372,248),cell(372,0,228,248),cell(0,248,600,152)]
+        });
+        let mut sheet = contact_sheet::ContactSheet {
+            layout: serde_json::from_value(layout.clone()).unwrap(),
+            items: sources.clone(),
+            start_index: 0,
+        };
+        let item = ExportItem {
+            contact_sheet: Some(sheet.clone()),
+            ..sources[0].clone()
+        };
+        assert_eq!(
+            contact_sheet::preflight(&item, &mut HashMap::new()).unwrap(),
+            (600, 400)
+        );
+        let image = render_item(&item, &test_settings(root.path())).unwrap().0;
+        assert_eq!(image.get_pixel(160, 100).0, [255, 0, 0, 255]);
+        assert_eq!(image.get_pixel(450, 100).0, [0, 255, 0, 255]);
+        assert_eq!(image.get_pixel(300, 300).0, [0, 0, 255, 255]);
+        layout["cells"][1]["left"] = 371.into();
+        sheet.layout = serde_json::from_value(layout.clone()).unwrap();
+        assert!(contact_sheet::validate(&sheet).is_err());
+        layout["cells"] = serde_json::json!([]);
+        sheet.layout = serde_json::from_value(layout.clone()).unwrap();
+        assert!(contact_sheet::validate(&sheet).is_err());
+        layout["width"] = 3700.into();
+        layout["cells"] = (0..37).map(|i| cell(i * 100, 0, 100, 400)).collect();
+        sheet.layout = serde_json::from_value(layout).unwrap();
+        sheet.items = vec![sources[0].clone(); 37];
+        assert!(contact_sheet::validate(&sheet).is_err());
+    }
+
+    #[test]
+    fn collage_crops_each_source_before_composing_and_draws_page_marks_once() {
+        let root = tempfile::tempdir().unwrap();
+        let mut children = Vec::new();
+        for index in 0..2 {
+            let path = root.path().join(format!("tile-{index}.png"));
+            RgbaImage::from_fn(1200, 400, |x, _| {
+                Rgba(if x < 400 {
+                    [255, 0, 0, 255]
+                } else if x < 800 {
+                    [0, 255, 0, 255]
+                } else {
+                    [0, 0, 255, 255]
+                })
+            })
+            .save(&path)
+            .unwrap();
+            children.push(ExportItem {
+                path: path.to_string_lossy().into_owned(),
+                document: test_document(),
+                overrides: HashMap::new(),
+                source_revision: None,
+                output_suffix: None,
+                crop: None,
+                contact_sheet: None,
+            });
+        }
+        let settings = ExportSettings {
+            format: "png".to_owned(),
+            size: "original".to_owned(),
+            ..test_settings(root.path())
+        };
+        let layout = serde_json::json!({
+          "width":800,"height":800,"rows":1,"columns":2,"margin":0,"gap":0,"background":"#ffffff",
+          "caption":false,"useTemplate":false,"fit":"cover","overlay":true,
+          "cells":[
+            {"left":0,"top":0,"width":450,"height":800,"x":0,"y":0.5,"zoom":1,"fit":"cover"},
+            {"left":450,"top":0,"width":350,"height":800,"x":1,"y":0.5,"zoom":2,"fit":"cover"}
+          ]
+        });
+        let page = ExportItem {
+            contact_sheet: Some(contact_sheet::ContactSheet {
+                layout: serde_json::from_value(layout.clone()).unwrap(),
+                items: children.clone(),
+                start_index: 0,
+            }),
+            ..children[0].clone()
+        };
+        let before = fs::read(&page.path).unwrap();
+        let mut adaptive = page.clone();
+        let mut source_layout = layout.clone();
+        source_layout["columns"] = 1.into();
+        source_layout["sourceLayout"] = "horizontal".into();
+        adaptive.contact_sheet.as_mut().unwrap().layout =
+            serde_json::from_value(source_layout.clone()).unwrap();
+        let pixels = render_item(&adaptive, &settings).unwrap().0;
+        assert_eq!(pixels.get_pixel(435, 215).0, [255, 0, 0, 255]);
+        assert_eq!(pixels.get_pixel(456, 215).0, [0, 0, 255, 255]);
+        let mut wide = source_layout.clone();
+        wide["width"] = 6000.into();
+        wide["height"] = 1000.into();
+        wide["caption"] = true.into();
+        for i in 0..2 {
+            wide["cells"][i]["left"] = (i * 3000).into();
+            wide["cells"][i]["width"] = 3000.into();
+            wide["cells"][i]["height"] = 1000.into();
+        }
+        adaptive.contact_sheet.as_mut().unwrap().layout = serde_json::from_value(wide).unwrap();
+        let proof =
+            contact_sheet::preview(&adaptive, &settings, &mut ExportRenderer::default()).unwrap();
+        assert_eq!(proof.dimensions(), (4096, 683));
+        assert_eq!(
+            contact_sheet::preflight(&adaptive, &mut HashMap::new()).unwrap(),
+            (6000, 1000)
+        );
+        for change in [
+            serde_json::json!({"sourceLayout":"vertical"}),
+            serde_json::json!({"gap":10}),
+            serde_json::json!({"cells":[]}),
+            serde_json::json!({"margin":1}),
+            serde_json::json!({"width":30001}),
+        ] {
+            let mut broken = source_layout.clone();
+            for (key, value) in change.as_object().unwrap() {
+                broken[key] = value.clone();
+            }
+            let sheet = adaptive.contact_sheet.as_mut().unwrap();
+            sheet.layout = serde_json::from_value(broken).unwrap();
+            assert!(contact_sheet::validate(sheet).is_err());
+        }
+        let mut marked = page.clone();
+        let mut label = test_layer("custom");
+        label.region = "canvas".into();
+        label.custom_value = "STUDIO".into();
+        label.font_family = "Space Mono".into();
+        label.font_size = 84.;
+        label.color = "#ffffff".into();
+        marked.document.layers.push(label);
+        let output = render_item(&marked, &settings).unwrap().0;
+        assert_eq!(output.get_pixel(435, 215).0, [255, 0, 0, 255]);
+        assert_eq!(output.get_pixel(456, 215).0, [0, 0, 255, 255]);
+        let whites: Vec<_> = output
+            .enumerate_pixels()
+            .filter(|(_, _, p)| p[1] > 180)
+            .collect();
+        assert!(whites.len() > 250);
+        assert!(
+            whites
+                .iter()
+                .all(|(x, y, _)| (230..570).contains(x) && (330..470).contains(y))
+        );
+        assert!(whites.iter().any(|(x, _, _)| *x > 450));
+        let invalid = |patch: serde_json::Value| {
+            let mut item = page.clone();
+            let mut data = layout.clone();
+            for (key, val) in patch.as_object().unwrap() {
+                data["cells"][0][key] = val.clone();
+            }
+            item.contact_sheet.as_mut().unwrap().layout = serde_json::from_value(data).unwrap();
+            render_item(&item, &settings).is_err()
+        };
+        for patch in [
+            serde_json::json!({"width":451}),
+            serde_json::json!({"x":-1}),
+            serde_json::json!({"left":u32::MAX}),
+            serde_json::json!({"zoom":5}),
+        ] {
+            assert!(invalid(patch));
+        }
+        let mut contained = page.clone();
+        let mut data = layout.clone();
+        data["cells"][0] = serde_json::json!({"left":0,"top":0,"width":450,"height":800,"x":0,"y":1,"zoom":0.5,"fit":"contain"});
+        contained.contact_sheet.as_mut().unwrap().layout = serde_json::from_value(data).unwrap();
+        let small = render_item(&contained, &settings).unwrap().0;
+        assert_eq!(small.get_pixel(20, 730).0, [255, 0, 0, 255]);
+        assert_eq!(small.get_pixel(20, 690).0, [255, 255, 255, 255]);
+        assert_eq!(small.get_pixel(325, 765).0, [255, 255, 255, 255]);
+        let mut invalid_mark = marked;
+        invalid_mark.document.layers[0].x = 3.;
+        assert!(
+            !preflight_export_sync(&ExportRequest {
+                items: vec![invalid_mark],
+                settings
+            })
+            .ready
+        );
+        assert_eq!(before, fs::read(&page.path).unwrap());
+    }
+
+    #[test]
+    fn contact_pages_preserve_cell_aspects_frames_order_captions_and_resume_units() {
+        let root = tempfile::tempdir().unwrap();
+        let mut children = Vec::new();
+        for (index, (width, height, color)) in [
+            (600, 400, [255, 0, 0, 255]),
+            (400, 600, [0, 0, 255, 255]),
+            (500, 500, [0, 255, 0, 255]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = root.path().join(format!("名字-photo-{index}.png"));
+            RgbaImage::from_pixel(width, height, Rgba(color))
+                .save(&path)
+                .unwrap();
+            let mut document = test_document();
+            document.frame.padding_x = 0.0;
+            document.frame.padding_y = 0.0;
+            for region in [
+                &mut document.regions.top,
+                &mut document.regions.bottom,
+                &mut document.regions.left,
+                &mut document.regions.right,
+            ] {
+                region.enabled = false;
+            }
+            if index == 0 {
+                document.frame.padding_x = 10.0;
+                document.frame.padding_y = 10.0;
+                document.frame.color = "#000000".into();
+            }
+            children.push(ExportItem {
+                source_revision: Some(
+                    crate::inspect_image_uncached(path.clone())
+                        .unwrap()
+                        .source_revision,
+                ),
+                contact_sheet: None,
+                path: path.to_string_lossy().into_owned(),
+                document,
+                overrides: HashMap::new(),
+                output_suffix: None,
+                crop: None,
+            });
+        }
+        let originals: Vec<_> = children
+            .iter()
+            .map(|item| std::fs::read(&item.path).unwrap())
+            .collect();
+        let layout=serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":false})).unwrap();
+        let page = ExportItem {
+            source_revision: None,
+            contact_sheet: Some(contact_sheet::ContactSheet {
+                layout,
+                items: children.clone(),
+                start_index: 0,
+            }),
+            output_suffix: Some("-contact-001".into()),
+            ..children[0].clone()
+        };
+        let settings = ExportSettings {
+            format: "png".into(),
+            size: "original".into(),
+            metadata: "supported".into(),
+            include_gps: true,
+            ..test_settings(root.path())
+        };
+        let report = preflight_export_sync(&ExportRequest {
+            items: vec![page.clone()],
+            settings: settings.clone(),
+        });
+        assert!(report.ready, "{:?}", report.errors);
+        assert_eq!(report.estimated_pixels, 640000);
+        assert_eq!((report.largest_width, report.largest_height), (800, 800));
+        let mut changed = page.clone();
+        changed.contact_sheet.as_mut().unwrap().items[1].source_revision = Some("older".into());
+        assert!(
+            !preflight_export_sync(&ExportRequest {
+                items: vec![changed.clone()],
+                settings: settings.clone()
+            })
+            .ready
+        );
+        assert!(
+            render_item(&changed, &settings)
+                .err()
+                .unwrap()
+                .contains(original::CHANGED)
+        );
+        let output = export_one(&page, &settings).unwrap().unwrap().0;
+        let image = image::open(&output).unwrap().to_rgba8();
+        assert_eq!(image.dimensions(), (800, 800));
+        for (x, y, color) in [
+            (205, 205, [255, 0, 0, 255]),
+            (595, 205, [0, 0, 255, 255]),
+            (205, 595, [0, 255, 0, 255]),
+            (595, 595, [255, 255, 255, 255]),
+            (30, 90, [0, 0, 0, 255]),
+        ] {
+            assert_eq!(image.get_pixel(x, y).0, color, "{x},{y}");
+        }
+        let mut bounds = (800_u32, 800_u32, 0_u32, 0_u32);
+        for (x, y, pixel) in image.enumerate_pixels() {
+            if pixel[0] > 250 && pixel[1] < 5 && pixel[2] < 5 {
+                bounds.0 = bounds.0.min(x);
+                bounds.1 = bounds.1.min(y);
+                bounds.2 = bounds.2.max(x);
+                bounds.3 = bounds.3.max(y);
+            }
+        }
+        assert!(
+            ((bounds.2 - bounds.0 + 1) as f32 - (bounds.3 - bounds.1 + 1) as f32 * 1.5).abs() < 3.0
+        );
+        let mut filled = page.clone();
+        filled.contact_sheet.as_mut().unwrap().layout = serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":false,"useTemplate":false,"fit":"cover"})).unwrap();
+        let filled_image = render_item(&filled, &settings).unwrap().0;
+        for (left, top, color) in [
+            (20, 20, [255, 0, 0, 255]),
+            (410, 20, [0, 0, 255, 255]),
+            (20, 410, [0, 255, 0, 255]),
+        ] {
+            for (dx, dy) in [(0, 0), (369, 0), (0, 369), (369, 369)] {
+                assert_eq!(filled_image.get_pixel(left + dx, top + dy).0, color);
+            }
+        }
+        assert_eq!(filled_image.get_pixel(400, 205).0, [255, 255, 255, 255]);
+        let mut contained = filled.clone();
+        contained.contact_sheet.as_mut().unwrap().layout = serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":false,"useTemplate":false,"fit":"contain"})).unwrap();
+        let contained_image = render_item(&contained, &settings).unwrap().0;
+        assert_eq!(contained_image.get_pixel(20, 20).0, [255, 255, 255, 255]);
+        assert_eq!(contained_image.get_pixel(20, 205).0, [255, 0, 0, 255]);
+        // A pre-existing rotated crop remains the boundary of the additional center crop.
+        let bands = root.path().join("bands.png");
+        RgbaImage::from_fn(900, 300, |x, _| {
+            Rgba(if x < 300 {
+                [255, 0, 0, 255]
+            } else if x < 600 {
+                [0, 255, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            })
+        })
+        .save(&bands)
+        .unwrap();
+        let child = &mut filled.contact_sheet.as_mut().unwrap().items[0];
+        child.path = bands.to_string_lossy().into_owned();
+        child.source_revision = Some(
+            crate::inspect_image_uncached(bands)
+                .unwrap()
+                .source_revision,
+        );
+        child.crop = Some(PhotoCrop {
+            x: 0.0,
+            y: 0.5,
+            width: 1.0,
+            height: 0.5,
+            rotation: 90.0,
+        });
+        let cropped_image = render_item(&filled, &settings).unwrap().0;
+        assert_eq!(cropped_image.get_pixel(205, 30).0, [0, 255, 0, 255]);
+        assert_eq!(cropped_image.get_pixel(205, 205).0, [0, 0, 255, 255]);
+        assert_eq!(
+            filled.contact_sheet.as_ref().unwrap().items[0]
+                .crop
+                .as_ref()
+                .unwrap()
+                .height,
+            0.5
+        );
+        assert!(serde_json::from_value::<contact_sheet::Layout>(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":false,"fit":"stretch"})).is_err());
+        let mut captioned = page.clone();
+        let caption_layout=serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":800,"height":800,"margin":20,"gap":20,"background":"#ffffff","caption":true})).unwrap();
+        captioned.contact_sheet.as_mut().unwrap().layout = caption_layout;
+        let captioned_image = render_item(&captioned, &settings).unwrap().0;
+        let caption_pixels = captioned_image
+            .enumerate_pixels()
+            .filter(|(_, y, pixel)| {
+                *y >= 365 && *y < 390 && pixel[0] < 180 && pixel[1] < 180 && pixel[2] < 180
+            })
+            .count();
+        assert!(caption_pixels > 20);
+        let mut missing = page.clone();
+        missing.contact_sheet.as_mut().unwrap().items[1].path = "missing.png".into();
+        assert!(
+            !preflight_export_sync(&ExportRequest {
+                items: vec![missing],
+                settings: settings.clone()
+            })
+            .ready
+        );
+        let mut second = page.clone();
+        second.path = children[2].path.clone();
+        second.output_suffix = Some("-contact-002".into());
+        second.contact_sheet.as_mut().unwrap().items = vec![children[2].clone()];
+        let cancel = AtomicBool::new(false);
+        let summary = run_export_with_progress(
+            ExportRequest {
+                items: vec![page, second],
+                settings,
+            },
+            &cancel,
+            |event| {
+                if event.stage == "completed-item" {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(summary.succeeded, 1);
+        assert!(summary.cancelled);
+        assert_eq!(summary.total, 2);
+        for (index, source) in children.iter().enumerate() {
+            assert_eq!(std::fs::read(&source.path).unwrap(), originals[index]);
+        }
+    }
+
+    #[test]
+    fn target_jpeg_includes_metadata_and_profile_and_matches_readonly_preview() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("noise.png");
+        let mut seed = 1_u32;
+        RgbaImage::from_fn(600, 400, |_, _| {
+            let mut channels = [0_u8; 4];
+            for value in channels.iter_mut().take(3) {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *value = (seed >> 24) as u8;
+            }
+            channels[3] = 255;
+            Rgba(channels)
+        })
+        .save(&input)
+        .unwrap();
+        let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
+            path: input.to_string_lossy().into_owned(),
+            document: test_document(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let settings = ExportSettings {
+            format: "jpeg".into(),
+            size: "original".into(),
+            quality: 95,
+            target_kb: Some(48),
+            min_quality: Some(5),
+            ..test_settings(root.path())
+        };
+        let preview = compression_preview(ExportRequest {
+            items: vec![item.clone()],
+            settings: settings.clone(),
+        })
+        .unwrap();
+        assert!(preview.bytes <= 48 * 1024);
+        assert!((5..95).contains(&preview.quality));
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+        let output = export_one(&item, &settings).unwrap().unwrap().0;
+        assert_eq!(
+            std::fs::metadata(&output).unwrap().len() as usize,
+            preview.bytes
+        );
+        let decoded = image::open(&output).unwrap();
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (preview.width, preview.height)
+        );
+        let mut decoder = ImageReader::open(&output).unwrap().into_decoder().unwrap();
+        assert!(decoder.icc_profile().unwrap().is_some());
+        let mut metadata = Metadata::new();
+        metadata.set_tag(ExifTag::Make("TargetCamera".into()));
+        let exif = metadata.encode().unwrap();
+        let profile = Profile::new_srgb().icc().unwrap();
+        let (with_metadata, _) = jpeg_for_settings(&decoded, &settings, &exif, &profile).unwrap();
+        assert!(with_metadata.len() <= 48 * 1024);
+        let metadata_path = root.path().join("metadata-target.jpg");
+        std::fs::write(&metadata_path, with_metadata).unwrap();
+        assert_eq!(
+            read_exif(&metadata_path).make.as_deref(),
+            Some("TargetCamera")
+        );
+        let bytes = BASE64_STANDARD
+            .decode(
+                preview
+                    .data_url
+                    .strip_prefix("data:image/png;base64,")
+                    .unwrap(),
+            )
+            .unwrap();
+        let thumbnail = image::load_from_memory(&bytes).unwrap();
+        assert!(thumbnail.width() <= 1600 && thumbnail.height() <= 1600);
+        let before = std::fs::read_dir(root.path()).unwrap().count();
+        let impossible = ExportSettings {
+            target_kb: Some(16),
+            min_quality: Some(95),
+            ..settings.clone()
+        };
+        assert!(
+            export_one(&item, &impossible)
+                .unwrap_err()
+                .contains("最低质量")
+        );
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), before);
+        let easy = ExportSettings {
+            target_kb: Some(10000),
+            ..settings
+        };
+        let result = compression_preview(ExportRequest {
+            items: vec![item],
+            settings: easy,
+        })
+        .unwrap();
+        assert_eq!(result.quality, 95);
+    }
+
+    #[test]
+    fn shared_fixed_canvas_geometry_preserves_photo_aspect() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!(
+            "../../scripts/fixtures/fixed-canvas-geometry.json"
+        ))
+        .unwrap();
+        for case in cases.as_array().unwrap() {
+            let mut document = test_document();
+            document.frame.canvas_ratio = Some(case["ratio"].as_f64().unwrap() as f32);
+            let geometry = calculate_geometry(
+                case["sourceWidth"].as_u64().unwrap() as u32,
+                case["sourceHeight"].as_u64().unwrap() as u32,
+                &document,
+            );
+            for (field, value) in [
+                ("width", geometry.width),
+                ("height", geometry.height),
+                ("photoX", geometry.photo.x),
+                ("photoY", geometry.photo.y),
+            ] {
+                assert!(
+                    (value - case[field].as_f64().unwrap() as f32).abs() < 0.01,
+                    "{field}: {value}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn exact_output_matches_preflight_and_encoded_pixels_without_stretching() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source.png");
+        RgbaImage::from_pixel(600, 400, Rgba([255, 0, 0, 255]))
+            .save(&source)
+            .unwrap();
+        for (width, height) in [(320, 400), (401, 301), (16, 160), (300, 300)] {
+            let settings = ExportSettings {
+                format: "png".into(),
+                size: "exact".into(),
+                width: Some(width),
+                height: Some(height),
+                no_upscale: true,
+                ..test_settings(root.path())
+            };
+            let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
+                path: source.to_string_lossy().into_owned(),
+                document: test_document(),
+                overrides: HashMap::new(),
+                output_suffix: None,
+                crop: None,
+            };
+            let report = preflight_export_sync(&ExportRequest {
+                items: vec![item.clone()],
+                settings: settings.clone(),
+            });
+            assert!(report.ready, "{:?}", report.errors);
+            assert_eq!(
+                (report.largest_width, report.largest_height),
+                (width, height)
+            );
+            let output = export_one(&item, &settings).unwrap().unwrap().0;
+            let image = image::open(output).unwrap().to_rgba8();
+            assert_eq!(image.dimensions(), (width, height));
+            let mut bounds = (width, height, 0, 0);
+            for (x, y, pixel) in image.enumerate_pixels() {
+                if pixel[0] > 240 && pixel[1] < 20 && pixel[2] < 20 {
+                    bounds.0 = bounds.0.min(x);
+                    bounds.1 = bounds.1.min(y);
+                    bounds.2 = bounds.2.max(x);
+                    bounds.3 = bounds.3.max(y);
+                }
+            }
+            let actual_width = bounds.2 - bounds.0 + 1;
+            let actual_height = bounds.3 - bounds.1 + 1;
+            assert!((actual_width as f32 - actual_height as f32 * 1.5).abs() <= 2.0);
+        }
+        let mut invalid = test_settings(root.path());
+        invalid.size = "exact".into();
+        invalid.width = Some(16);
+        invalid.height = Some(1000);
+        assert!(!validate_export_settings(&invalid).is_empty());
     }
 
     #[test]
@@ -2878,6 +4428,8 @@ mod tests {
             .save(&input)
             .unwrap();
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: input.to_string_lossy().into_owned(),
             document: test_document(),
             overrides: HashMap::new(),
@@ -2888,6 +4440,8 @@ mod tests {
             items: vec![
                 item.clone(),
                 ExportItem {
+                    source_revision: None,
+                    contact_sheet: None,
                     output_suffix: Some("-黑框".into()),
                     ..item.clone()
                 },
@@ -2931,6 +4485,8 @@ mod tests {
                 .unwrap();
             let settings = test_settings(root.path());
             let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -2989,6 +4545,8 @@ mod tests {
                     .save(&input)
                     .unwrap();
                 ExportItem {
+                    source_revision: None,
+                    contact_sheet: None,
                     path: input.to_string_lossy().into_owned(),
                     document: document.clone(),
                     overrides: HashMap::new(),
@@ -3135,6 +4693,8 @@ mod tests {
         let request = ExportRequest {
             items: (0..200)
                 .map(|index| ExportItem {
+                    source_revision: None,
+                    contact_sheet: None,
                     path: root
                         .path()
                         .join(format!("missing-{index}.png"))
@@ -3167,6 +4727,8 @@ mod tests {
         fs::write(&candidate, b"existing export").unwrap();
         let mut request = ExportRequest {
             items: vec![ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -3219,6 +4781,8 @@ mod tests {
                 .save(&input)
                 .unwrap();
             let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -3280,6 +4844,8 @@ mod tests {
             .unwrap();
         let request = ExportRequest {
             items: vec![ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: test_document(),
                 overrides: HashMap::new(),
@@ -3362,6 +4928,8 @@ mod tests {
             .save(&input)
             .expect("save input");
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: input.to_string_lossy().into_owned(),
             document: test_document(),
             overrides: HashMap::new(),
@@ -3372,8 +4940,12 @@ mod tests {
             directory: root.to_string_lossy().into_owned(),
             format: "png".to_owned(),
             quality: 92,
+            target_kb: None,
+            min_quality: None,
             size: "long-edge".to_owned(),
             long_edge: 240,
+            width: None,
+            height: None,
             no_upscale: false,
             metadata: "none".to_owned(),
             include_gps: false,
@@ -3417,6 +4989,8 @@ mod tests {
         for format in ["jpeg", "png"] {
             let items = (0..100)
                 .map(|index| ExportItem {
+                    source_revision: None,
+                    contact_sheet: None,
                     path: inputs[index % inputs.len()].to_string_lossy().into_owned(),
                     document: serde_json::from_value(
                         template["layouts"][if index % 3 == 2 {
@@ -3600,6 +5174,8 @@ mod tests {
                     rotation,
                 };
                 let item = ExportItem {
+                    source_revision: None,
+                    contact_sheet: None,
                     path: input.to_string_lossy().into_owned(),
                     document: document.clone(),
                     overrides: HashMap::new(),
@@ -3718,6 +5294,8 @@ mod tests {
                 height: 0.5,
             };
             let item = ExportItem {
+                source_revision: None,
+                contact_sheet: None,
                 path: input.to_string_lossy().into_owned(),
                 document: document.clone(),
                 overrides: HashMap::new(),
@@ -3780,6 +5358,8 @@ mod tests {
         layer.custom_value = "CROP".into();
         document.layers.push(layer);
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: input.to_string_lossy().into_owned(),
             document,
             overrides: HashMap::new(),
@@ -3793,6 +5373,8 @@ mod tests {
             }),
         };
         let reference = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: cropped_input.to_string_lossy().into_owned(),
             crop: None,
             ..item.clone()
@@ -3820,6 +5402,8 @@ mod tests {
             assert_eq!(image::image_dimensions(output).unwrap(), (w, h));
         }
         let invalid = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             crop: Some(PhotoCrop {
                 rotation: 0.0,
                 x: 0.9,
@@ -3985,6 +5569,8 @@ mod tests {
             document = serde_json::from_value(template["layouts"]["landscape"].clone()).unwrap();
         }
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: std::env::var("YINGKUANG_BENCH_INPUT")
                 .unwrap_or_else(|_| "../assets/origin/PANA9432.JPG".into()),
             document,
@@ -4066,6 +5652,8 @@ mod tests {
             visible: true,
         });
         let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
             path: fixture.to_string_lossy().into_owned(),
             document,
             overrides: HashMap::new(),
@@ -4076,8 +5664,12 @@ mod tests {
             directory: root.to_string_lossy().into_owned(),
             format: "jpeg".to_owned(),
             quality: 90,
+            target_kb: None,
+            min_quality: None,
             size: "long-edge".to_owned(),
             long_edge: 1200,
+            width: None,
+            height: None,
             no_upscale: false,
             metadata: "basic".to_owned(),
             include_gps: false,

@@ -33,10 +33,11 @@
   try {
     const { default: App } = await import(`/src/App.tsx?native-drop=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
-    await t.waitFor(() => button('添加照片') && !button('添加照片').disabled, 'App not ready');
-    const selector = host.querySelector('.library-template-select select');
-    const templateId = selector.options[1].value;
-    selector.value = templateId; selector.dispatchEvent(new Event('change', { bubbles: true })); await t.frame();
+    await t.waitFor(() => button('导入照片') && !button('导入照片').disabled, 'App not ready');
+    const template = host.querySelector('.welcome-templates button[aria-pressed="false"]');
+    t.assert(template, 'A different default template should be available before dropping photos');
+    template.click(); await t.frame();
+    const templateId = localStorage.getItem(keys[1]);
     await emit(TauriEvent.DRAG_ENTER, { paths: ['/photos'], position: { x: 20, y: 30 } }); await t.frame();
     t.assert(host.querySelector('.photo-drop-overlay')?.textContent.includes('松开鼠标'), 'No native drop feedback');
     t.assert(getComputedStyle(host.querySelector('.photo-drop-overlay')).pointerEvents === 'none', 'Overlay captures canvas gestures');
@@ -44,6 +45,10 @@
     t.assert(!host.querySelector('.photo-drop-overlay'), 'Leave did not clear overlay');
     await drop();
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 1 && inspections.length === 3, 'First photo hidden until batch completion');
+    for (const label of ['更多照片导入方式','更多照片移除操作']) {
+      const trigger=host.querySelector(`summary[aria-label="${label}"]`);trigger.click();trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));await t.frame();
+      t.assert(trigger.getAttribute('aria-disabled')==='true'&&!trigger.parentElement.open,'Busy photo menu can still open');
+    }
     await drop(); await t.frame();
     t.assert(resolutions === 1, 'Concurrent drop started another import');
     releaseSecond();
@@ -53,10 +58,10 @@
     t.assert(host.querySelector('.status-bar').textContent.includes('忽略 1'), 'Unsupported file not reported');
     await t.waitFor(() => JSON.parse(localStorage.getItem(keys[0]) ?? '{}').templateIdsByPath?.['/photos/first.JPG'] === templateId, 'Drop template was not persisted: ' + localStorage.getItem(keys[0]) + ' / ' + (host.querySelector('.storage-notice')?.textContent ?? 'no storage issue'));
     const session = JSON.parse(localStorage.getItem(keys[0]));
-    t.assert(session.templateIdsByPath['/photos/first.JPG'] === templateId, `Drop used stale default template: expected ${templateId}, got ${session.templateIdsByPath['/photos/first.JPG']}, selected ${selector.value}`);
+    t.assert(session.templateIdsByPath['/photos/first.JPG'] === templateId, `Drop used stale default template: expected ${templateId}, got ${session.templateIdsByPath['/photos/first.JPG']}`);
     await drop(); await t.frame();
     t.assert(inspections.filter(path => !path.endsWith('broken.png')).length === 2, 'Duplicate drop decoded existing photos');
-    button('导出当前').click(); await t.frame();
+    await t.openExport(host, 'current'); await t.frame();
     const before = resolutions;
     await drop(); await t.frame();
     t.assert(resolutions === before, 'Drop mutated photos behind a dialog');

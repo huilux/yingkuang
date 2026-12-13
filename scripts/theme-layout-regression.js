@@ -22,9 +22,15 @@
   };
   const centered = () => {
     const viewport = document.querySelector('.canvas-viewport').getBoundingClientRect();
-    const items = [...document.querySelector('.canvas-empty').children].map(x => x.getBoundingClientRect());
-    for (const item of items) t.near(item.x + item.width / 2, viewport.x + viewport.width / 2, 'Empty-state item not horizontally centered', 1);
-    t.near((items[0].top + items.at(-1).bottom) / 2, viewport.y + viewport.height / 2, 'Empty-state group not vertically centered', 1);
+    const group = document.querySelector('.welcome-content').getBoundingClientRect();
+    const actions = document.querySelector('.welcome-actions').getBoundingClientRect();
+    t.near(group.x + group.width / 2, viewport.x + viewport.width / 2, 'Welcome workspace not horizontally centered', 1);
+    t.near(group.y + group.height / 2, viewport.y + viewport.height / 2, 'Welcome workspace not vertically centered', 1);
+    t.assert(document.querySelector('.welcome-example').getBoundingClientRect().right < actions.left, 'Sample obscures import');
+    for (const button of document.querySelectorAll('.welcome-actions button')) {
+      const box = button.getBoundingClientRect();
+      t.near(box.x + box.width / 2, actions.x + actions.width / 2, 'Import action not aligned', 1);
+    }
   };
   try {
     await choose('system');
@@ -54,6 +60,7 @@
     } finally { Storage.prototype.setItem = setItem; }
     await choose('system');
     t.assert(document.documentElement.dataset.theme === (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), 'System theme not resolved');
+    await t.photoActionMenu(document, '更多照片移除操作');
     [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '清空批次').click();
     await t.frame();
     [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '确认移除').click();
@@ -62,7 +69,7 @@
     for (const preference of ['light', 'dark']) {
       await choose(preference); centered();
       const background = getComputedStyle(document.querySelector('.canvas-viewport')).backgroundColor;
-      for (const selector of ['.canvas-empty strong', '.canvas-empty p']) {
+      for (const selector of ['.canvas-empty h2', '.canvas-empty p']) {
         const ratio = contrast(getComputedStyle(document.querySelector(selector)).color, background);
         t.assert(ratio >= 4.5, `${preference} empty-state contrast too low: ${ratio}`);
         ratios[`${preference}:${selector}`] = Number(ratio.toFixed(2));

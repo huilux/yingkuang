@@ -1,0 +1,55 @@
+.canvas-viewport.welcome { display: block; width: 100%; height: 100%; overflow: hidden; background: var(--bg-canvas); }
+.welcome-content {
+  width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0,1fr) clamp(314px,24vw,370px);
+}
+.welcome-example { display: grid; grid-template-rows: minmax(0,1fr) var(--command-height); min-height: 0; min-width: 0; }
+.welcome-mat { min-height: 0; min-width: 0; padding: clamp(36px,7vh,84px) clamp(32px,5vw,100px); }
+.welcome-mat .welcome-print { width: 100%; height: 100%; border-radius: 0; background: transparent; }
+.welcome-example:has(.welcome-cover) .welcome-caption > span:first-child::after { color: var(--text-tertiary); content: "· 正在排版"; }
+.welcome-caption {
+  min-width: 0; display: grid; grid-template-columns: 1fr minmax(0,50%) 1fr; align-items: center; gap: 10px;
+  padding: 0 16px; font-size: var(--label); color: var(--text-secondary); background: var(--chrome); border-top: 1px solid var(--divider);
+}
+.welcome-caption span, .welcome-stepping { display: flex; align-items: center; gap: 7px; }
+.welcome-caption > span:last-child { justify-content: flex-end; color: var(--text-tertiary); }
+.welcome-caption strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.welcome-caption svg, .welcome-recent svg, .canvas-empty small svg { flex: none; width: 16px; height: 16px; }
+.welcome-stepping { justify-content: center; gap: 10px; min-width: 0; }
+.welcome-stepping button {
+  width: 28px; height: 28px; flex: none; border: 0; border-radius: var(--control-radius);
+  padding: 0; color: var(--text-secondary); background: transparent; cursor: pointer;
+}
+.welcome-stepping button:hover { background: var(--bg-hover); color: var(--text); }
+.canvas-empty {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--divider);
+  background: var(--bg-panel); color: var(--text); overflow: auto;
+}
+.welcome-start { padding: 26px 21px 20px; }
+.canvas-empty h2 { font-size: var(--title); font-weight: 570; margin: 0; }
+.canvas-empty p { font-size: var(--label); margin: 6px 0 17px; color: var(--text-secondary); }
+.canvas-empty h3 { margin: 0; font-weight: 550; font-size: var(--body); }
+.welcome-actions { display: grid; gap: 7px; padding: 0; }
+.welcome-actions .button { height: 34px; font-weight: 500; font-size: var(--body); }
+.welcome-recent { display: grid; flex: none; gap: 2px; padding: 12px 20px; border-top: 1px solid var(--divider); }
+.welcome-recent h3 { margin-bottom: 5px; }
+.welcome-recent button { min-width: 0; justify-content: start; align-items: center; margin-inline: -6px; }
+.welcome-recent span, .welcome-template-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.welcome-default { display: flex; align-items: center; justify-content: space-between; padding: 11px 16px 9px 21px; border-top: 1px solid var(--divider); }
+.welcome-default .template-manage-link { align-items: center; font-size: var(--caption); }
+.welcome-templates { min-height: 94px; flex: 1; overflow: auto; padding: 0 13px 10px; }
+.welcome-templates button {
+  display: grid; align-items: center; justify-content: stretch; grid-template-columns: 63px minmax(0,1fr) 20px;
+  gap: 12px; width: 100%; padding: 8px; margin: 0 0 2px;
+  font-size: var(--label); font-weight: 470; color: var(--text-secondary);
+  background: transparent; border: 0; border-radius: 3px; cursor: pointer;
+}
+.welcome-templates button:hover { background: var(--bg-raised); color: var(--text); }
+.welcome-templates button[aria-pressed=true] { background: var(--tool-selected); color: var(--text); }
+.welcome-templates button svg { width: 16px; height: 16px; }
+.welcome-templates .template-preview { border-radius: 1px; width: 63px; height: 43px; background: var(--photo-well); }
+.canvas-empty small { display: flex; align-items: center; flex: none; gap: 7px; padding: 6px 20px;
+  min-height: var(--command-height); background: var(--chrome); border-top: 1px solid var(--divider); color: var(--text-tertiary); font-size: var(--caption); }
+@media (max-height: 790px) {
+  .welcome-start { padding-block: 18px 16px; }
+  .welcome-templates button { padding-block: 6px; }
+}

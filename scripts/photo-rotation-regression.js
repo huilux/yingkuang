@@ -76,10 +76,10 @@
     t.near(preview.width()/preview.height(),2/3,'Straightening changed crop aspect',.003);
     host.querySelector('[aria-label="撤销"]').click(); await t.frame(); t.assert(!snapshot().cropsByPath['/a.png'].rotation,'Undo did not restore original crop');
     host.querySelector('[aria-label="重做"]').click(); await t.frame(); t.assert(snapshot().cropsByPath['/a.png'].rotation===103.7,'Redo lost rotation');
-    button('将当前画布应用到已勾选 2 张').click(); await t.frame();
+    button('批量复制设置').click(); await t.frame(); button('整套画布').click(); await t.frame(); button('复制到 1 张照片').click(); await t.frame();
     t.assert(snapshot().cropsByPath['/b.png'].rotation===-90,'Batch style copied rotation');
     button('重新套用')?.click(); await t.frame(); t.assert(snapshot().cropsByPath['/a.png'].rotation===103.7,'Template reset rotation');
-    button('批量导出').click(); await t.frame(); button('预检并开始导出').click(); await t.waitFor(()=>exported,'Export missing');
+    button('导出').click(); await t.frame(); button('预检并开始导出').click(); await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export missing');
     t.assert(exported.items[0].crop.rotation===103.7 && exported.items[1].crop.rotation===-90,'Export lost independent rotations');
     host.querySelector('.result-dialog [aria-label="关闭"]').click(); await t.frame();
     root.unmount(); root=createRoot(host); root.render(React.createElement(App));

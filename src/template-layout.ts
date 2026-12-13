@@ -1,4 +1,5 @@
 import { cloneDocument, photoOrientation } from "./editor-model.ts";
+import { pruneLayerGroups } from "./layer-groups.ts";
 import { pruneLayoutRules, resolveDocumentLayout, type TextSize } from "./document-layout.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 
@@ -15,8 +16,10 @@ export function reorientTemplateDocument(template: TemplateRecord | undefined, b
   const localDocument = resolveDocumentLayout(current, before, measure);
   const result = cloneDocument(target);
   const edits = <T extends object>(original: T, local: T, destination: T) => {
-    for (const key of Object.keys(local) as (keyof T)[]) {
-      if (!sameLayoutValue(original[key], local[key])) destination[key] = structuredClone(local[key]);
+    for (const key of new Set([...Object.keys(original), ...Object.keys(local)]) as Set<keyof T>) {
+      if (sameLayoutValue(original[key], local[key])) continue;
+      if (Object.prototype.hasOwnProperty.call(local, key)) destination[key] = structuredClone(local[key]);
+      else delete destination[key];
     }
   };
   edits(base.frame, localDocument.frame, result.frame);
@@ -35,10 +38,11 @@ export function reorientTemplateDocument(template: TemplateRecord | undefined, b
   if (!sameLayoutValue(base.alignments, localDocument.alignments)) result.alignments = structuredClone(localDocument.alignments);
   // An orientation may omit a layer that was added to the other layout.
   pruneLayoutRules(result);
+  pruneLayerGroups(result);
   return result;
 }
 
-function sameLayoutValue(a: unknown, b: unknown): boolean {
+export function sameLayoutValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   // Re-resolving a saved layout can introduce sub-pixel floating-point noise.
   if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-9;

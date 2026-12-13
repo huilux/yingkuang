@@ -26,11 +26,13 @@
         host.querySelector('.missing-photos').open = true;
         const clear = mode === 'single-record' ? host.querySelector('[aria-label="移除缺失记录 missing.jpg"]') : host.querySelector('.library-clear-button');
         t.assert(!clear.disabled, 'A batch containing only missing photos cannot be cleared');
+        if (mode !== 'single-record') await t.photoActionMenu(host, '更多照片移除操作');
         clear.click(); await t.waitFor(() => host.querySelector('[aria-labelledby="remove-title"]'));
         const dialog = host.querySelector('[aria-labelledby="remove-title"]');
         t.assert(dialog.textContent.includes('缺失'), 'Confirmation hides removal of missing-photo edits');
         [...dialog.querySelectorAll('button')].find(button => button.textContent === '取消').click(); await t.frame();
         t.assert(localStorage.getItem(key) === before, 'Cancellation removed missing edits');
+        if (mode !== 'single-record') await t.photoActionMenu(host, '更多照片移除操作');
         clear.click(); await t.frame();
         [...host.querySelectorAll('button')].find(button => button.textContent === '确认移除').click();
         const expectedPaths = mode === 'single-record' ? ['available.jpg'] : [];

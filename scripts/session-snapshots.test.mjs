@@ -1,0 +1,135 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createSessionStore } from "../src/session-snapshots.ts";
+import { parseSession } from "../src/session-storage.ts";
+
+function harness() {
+  const snapshots = new Map();
+  const state = { marker: null, diskFull: false, denied: false };
+  const storage = {
+    getItem: () => state.marker,
+    setItem(_key, value) {
+      if (state.denied || value.length > 300) throw new DOMException("full", "QuotaExceededError");
+      state.marker = value;
+    },
+  };
+  async function invoke(name, { id, content }) {
+    if (name === "write_session_snapshot") {
+      if (state.diskFull) throw Error("disk full");
+      const key = createHash("sha256").update(content).digest("hex");
+      snapshots.set(key, content);
+      return key;
+    }
+    if (name === "read_session_snapshot") {
+      if (!snapshots.has(id)) throw Error("missing snapshot");
+      return snapshots.get(id);
+    }
+    if (name === "release_session_snapshot") {
+      await state.cleanup;
+      snapshots.delete(id);
+    }
+  }
+  const store = () => createSessionStore("session", invoke, storage);
+  return { snapshots, state, store };
+}
+
+function batch(n, active) {
+  const paths = Array.from({ length: n }, (_, i) => `/photos/${i}.jpg`);
+  return JSON.stringify({ paths, activePath: paths.at(active), checkedPaths: paths.slice(0, 4) });
+}
+
+test("small sessions remain synchronous, large sessions survive restart with their previous generation", async () => {
+  const { snapshots, state, store } = harness();
+  const first = store();
+  assert.equal(await first.read(), null);
+  assert.equal(first.save(batch(1, 0)), undefined);
+  assert.equal(state.marker, batch(1, 0));
+  for (const n of [200, 1000, 2000]) {
+    const current = batch(n, -1);
+    await first.save(current);
+    assert.equal(await store().read(), current);
+    assert.throws(() => parseSession(state.marker)); // older builds must not erase a pointer
+    assert.ok(snapshots.size <= 2);
+  }
+  const pointer = JSON.parse(state.marker);
+  assert.equal(snapshots.get(pointer.previous), batch(1000, -1));
+  snapshots.delete(pointer.current);
+  const restarted = store();
+  assert.equal(await restarted.read(), batch(1000, -1));
+  assert.throws(() => restarted.save(batch(1, 0)), /损坏/);
+  await restarted.save(batch(2000, 0), true);
+  assert.equal(await store().read(), batch(2000, 0));
+});
+
+test("quota, disk and marker failure do not replace the last readable version", async () => {
+  const { state, store } = harness();
+  const writer = store();
+  await writer.read();
+  await writer.save(batch(200, 1));
+  const old = state.marker;
+  state.diskFull = true;
+  await assert.rejects(writer.save(batch(1000, 2)), /disk full/);
+  assert.equal(state.marker, old);
+  state.diskFull = false;
+  state.denied = true;
+  await assert.rejects(writer.save(batch(2000, 3)), { name: "QuotaExceededError" });
+  assert.equal(await store().read(), batch(200, 1));
+});
+
+test("queued snapshots publish the last requested edit and protect concurrent changes", async () => {
+  const { state, store } = harness();
+  const writer = store();
+  await writer.read();
+  await Promise.all([0, 1, 2, 3].map((i) => writer.save(batch(1000, i))));
+  assert.equal(await store().read(), batch(1000, 3));
+  state.marker = batch(1, 0);
+  assert.throws(() => writer.save(batch(200, 4)), /另一个窗口/);
+  assert.equal(state.marker, batch(1, 0));
+});
+
+test("inline and native writers cannot silently replace one another", async () => {
+  const { state, store } = harness();
+  const first = store(), second = store();
+  await first.read();
+  await second.read();
+  first.save(batch(2, 1));
+  assert.throws(() => second.save(batch(1, 0)), /另一个窗口/);
+  await second.read();
+  await first.save(batch(200, 0));
+  const checkpoint = state.marker;
+  assert.throws(() => second.save(batch(1, 0)), /另一个窗口/);
+  assert.equal(checkpoint, state.marker);
+});
+
+test("undo while retiring a large snapshot cannot delete its re-published content", async () => {
+  const { state, store } = harness();
+  const writer = store();
+  await writer.read();
+  const original = batch(1000, 44);
+  await writer.save(original);
+  const latch = Promise.withResolvers();
+  state.cleanup = latch.promise;
+  const shrinking = writer.save(batch(1, 0));
+  const undo = writer.save(original);
+  latch.resolve();
+  await Promise.all([shrinking, undo]);
+  assert.equal(await store().read(), original);
+});
+
+test("a recovery backup carries actual content plus diagnostics for damaged generations", async () => {
+  const { snapshots, state, store } = harness();
+  const writer = store();
+  await writer.read();
+  await writer.save(batch(200, 5));
+  await writer.save(batch(2000, 7));
+  const { current, previous } = JSON.parse(state.marker);
+  const readable = await writer.backupSnapshots(state.marker);
+  assert.equal(readable[current].content, batch(2000, 7));
+  assert.equal(readable[previous].content, batch(200, 5));
+  snapshots.delete(current);
+  const backup = await writer.backupSnapshots(state.marker);
+  assert.match(backup[current].error, /missing snapshot/);
+  assert.equal(backup[previous].content, batch(200, 5));
+  assert.equal(await writer.backupSnapshots("{broken"), undefined);
+});

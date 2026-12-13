@@ -40,7 +40,8 @@ export function Modal({ children, onClose, className = "modal-backdrop" }: {
       if (openModals[openModals.length - 1] === modal && !modal.contains(event.target as Node)) focusFirst();
     };
     const handleKey = (event: KeyboardEvent) => {
-      if (openModals[openModals.length - 1] !== modal || event.defaultPrevented) return;
+      // Candidate cancellation belongs to the IME, including in plain text inputs.
+      if (openModals[openModals.length - 1] !== modal || event.defaultPrevented || event.isComposing) return;
       if (event.key === "Escape") {
         event.preventDefault(); event.stopPropagation(); close.current?.();
       } else if (event.key === "Tab") {

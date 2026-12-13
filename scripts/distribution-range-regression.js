@@ -31,7 +31,9 @@
     const input=()=>host.querySelector(`input[aria-label="${label}百分比"]`),slider=()=>host.querySelector(`input[aria-label="${label}"]`);
     const doc=path=>JSON.parse(localStorage.getItem(keys[0])).documentsByPath[path];
     const range=path=>doc(path).distributions?.find(rule=>rule.axis===axis)?.range;
-    const select=async(count=3)=>{host.querySelector('#tab-watermark').click();await t.frame();for(let i=0;i<count;i++)host.querySelector(`[aria-label="选择图层 范围${i}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:i>0}));await t.frame();};
+    const select=async(count=3)=>{host.querySelector('#tab-watermark').click();await t.frame();for(let i=0;i<count;i++)host.querySelector(`[aria-label="选择图层 范围${i}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:i>0}));await t.frame();await t.watermarkPage(host,'排版');
+      const reference=host.querySelector('select[aria-label="对齐到"]');reference.value='canvas';reference.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();
+    };
     const setNumber=async(value,key='Enter')=>{input().focus();t.change(input(),value);await t.frame();input().dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));await t.frame();};
     const checkSpan=async(ratio,count=3)=>{
       const ctx=await t.context(host),dimension=axis==='x'?'width':'height';
@@ -45,6 +47,7 @@
     try {
       await ensureFontsLoaded(template.layouts.landscape.layers.map(layer=>layer.fontFamily));
       const {default:App}=await import(`/src/App.tsx?distribution-range=${Date.now()}`);root.render(React.createElement(App));
+      await t.browseTemplates(host);
       await t.waitFor(()=>host.querySelector('.konvajs-content')&&host.querySelector('.template-card-copy strong'),'Editor not ready');
       [...host.querySelectorAll('.template-card')].find(item=>item.textContent.includes(template.name)).click();await t.frame();await select();
       button(center).click();await t.frame();
@@ -77,10 +80,10 @@
       t.mouse(ctx.content,'mousedown',start);t.mouse(window,'mousemove',{x:start.x+8,y:start.y+4});await t.frame();t.mouse(window,'mousemove',{x:start.x+20,y:start.y+10});await t.frame();t.mouse(window,'mouseup',{x:start.x+20,y:start.y+10},0);await t.frame();
       points.forEach((point,i)=>{const next=ctx.world.findOne(item=>item.id()===`range-${i}`).position();t.near(next.x-point.x,20/scale,'Dragging ranged group changed x delta',.01);t.near(next.y-point.y,10/scale,'Dragging ranged group changed y delta',.01);});
       t.near(range('range-b.jpg').ratio,.65,'Dragging lost fixed range',1e-9);
-      const expected=doc('range-b.jpg');button('导出当前').click();
+      const expected=doc('range-b.jpg');await t.openExport(host, 'current');
       await t.waitFor(()=>host.querySelector('.export-dialog'),'Export dialog missing');
       [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();
-      await t.waitFor(()=>exported,'Export did not receive document');
+      await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export did not receive document');
       const output=exported.items[0].document;
       t.near(output.distributions.find(rule=>rule.axis===axis).range.ratio,.65,'Export lost fixed span',1e-9);
       expected.layers.forEach(layer=>{const actual=output.layers.find(item=>item.id===layer.id);t.near(actual.x,layer.x,'Export x differs from preview',1e-9);t.near(actual.y,layer.y,'Export y differs from preview',1e-9);});

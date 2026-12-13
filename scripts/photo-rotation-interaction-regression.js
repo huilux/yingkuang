@@ -13,7 +13,7 @@
   const host=document.createElement('div'); host.style.cssText='position:fixed;inset:0;z-index:2000'; document.body.append(host);
   const root=createRoot(host);
   const field=label=>host.querySelector(`input[aria-label="${label}"]`);
-  const selection=()=>{const r=host.querySelector('.crop-selection').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+  const selection=()=>t.cropSelectionBounds(host);
   const bitmap=()=>{const c=host.querySelector('.crop-photo-surface canvas');return Array.from(c.getContext('2d').getImageData(0,0,c.width,c.height).data).join(',');};
   const failures=[];
   let applied;

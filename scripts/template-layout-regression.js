@@ -20,10 +20,10 @@
   localStorage.setItem(keys[0],JSON.stringify({paths:['layout-a.jpg','layout-b.jpg'],activePath:'layout-a.jpg'}));
   localStorage.setItem(keys[1],JSON.stringify({version:2,overrides:[],custom:[template]}));
   localStorage.setItem(keys[2],template.id);
-  mockIPC(command => command === 'inspect_images_resilient' ? {items:[
+  mockIPC((command, args) => command === 'inspect_images_resilient' ? {items:[
     {id:'layout-a',path:'layout-a.jpg',fileName:'layout-a.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{focalLength:'50mm',aperture:'f/2',iso:'ISO100'}},
     {id:'layout-b',path:'layout-b.jpg',fileName:'layout-b.jpg',width:800,height:400,megapixels:.32,thumbnailDataUrl:'/demo.jpg',metadata:{focalLength:'135mm',aperture:'f/11',iso:'ISO12800'}},
-  ],failures:[]} : undefined,{shouldMockEvents:true});
+  ].filter(photo=>args.paths.includes(photo.path)),failures:[]} : undefined,{shouldMockEvents:true});
   const host = document.createElement('div'); host.style.cssText='position:fixed;inset:0;z-index:2500'; document.body.append(host);
   const root=createRoot(host), failures=[];
   const button = text => [...host.querySelectorAll('button')].find(b => b.textContent.trim()===text);
@@ -35,13 +35,14 @@
   try {
     const {default:App}=await import(`/src/App.tsx?template-layout=${Date.now()}`);
     root.render(React.createElement(App));
+    await t.browseTemplates(host);
     await t.waitFor(()=>host.querySelector('.template-card-copy strong') && host.querySelector('.konvajs-content'),'Editor not ready');
     [...host.querySelectorAll('.template-card')].find(b=>b.textContent.includes(template.name)).click(); await t.frame();
-    await selectAll(); button('横向等间距').click(); await t.frame();
+    await selectAll(); await t.watermarkPage(host,'排版'); button('横向等间距').click(); await t.frame();
     host.querySelector('#tab-template').click(); await t.frame(); button('更新原模板').click(); await t.frame();
     host.querySelector('[aria-label="预览 layout-b.jpg"]').click(); await t.frame();
     [...host.querySelectorAll('.template-card')].find(b=>b.textContent.includes(template.name)).click(); await t.frame();
-    await selectAll();
+    await selectAll(); await t.watermarkPage(host,'排版');
     const ctx=await t.context(host);
     const positions=()=>[0,1,2].map(i=>ctx.world.findOne(n=>n.id()===`fixture-${i}`).x());
     const before=positions(); button('横向等间距').click(); await t.frame();
