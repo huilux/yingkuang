@@ -58,6 +58,28 @@
       mode() === "vim" && JSON.parse(localStorage.getItem("yingkuang-ui-preferences-v1")).keymap === "vim",
       "Vim preference was not persisted",
     );
+    await press(canvas(), "?", { shiftKey: true });
+    const helpTopic = () => q(".keyboard-help [role=tab][aria-selected=true]");
+    const helpList = q(".keyboard-help [role=tabpanel]");
+    helpTopic().focus();
+    await press(helpTopic(), "j");
+    t.assert(
+      helpTopic().textContent.includes("Vim") && helpList.textContent.includes("gg / G"),
+      "Vim shortcut navigation did not select the normal-mode section",
+    );
+    await press(helpTopic(), "k");
+    t.assert(
+      helpTopic().textContent === "全部操作" && helpList.scrollWidth <= helpList.clientWidth + 1,
+      "Vim help did not return to all shortcuts or overflowed the results pane",
+    );
+    await press(helpTopic(), "f", { metaKey: true });
+    const helpQuery = control("搜索快捷键或操作");
+    t.change(helpQuery, "裁切");
+    await t.frame();
+    t.assert(helpList.querySelector("h3")?.textContent === "裁切与旋转", "Matching tool not first");
+    await press(helpQuery, "Escape");
+    await press(helpQuery, "Escape");
+    t.assert(!q(".keyboard-help") && active() === paths[0], "Help navigation changed the current photo");
     await press(canvas(), "b");
     await t.waitFor(() => q(".grid-viewport"), "Vim b did not open grid");
     const grid = q(".grid-viewport");

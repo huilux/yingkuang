@@ -284,3 +284,68 @@
 .interface-settings-dialog .segmented-field { display: block; width: 100%; }
 .interface-settings-dialog .segmented-field legend { padding: 0; font-size: var(--label); }
 .interface-settings-dialog .keymap-hint { margin: -7px 0 0; padding-top: 0; border: 0; line-height: 1.55; }
+
+/* Reference stays in place as a query narrows. Only the results scroll. */
+.keyboard-help {
+  width: min(784px, calc(100vw - 48px)); height: min(676px, calc(100vh - 76px));
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.keyboard-help > .compact-dialog-header > div { display: flex; align-items: baseline; gap: 14px; }
+.keyboard-help .compact-dialog-header span, .keyboard-help footer, .shortcut-search span {
+  font-size: var(--label); color: var(--text-tertiary);
+}
+.shortcut-search {
+  display: flex; align-items: center; gap: 10px; padding: 6px 20px; font-size: var(--body);
+  border-bottom: 1px solid var(--line); background: var(--bg-input); color: var(--text-secondary);
+}
+.shortcut-search:focus-within { border-bottom-color: var(--accent); }
+.shortcut-search svg { width: 17px; height: 17px; }
+.shortcut-search input {
+  flex: 1; min-width: 0; height: 32px; background: transparent; border: 0; outline: none;
+  padding: 0; color: var(--text); font: inherit;
+}
+.shortcut-search input::placeholder { color: var(--text-tertiary); }
+.shortcut-search button, .shortcut-topics button {
+  border: 0; border-radius: var(--control-radius); padding: 0; cursor: pointer;
+  background: transparent; color: var(--text-secondary); font: inherit;
+}
+.shortcut-search button { display: grid; place-items: center; width: 28px; height: 28px; }
+.shortcut-search button:hover, .shortcut-topics button:hover:not(:disabled) { background: var(--bg-hover); }
+.keyboard-help .compact-dialog-body {
+  display: grid; grid-template-columns: max(156px, 11em) minmax(0, 1fr); min-height: 0; padding: 0;
+}
+.shortcut-topics {
+  overflow: auto; background: var(--bg-status); padding: 12px 8px;
+  border-right: 1px solid var(--line); scroll-padding: 8px;
+}
+.shortcut-topics button {
+  display: block; position: relative; text-align: left; padding: 7px 12px; width: 100%;
+  margin-bottom: 2px; transition: background-color var(--fast), color var(--fast);
+}
+.shortcut-topics button:disabled { opacity: .48; cursor: default; }
+.shortcut-topics button[aria-selected=true] { color: var(--text); background: var(--selected); font-weight: 550; }
+.shortcut-cursor {
+  position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); transform-origin: left top;
+}
+.keyboard-help-sections { overflow: auto; padding: 0 22px 20px; overscroll-behavior: contain; }
+.keyboard-help-sections:focus-visible { outline-offset: -2px; }
+.keyboard-help-sections section + section { margin-top: 12px; }
+.keyboard-help-sections h3 {
+  margin: 0; padding: 16px 0 7px; font-size: var(--body); font-weight: 600;
+  color: var(--text); position: sticky; top: 0; background: var(--bg-panel); border-bottom: 1px solid var(--line);
+}
+.keyboard-help-sections dl, .keyboard-help-sections dd { margin: 0; }
+.keyboard-help-sections dl > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  color: var(--text-secondary); padding-block: 6px; min-height: 36px; line-height: 1.55;
+}
+.keyboard-help-sections kbd {
+  display: inline-block; padding: 2px 7px; border: 1px solid var(--line-strong); border-radius: var(--control-radius);
+  background: var(--bg-input); color: var(--text); font: inherit; font-size: var(--label);
+}
+.keyboard-help .shortcut-empty { padding-top: 40px; text-align: center; font-size: var(--body); }
+.keyboard-help > footer { align-items: center; justify-content: space-between; }
+@media (max-width: 700px) {
+  .keyboard-help .compact-dialog-body { grid-template-columns: 9em minmax(0, 1fr); }
+  .keyboard-help-sections dl > div { grid-template-columns: 1fr; gap: 3px; }
+}
