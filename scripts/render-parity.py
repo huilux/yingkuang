@@ -12,7 +12,7 @@ repo = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory(prefix="yingkuang-parity-") as directory:
     root = Path(directory)
     subprocess.run(["cargo", "test", "--manifest-path", str(repo / "src-tauri/Cargo.toml"),
-                    "preview_parity_fixtures", "--", "--ignored"], cwd=repo, check=True,
+                    "--lib", "--locked", "preview_parity_fixtures", "--", "--ignored"], cwd=repo, check=True,
                    env={**os.environ, "YINGKUANG_PARITY_DIR": directory})
     fixtures = {path.stem: "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
                 for path in root.glob("*.png")}

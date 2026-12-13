@@ -155,11 +155,33 @@
     const panel = q(".contact-settings-scroll");
     panel.scrollTop = 137;
     const scroll = panel.scrollTop;
-    await click(open(first));
-    if (!reduced) {
-      check(q(".collage-outgoing")?.inert, "Outgoing view received interactions");
-      const ids = all(".contact-sheet-stage [id]").map((n) => n.id);
-      check(new Set(ids).size === ids.length, "Crossfade reused a clip path identifier");
+    // Capture at insertion. A slow renderer may have removed the entire
+    // 208 ms transition by the time a double requestAnimationFrame resolves.
+    const samples = [];
+    const outgoing = new MutationObserver((changes) => {
+      for (const change of changes) for (const layer of change.addedNodes) {
+        if (!(layer instanceof HTMLElement) || !layer.matches(".collage-outgoing")) continue;
+        const ids = all(".contact-sheet-stage [id]").map((n) => n.id);
+        samples.push({
+          inert: layer.inert,
+          hidden: layer.getAttribute("aria-hidden") === "true",
+          ignoresPointer: getComputedStyle(layer).pointerEvents === "none",
+          unique: new Set(ids).size === ids.length,
+        });
+      }
+    });
+    outgoing.observe(stage(), { childList: true });
+    try {
+      await click(open(first));
+    } finally {
+      outgoing.disconnect();
+    }
+    if (reduced) check(!samples.length, "Reduced motion still created an outgoing sheet");
+    else {
+      check(samples.length === 1, "Expected one outgoing sheet");
+      const sample = samples[0];
+      check(sample.inert && sample.hidden && sample.ignoresPointer, "Outgoing view received interactions");
+      check(sample.unique, "Crossfade reused a clip path identifier");
     }
     await idle();
     check(

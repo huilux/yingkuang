@@ -113,5 +113,27 @@
     "continuous-proof-regression.js",
     "studio-navigation-regression.js",
     "theme-layout-regression.js"
+  ],
+  "release": [
+    "interface-controls-regression.js",
+    "font-library-regression.js",
+    "native-font-import-regression.js",
+    "crop-loading-regression.js",
+    "template-layout-persistence-regression.js",
+    "template-orientation-regression.js",
+    "distribution-range-regression.js",
+    "distribution-direction-regression.js",
+    "mixed-font-alignment-regression.js",
+    "font-metrics-precision-regression.js",
+    "mixed-font-layout-regression.js",
+    "line-alignment-regression.js",
+    "result-preview-regression.js",
+    "ime-input-regression.js",
+    "control-sizing-regression.js",
+    "button-alignment-regression.js",
+    "project-loading-regression.js",
+    "parameter-picker-regression.js",
+    "parameter-categories-regression.js",
+    "theme-layout-regression.js"
   ]
 }
