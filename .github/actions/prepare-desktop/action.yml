@@ -1,0 +1,80 @@
+name: Prepare desktop worker
+description: Install the pinned toolchains, cache dependencies and check the source before packaging.
+inputs:
+  profile:
+    description: desktop, webkit or release
+    required: true
+  release-tag:
+    description: Existing unpublished beta, required for release
+    required: false
+    default: ''
+outputs:
+  verification:
+    description: full or reuse for a release
+    value: ${{ steps.proof.outputs.mode }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        cache: npm
+    - name: Verify draft, tag and exact commit
+      if: inputs.profile == 'release'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.release-tag }}
+      run: node scripts/beta-release.mjs validate "$TAG" "$GITHUB_SHA"
+    - name: Check prior validation of this exact source
+      id: proof
+      if: inputs.profile == 'release'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: node scripts/ci/evidence.mjs release
+    - name: Install Linux dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+      run: |
+        packages=(python3-gi gir1.2-webkit2-4.1 xvfb fonts-wqy-zenhei)
+        if [[ "$PROFILE" != webkit ]]; then
+          packages+=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf)
+        fi
+        if [[ "$PROFILE" == release ]]; then
+          packages+=(xdotool squashfs-tools webkit2gtk-driver weston)
+          echo 'deb-src http://archive.ubuntu.com/ubuntu jammy main restricted universe multiverse' | sudo tee /etc/apt/sources.list.d/yingkuang-source.list
+          echo 'deb-src http://archive.ubuntu.com/ubuntu jammy-updates main restricted universe multiverse' | sudo tee -a /etc/apt/sources.list.d/yingkuang-source.list
+          echo 'deb-src http://security.ubuntu.com/ubuntu jammy-security main restricted universe multiverse' | sudo tee -a /etc/apt/sources.list.d/yingkuang-source.list
+        elif [[ "$PROFILE" == desktop ]]; then
+          packages+=(libfuse2)
+        fi
+        sudo apt-get update
+        sudo apt-get install -y "${packages[@]}"
+    - name: Select Rust from rust-toolchain.toml
+      if: inputs.profile != 'webkit'
+      shell: bash
+      run: rustup show active-toolchain
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: inputs.profile != 'webkit'
+      with:
+        workspaces: src-tauri -> target
+        # Keep the existing debug namespace. A debug-only hit must not prevent
+        # saving release dependencies. The action also keys on OS, arch and Rust.
+        shared-key: ${{ inputs.profile == 'release' && 'desktop-release' || 'desktop' }}
+        cache-bin: false
+        cache-on-failure: false
+        save-if: ${{ github.ref_type != 'tag' }}
+    - name: Install locked dependencies
+      shell: bash
+      run: npm ci
+    - name: Check source on this platform
+      if: inputs.profile != 'webkit' && steps.proof.outputs.mode != 'reuse'
+      shell: bash
+      run: |
+        npm test
+        cargo fmt --manifest-path src-tauri/Cargo.toml --check
+        cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
+        cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings

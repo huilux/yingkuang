@@ -15,10 +15,11 @@ const run = args => {
   if (result.status !== 0) throw new Error(result.stderr);
   return result.stdout;
 };
-export function validateDraft(release, version, tag, commit) {
+export function validateDraft(release, version, tag, commit, tagCommit) {
   if (!/^\d+\.\d+\.\d+-beta\.\d+$/.test(version) || tag !== `v${version}`) throw new Error('Tag must match the beta version in package.json');
   if (!release.isDraft || !release.isPrerelease || release.tagName !== tag) throw new Error('Only an existing prerelease draft can receive test packages');
   if (!/^[a-f0-9]{40}$/.test(commit) || release.targetCommitish !== commit) throw new Error('Draft must target this exact full commit SHA');
+  if (tagCommit !== commit) throw new Error('The remote tag must resolve to the exact build commit');
 }
 export function releaseAssets(version, includeMacos = false) {
   return ['SHA256SUMS.txt', `yingkuang_${version}_linux-x64.deb`, `yingkuang_${version}_windows-x64.exe`, `yingkuang_${version}_release-materials.zip`, `yingkuang_${version}_linux-x64.AppImage`,
@@ -27,7 +28,8 @@ export function releaseAssets(version, includeMacos = false) {
 async function validate(tag, commit) {
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const release = JSON.parse(run(['release', 'view', tag, '--repo', repo, '--json', 'isDraft,isPrerelease,tagName,targetCommitish']));
-  validateDraft(release, version, tag, commit);
+  const tagCommit = run(['api', `repos/${repo}/commits/${encodeURIComponent('refs/tags/' + tag)}`, '--jq', '.sha']).trim();
+  validateDraft(release, version, tag, commit, tagCommit);
   return version;
 }
 async function packagePath(platform, version) {

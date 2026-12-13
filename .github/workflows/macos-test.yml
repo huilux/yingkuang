@@ -24,6 +24,7 @@ jobs:
   macos:
     permissions:
       contents: write
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -37,29 +38,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
-      GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: .node-version
-          cache: npm
-      - uses: actions/setup-python@v5
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Validate existing draft and exact source version
-        run: node scripts/beta-release.mjs validate "$RELEASE_TAG" "$GITHUB_SHA"
-      - run: rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/prepare-desktop
+        id: setup
         with:
-          workspaces: src-tauri -> target
-          cache-on-failure: true
-      - run: npm ci
-      - run: npm test
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+          profile: release
+          release-tag: ${{ env.RELEASE_TAG }}
       - name: Build ad-hoc signed DMG with dependency notices
         run: npm run tauri build -- --bundles dmg --ci
         env:
@@ -67,6 +59,8 @@ jobs:
       - name: Inspect DMG and stage tester archive
         run: python3 scripts/prepare-macos-test.py "${{ matrix.platform }}" "${{ matrix.target }}" "$GITHUB_SHA"
       - name: Upload only to the existing unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/beta-release.mjs validate "$RELEASE_TAG" "$GITHUB_SHA"
-          gh release upload "$RELEASE_TAG" test-output/macos-test/${{ matrix.platform }}/* --repo "$GITHUB_REPOSITORY"
+          gh release upload "$RELEASE_TAG" test-output/macos-test/${{ matrix.platform }}/* --repo "$GITHUB_REPOSITORY" --clobber

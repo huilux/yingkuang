@@ -8,23 +8,78 @@ on:
   workflow_dispatch:
     inputs:
       build_packages:
-        description: 'Build installation packages for internal review'
+        description: Build installation packages for internal review
         type: boolean
         default: false
-
-env:
-  BUILD_PACKAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.build_packages }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
-  # Superseded PR checks can be cancelled; explicit package builds finish.
+  group: desktop-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'checks' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  desktop:
+  plan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.evidence.outputs.mode }}
+      tree: ${{ steps.evidence.outputs.tree }}
+      run: ${{ steps.evidence.outputs.run }}
+      matrix: ${{ steps.partition.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify source version and tag
+        run: |
+          node scripts/version.mjs
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          fi
+      - id: partition
+        run: echo "matrix=$(python3 scripts/webkit_suites.py)" >> "$GITHUB_OUTPUT"
+      - id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/evidence.mjs desktop
+
+  webkit:
+    needs: plan
+    if: needs.plan.outputs.mode == 'full'
+    name: WebKit · ${{ matrix.suite }} ${{ matrix.shard }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-desktop
+        with:
+          profile: webkit
+      - name: Run WebKit shard
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+        run: bash scripts/ci/webkit.sh --suite "$SUITE" --shard "$SHARD"
+
+  native:
+    needs: plan
+    if: needs.plan.outputs.mode == 'full'
+    # The three non-Linux job names and the Linux gate below are protected.
+    name: ${{ matrix.os == 'ubuntu-22.04' && 'Linux native, CSP and render parity' || format('desktop ({0}, {1}, {2})', matrix.os, matrix.artifact, matrix.bundles) }}
     strategy:
       fail-fast: false
       matrix:
@@ -43,57 +98,22 @@ jobs:
             bundles: dmg
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      BUILD_PACKAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.build_packages }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: .node-version
-          cache: npm
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          # The WebKit checks measure Chinese interface glyphs, including their ink bounds.
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2 python3-gi gir1.2-webkit2-4.1 xvfb fonts-wqy-zenhei
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-desktop
         with:
-          workspaces: src-tauri -> target
-          cache-on-failure: true
-      - run: npm ci
-      - name: Collect dependency license materials
-        run: npm run licenses:collect
-      - name: Upload license materials for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: yingkuang-licenses-${{ matrix.artifact }}
-          if-no-files-found: error
-          retention-days: 14
-          path: test-output/licenses/
-      - run: npm test
-      - run: npm run build
-      - name: Verify core and extended workflows in WebKit
-        if: runner.os == 'Linux'
+          profile: desktop
+      # The Tauri wrapper already runs both steps when bundling.
+      - name: Build frontend and collect dependency licenses
+        if: env.BUILD_PACKAGES != 'true'
         shell: bash
         run: |
-          npm run dev -- --host 127.0.0.1 --port 1422 > /tmp/yingkuang-template-vite.log 2>&1 &
-          template_vite_pid=$!
-          trap 'kill "$template_vite_pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 50); do
-            if curl -fsS http://127.0.0.1:1422/ > /dev/null; then break; fi
-            sleep 0.2
-          done
-          WATERMARK_TEST_WIDTH=1100 WATERMARK_TEST_HEIGHT=720 xvfb-run -a /usr/bin/python3 scripts/run-webkit-regressions.py http://127.0.0.1:1422 --suite core
-          xvfb-run -a /usr/bin/python3 scripts/run-webkit-regressions.py http://127.0.0.1:1422 --suite extended
-          /usr/bin/python3 scripts/render-parity.py http://127.0.0.1:1422
-      - name: Verify production CSP in WebKit
-        if: runner.os == 'Linux'
-        run: xvfb-run -a /usr/bin/python3 scripts/check-csp.py
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+          npm run build
+          npm run licenses:collect
       - name: Build installation package
         if: env.BUILD_PACKAGES == 'true'
         run: npm run tauri build -- --bundles ${{ matrix.bundles }} --ci
@@ -120,22 +140,67 @@ jobs:
           sha256sum "$package" | sed 's|  .*/|  |' > test-output/appimage-audit/APPIMAGE-SHA256.txt
       - name: Upload AppImage system license review materials
         if: env.BUILD_PACKAGES == 'true' && runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: yingkuang-appimage-system-review
           if-no-files-found: error
           retention-days: 14
           path: test-output/appimage-audit/
-      - name: Upload test packages
-        # Public packages are staged and verified by beta-draft.yml.
-        if: ${{ false }}
-        uses: actions/upload-artifact@v4
+      - name: Upload license materials for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: yingkuang-${{ matrix.artifact }}
+          name: yingkuang-licenses-${{ matrix.artifact }}
           if-no-files-found: error
           retention-days: 14
-          path: |
-            src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/bundle/appimage/*.AppImage
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/dmg/*.dmg
+          path: test-output/licenses/
+      - name: Verify production CSP and native render parity
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a /usr/bin/python3 scripts/check-csp.py
+          bash scripts/ci/webkit.sh parity
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+      - name: Exercise release and CI guards
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_ci*.py'
+          python3 -m unittest discover -s scripts -p 'test_appimage*.py'
+          python3 -m unittest discover -s scripts -p 'test_beta_release.py'
+
+  desktop:
+    name: desktop (ubuntu-22.04, linux-x64, deb)
+    needs: [plan, native, webkit]
+    if: always()
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Require successful desktop checks
+        env:
+          PLAN: ${{ needs.plan.result }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          NATIVE: ${{ needs.native.result }}
+          WEBKIT: ${{ needs.webkit.result }}
+          TREE: ${{ needs.plan.outputs.tree }}
+          SOURCE_RUN: ${{ needs.plan.outputs.run }}
+        run: |
+          [[ "$PLAN" == success && "$TREE" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          if [[ "$MODE" == full && "$NATIVE" == success && "$WEBKIT" == success ]]; then
+            exit 0
+          fi
+          if [[ "$MODE" == reuse && "$GITHUB_EVENT_NAME" == push &&
+                "$SOURCE_RUN" =~ ^[0-9]+$ && "$NATIVE" == skipped && "$WEBKIT" == skipped ]]; then
+            echo "Validated by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::Incomplete verification ($PLAN, $MODE, $NATIVE, $WEBKIT)"
+          exit 1
+      # The evidence reader matches these successful step names and the exact tree.
+      - name: Validated tree ${{ needs.plan.outputs.tree }}
+        if: needs.plan.outputs.mode == 'full'
+        run: echo 'All native checks and WebKit shards passed.'
+      - name: Reused tree ${{ needs.plan.outputs.tree }}
+        if: needs.plan.outputs.mode == 'reuse'
+        run: echo 'Identical tested source verified.'
