@@ -66,7 +66,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf python3-gi gir1.2-webkit2-4.1 xvfb xdotool squashfs-tools webkit2gtk-driver weston
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf python3-gi gir1.2-webkit2-4.1 xvfb xdotool squashfs-tools webkit2gtk-driver weston fonts-wqy-zenhei
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

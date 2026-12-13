@@ -48,7 +48,7 @@ Node 测试覆盖模板、会话、几何、导出流程和资源校验。构建
 
 ### Linux 界面与渲染
 
-安装系统 Python 的 PyGObject、GTK 3、WebKitGTK 4.1 和 Xvfb 后，启动本机开发服务器。
+安装系统 Python 的 PyGObject、GTK 3、WebKitGTK 4.1 和 Xvfb 后，启动本机开发服务器。界面对齐检查需要能显示中文的系统字体，Ubuntu CI 使用 `fonts-wqy-zenhei`（文泉驿正黑）。水印渲染仍使用项目内的字体。
 
 ```sh
 npm run dev -- --host 127.0.0.1 --port 1422 --strictPort

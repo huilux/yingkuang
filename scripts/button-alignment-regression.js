@@ -25,7 +25,12 @@
   const session=()=>JSON.parse(localStorage.getItem(keys[0]));
   const failures=[],counts={},offsets=[],inkOffsets=[];
   const check=(value,message)=>{if(!value)failures.push(message);};
-  function audit(selector,area){
+  async function audit(selector,area){
+    // WebKit may sample a text range and the enclosing button on different
+    // animation frames. Measure settled controls without disabling transitions.
+    await t.waitFor(() => !host.getAnimations({subtree:true}).some(animation =>
+      ['lift-tools','panel-arrive','unfold-menu'].includes(animation.animationName)
+      && animation.playState === 'running'), `Entrance did not settle: ${area}`);
     const buttons=[...host.querySelectorAll(selector)].filter(b=>b.getBoundingClientRect().width>0);
     check(buttons.length>0,`${area}: no controls measured`);
     for(const control of buttons){
@@ -87,37 +92,37 @@
     for(const currentTheme of ['dark','light']){
       document.documentElement.dataset.theme=currentTheme;
       const before=JSON.stringify(session().documentsByPath);
-      audit('.header-actions button,.library-import-actions button,.photo-selection-actions button,.library-footer button,.canvas-toolbar button,.inspector-tabs button,.resource-tabs button,.resource-heading > button,.filmstrip-actions > button','workspace');
+      await audit('.header-actions button,.library-import-actions button,.photo-selection-actions button,.library-footer button,.canvas-toolbar button,.inspector-tabs button,.resource-tabs button,.resource-heading > button,.filmstrip-actions > button','workspace');
       contentAligned('.photo-open-button','photo list','center');
       await click(host.querySelector('#tab-template'));contentAligned('.template-card','template cards');
       await click(host.querySelector('#tab-frame'));
-      audit('.segmented button,.region-grid button','frame');
+      await audit('.segmented button,.region-grid button','frame');
       await click(host.querySelector('#tab-watermark'));await click(host.querySelector('.selection-toolbar button'));
-      audit('.inspector-property-nav button,.group-controls button,.align-grid button,.segmented button,.selection-toolbar button,.selected-layer-panel .danger-action,.font-import-button,.layer-heading-actions button,.layer-visibility','watermark');
+      await audit('.inspector-property-nav button,.group-controls button,.align-grid button,.segmented button,.selection-toolbar button,.selected-layer-panel .danger-action,.font-import-button,.layer-heading-actions button,.layer-visibility','watermark');
       await t.watermarkPage(host,'排版');
-      audit('.align-grid button,.segmented button','watermark layout');
+      await audit('.align-grid button,.segmented button','watermark layout');
       contentAligned('.layer-main','layers');
       await click(button('添加水印'));
-      audit('.parameter-categories button,.parameter-picker-heading button,.parameter-profile-link','parameter picker');
+      await audit('.parameter-categories button,.parameter-picker-heading button,.parameter-profile-link','parameter picker');
       contentAligned('.layer-add-options button','parameter options');
       t.change(host.querySelector('input[aria-label="搜索水印元素"]'),'no-matching-parameter');await t.frame();
-      audit('.parameter-picker-empty button','empty parameter search');
+      await audit('.parameter-picker-empty button','empty parameter search');
       await click(button('清除搜索'));
       await click(host.querySelector('[aria-label="关闭参数选择"]'));
       await click(button('裁切与旋转'));await t.waitFor(()=>host.querySelector('.crop-dialog'),'Crop missing');
-      audit('.crop-dialog button:not(.select-trigger)','crop');await click(host.querySelector('.crop-dialog [aria-label="关闭裁切窗口"]')??button('取消'));
+      await audit('.crop-dialog button:not(.select-trigger)','crop');await click(host.querySelector('.crop-dialog [aria-label="关闭裁切窗口"]')??button('取消'));
       await t.openExport(host, 'current');await t.waitFor(()=>host.querySelector('.export-dialog'),'Export missing');
-      audit('.export-dialog .button,.export-dialog .icon-button,.export-dialog .segmented button','export');
+      await audit('.export-dialog .button,.export-dialog .icon-button,.export-dialog .segmented button','export');
       await click(host.querySelector('.export-dialog [aria-label="关闭"]'));
       await click(host.querySelector('#tab-template'));
       await click(button('管理模板库'));await t.waitFor(()=>host.querySelector('.template-manager'),'Template manager missing');
-      audit('.template-manager .button,.template-library-filters button,.template-manager .icon-button','template manager');
+      await audit('.template-manager .button,.template-library-filters button,.template-manager .icon-button','template manager');
       await click(host.querySelector('.template-manager [aria-label="关闭模板库"]'));
       await click(host.querySelector('[aria-label="个人署名与签名库"]'));
-      audit('.personal-profile-dialog .button,.personal-profile-dialog .icon-button,.signature-card > button:last-child','personal profile');
+      await audit('.personal-profile-dialog .button,.personal-profile-dialog .icon-button,.signature-card > button:last-child','personal profile');
       await click(button('取消'));
       await click(host.querySelector('[aria-label="项目管理"]'));
-      audit('.project-dialog .button,.project-dialog .icon-button','project');contentAligned('.recent-projects > div > button:first-child','recent projects');
+      await audit('.project-dialog .button,.project-dialog .icon-button','project');contentAligned('.recent-projects > div > button:first-child','recent projects');
       auditProjectInk();
       await click(host.querySelector('[aria-label="关闭项目窗口"]'));
       check(JSON.stringify(session().documentsByPath)===before,'Inspecting controls changed document data');
