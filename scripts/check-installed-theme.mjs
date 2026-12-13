@@ -50,7 +50,8 @@ const state = () => evaluate(`({preference: document.documentElement.dataset.the
 async function check(preference) {
   await waitFor(`document.documentElement.dataset.themePreference === ${JSON.stringify(preference)}`);
   const expected = preference === 'system' ? await evaluate(`matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'`) : preference;
-  const background = expected === 'dark' ? 'rgb(23, 25, 24)' : 'rgb(231, 233, 230)';
+  // Verify the installed WebView paints the workspace palette in tokens.css.
+  const background = expected === 'dark' ? 'rgb(36, 36, 36)' : 'rgb(231, 231, 232)';
   try {
     await waitFor(`document.documentElement.dataset.theme === ${JSON.stringify(expected)} && getComputedStyle(document.body).backgroundColor === ${JSON.stringify(background)}`);
   } catch {
