@@ -89,7 +89,7 @@
 }
 @container properties (max-width: 253px) {
   .large-ui-text .shot-summary .exposure-line { flex-wrap: wrap; justify-content: flex-start; gap: 3px 9px; }
-  .large-ui-text .template-summary .style-swatch { display: none; }
+  .template-summary .style-swatch { display: none; }
   .inspector-panel .field-grid { grid-template-columns: minmax(0,1fr); gap: var(--gap-2); }
   .inspector-panel .color-field { grid-template-columns: minmax(0,1fr); }
 }
