@@ -1,5 +1,5 @@
 import { jpegTargetIssue } from "./jpeg-target.ts";
-import { buildExportPlan, createExportRequest, exportFileStem, templateExportSuffix, type ExportIssue, type ExportPlan, type ExportRequest } from "./export-workflow.ts";
+import { buildExportPlan, exportFileStem, templateExportSuffix, type ExportIssue, type ExportPlan, type ExportRequest } from "./export-workflow.ts";
 import { parseSession } from "./session-storage.ts";
 import type { ExportSettings } from "./types";
 
@@ -51,25 +51,36 @@ export function parseExportPresets(source: string | null): ExportPreset[] {
   });
 }
 
-/** Multiple variants use distinct bounded suffixes, including under skip-on-collision. */
-export function buildPresetBatch(input: Parameters<typeof buildExportPlan>[0], presets: ExportPreset[], selected: string[], freeze = true): {jobs: ExportJob[]; jobIssues: ExportIssue[][]; plan: ExportPlan; issues: ExportIssue[]} {
-  const requested = [...new Set(selected)];
-  const chosen = requested.map(id=>presets.find(preset=>preset.id===id));
-  if (chosen.some(preset=>!preset)) return {jobs:[],jobIssues:[],plan:buildExportPlan(input),issues:[{field:"preflight",message:"选择的导出预设已不存在，请重新选择"}]};
-  const plans = chosen.length ? chosen.map(preset=>({name:preset!.name,settings:applyExportPreset(input.settings,preset!),plan:buildExportPlan({...input,settings:applyExportPreset(input.settings,preset!)})}))
-    : [{name:"",settings:input.settings,plan:buildExportPlan(input)}];
-  const jobs = plans.map(({name,settings,plan},index)=>{
-    const request = freeze ? createExportRequest(plan.items,settings) : {items:plan.items,settings:{...settings}};
-    if (chosen.length) for (const item of request.items) {
-      const marker = `${[...templateExportSuffix(name)].slice(0,25).join("")}-${presets.indexOf(chosen[index]!)+1}`;
-      item.outputSuffix = [...(item.outputSuffix ?? request.settings.suffix)].slice(0,80-[...marker].length).join("")+marker;
-    }
-    return {name,request};
-  });
-  const plan={...plans[0].plan,estimatedPixels:plans.reduce((sum,item)=>sum+item.plan.estimatedPixels,0)};
-  if(chosen.length) {
-    const photo=input.photos.find(photo=>photo.path===jobs[0].request.items[0]?.path);
-    plan.sampleFileName=`${exportFileStem(photo)}${jobs[0].request.items[0]?.outputSuffix ?? ""}.${jobs[0].request.settings.format==="png"?"png":"jpg"}`;
+/** Each checked preset has its own summary, validation and frozen request. */
+export function buildPresetBatch(input: Parameters<typeof buildExportPlan>[0], presets: ExportPreset[], selected: string[], freeze = true) {
+  const ids = [...new Set(selected)];
+  const chosen = ids.map(id => presets.find(preset => preset.id === id));
+  if (chosen.some(preset => !preset)) {
+    const issue: ExportIssue = { field: "preflight", message: "选择的导出预设已不存在，请重新选择" };
+    return { jobs: [] as ExportJob[], plans: [] as ExportPlan[], jobIssues: [] as ExportIssue[][],
+      plan: buildExportPlan(input, freeze), issues: [issue] };
   }
-  return {jobs,plan,jobIssues:plans.map(({plan})=>plan.issues),issues:plans.flatMap(({name,plan})=>plan.issues.map(issue=>({...issue,message:name?`${name}：${issue.message}`:issue.message})))};
+  const plans: ExportPlan[] = [];
+  const jobs: ExportJob[] = (chosen.length ? chosen : [undefined]).map(preset => {
+    const settings = preset ? applyExportPreset(input.settings, preset) : { ...input.settings };
+    const plan = buildExportPlan({ ...input, settings }, freeze);
+    if (preset) {
+      // Use the preset's stable library position, not its order of selection.
+      const marker = `${[...templateExportSuffix(preset.name)].slice(0, 25).join("")}-${presets.indexOf(preset) + 1}`;
+      const limit = 80 - [...marker].length;
+      for (const item of plan.items) {
+        item.outputSuffix = [...(item.outputSuffix ?? settings.suffix)].slice(0, limit).join("") + marker;
+      }
+      const sample = input.photos.find(photo => photo.path === plan.items[0]?.path);
+      plan.sampleFileName = `${exportFileStem(sample)}${plan.items[0]?.outputSuffix ?? ""}.${settings.format === "png" ? "png" : "jpg"}`;
+    }
+    plans.push(plan);
+    if (freeze && settings.suffixMode === "template") settings.suffix = "";
+    return { name: preset?.name ?? "", request: { items: plan.items, settings } };
+  });
+  const issues = plans.flatMap((plan, index) => plan.issues.map(issue => ({
+    ...issue, message: jobs[index].name ? `${jobs[index].name}：${issue.message}` : issue.message,
+  })));
+  const plan = { ...plans[0], estimatedPixels: plans.reduce((sum, item) => sum + item.estimatedPixels, 0) };
+  return { jobs, plans, plan, jobIssues: plans.map(plan => plan.issues), issues };
 }

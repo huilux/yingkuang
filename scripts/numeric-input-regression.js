@@ -10,11 +10,13 @@
   const render=(value,extra={})=>root.render(React.createElement(NumericInput,{label:'参数数值',value,min:0,max:100,normalize:next=>Math.round(next*10)/10,onCommit:next=>{commits.push(next);render(next,extra);},...extra}));
   const key=key=>input().dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
   try{
-    render(21.375);await t.frame();input().focus();input().blur();await t.frame();
+    render(21.375);await t.waitFor(input,'Numeric input missing');input().focus();input().blur();await t.frame();
     t.assert(commits.length===0&&input().value==='21.375','Focusing an untouched imported value rounded and rewrote it');
     render(130);await t.frame();input().focus();input().blur();await t.frame();
     t.assert(commits.length===0&&input().value==='130','Focusing an untouched value outside the UI range clamped the document');
-    render(10);await t.frame();input().focus();render(20);await t.frame();input().blur();await t.frame();
+    render(10);await t.frame();input().focus();render(20);await t.frame();
+    t.assert(input().value==='10','External update changed the focused draft');
+    input().blur();await t.frame();
     t.assert(commits.length===0&&input().value==='20','An untouched old draft overwrote a newer external value');
     input().focus();t.change(input(),8.64);await t.frame();key('Enter');await t.frame();
     t.assert(commits.length===1&&commits[0]===8.6&&input().value==='8.6','Explicit numeric edit was not normalized and committed once');

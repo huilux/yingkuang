@@ -124,7 +124,7 @@
       [...dialog().querySelectorAll('button')].find(item=>item.textContent.includes('适应窗口')).click();await t.frame();
       t.near(preview.world.x(),initial.x,'Fit x',.001);t.near(preview.world.y(),initial.y,'Fit y',.001);t.near(preview.world.scaleX(),initial.scale,'Fit scale',.001);
       t.assert(loads===afterWheel,'Zoom/pan reloaded image pixels');
-      const first=button('缩小预览',dialog());first.focus();keydown(first,'Tab',{shiftKey:true});t.assert(document.activeElement===preview.viewport,'Modal does not trap keyboard focus');
+      const first=button('缩小预览',dialog());first.focus();keydown(first,'Tab',{shiftKey:true});t.assert(document.activeElement===dialog().querySelector('.review-export'),'Modal does not trap keyboard focus on the last delivery action');
       const bounds=dialog().getBoundingClientRect();t.assert(bounds.left>=0&&bounds.top>=0&&bounds.right<=innerWidth+1&&bounds.bottom<=innerHeight+1,'Preview exceeds window');
       const chrome=host.querySelector('.window-controls').getBoundingClientRect(),close=button('关闭成品预览',dialog()).getBoundingClientRect();
       t.assert(close.right<=chrome.left||close.top>=chrome.bottom,'Native window controls obscure preview close');
@@ -178,6 +178,7 @@
     zoomInput.focus();keydown(zoomInput,'F11');await t.frame();t.assert(!dialog(),'Typing field opened fullscreen');
     const previousInspectorTab=host.querySelector('.inspector-tabs [aria-selected="true"]');
     host.querySelector('#tab-template').click();await t.frame();[...host.querySelectorAll('button')].find(item=>item.textContent.trim()==='管理模板库').click();await t.frame();
+    await t.waitFor(()=>host.querySelector('.template-manager'),'Template manager failed to load');
     const manager=host.querySelector('.template-manager');t.assert(manager,'Template manager missing');
     keydown(manager,'F11');await t.frame();t.assert(!dialog(),'Shortcut opened preview over another dialog');
     keydown(manager,'Escape');await t.frame();previousInspectorTab.click();await t.frame();
@@ -224,17 +225,41 @@
     button('撤销').click();await t.frame();t.near(node.x(),point.x,'Undo stopped after fullscreen recovery',.001);
     t.assert(JSON.stringify(snapshot())===beforeFullscreen,'Editing undo changed saved template layout after fullscreen recovery');
     await assertExportMatchesEditor(editor,photos[1]);
-    const {invalidateEditorPhoto}=await import('/src/use-editor-photo.ts');invalidateEditorPhoto(photos[1]);
-    failPhoto=true;button('打开成品预览').click();await t.waitFor(()=>dialog()?.querySelector('.canvas-photo-status')?.textContent.includes('失败'),'HD failure is hidden');
-    button('关闭成品预览',dialog()).click();await t.frame();failPhoto=false;finishLate=()=>{};
+    // Use the editor's exact module URL, including any Vite HMR timestamp.
+    // Importing the bare path can create a second, empty image cache.
+    const photoModule=performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname==='/src/use-editor-photo.ts');
+    const {invalidateEditorPhoto}=await import(photoModule?.name ?? '/src/use-editor-photo.ts');
+    invalidateEditorPhoto(photos[1]);
+    const beforeFailure=loads;
+    failPhoto=true;button('打开成品预览').click();
+    await t.waitFor(()=>loads>beforeFailure,'Preview did not request the uncached original');
+    await t.waitFor(()=>dialog()?.querySelector('.canvas-photo-status')?.textContent.includes('失败'),'HD failure is hidden');
+    const fallback=await t.context(dialog());
+    t.assert(fallback.stage.findOne('.preview-photo') && fallback.viewport.dataset.photoReady==='true','HD failure hid the usable thumbnail');
+    const retry=dialog().querySelector('.canvas-photo-status button');
+    t.assert(retry&&!retry.disabled,'HD failure has no recovery control');
+    // This fixture is rotated. Its rendered bitmap is a canvas, and the
+    // healthy editor already has the correctly oriented HD pixels.
+    const healthy=editor.stage.findOne('.preview-photo').image();
+    const low=fallback.stage.findOne('.preview-photo').image();
+    t.assert(low.width!==healthy.width || low.height!==healthy.height,'Failure did not switch to thumbnail');
+    failPhoto=false;retry.click();
+    await t.waitFor(()=>{
+      const recovered=fallback.stage.findOne('.preview-photo')?.image();
+      return loads>beforeFailure+1 && !dialog().querySelector('.canvas-photo-status') &&
+        recovered?.width===healthy.width && recovered.height===healthy.height;
+    }, 'Retry did not restore the oriented original');
+    button('关闭成品预览',dialog()).click();await t.frame();
+    invalidateEditorPhoto(photos[1]);
+    finishLate=()=>{};
     const oldLoads=loads;button('打开成品预览').click();await t.waitFor(()=>loads>oldLoads,'Delayed photo load missing');
     button('关闭成品预览',dialog()).click();await t.frame();finishLate();finishLate=undefined;await t.frame();
     t.assert(!dialog()&&!host.querySelector('.editor-panel').inert,'Late photo response reopened or blocked editor');
     await open();button('关闭成品预览',dialog()).click();await t.frame();
     await t.photoActionMenu(host, '更多照片移除操作');host.querySelector('.library-clear-button').click();await t.frame();
     [...host.querySelectorAll('.compact-dialog button')].find(item=>item.textContent.includes('确认移除')).click();await t.frame();
-    t.assert(button('打开成品预览').disabled,'Empty batch opens preview');
+    t.assert(!button('打开成品预览') || button('打开成品预览').disabled,'Empty batch opens preview');
     host.querySelector('.app-shell').focus();keydown(host.querySelector('.app-shell'),'F11');await t.frame();t.assert(!dialog()&&!nativeFullscreen,'Empty batch shortcut opens fullscreen');
-    return {scenarios:reports,loadingFailureAndLateResponse:true,emptyBatchDisabled:true,nativeFullscreen:true,imageOnlyFullscreen:true,directF11AndEscape:true,shortcutGuards:true,fullscreenFailureAndRestoration:true,persistentRejectionClosesWithButtonAndEscape:true,externalFullscreenRestoresInitialWindow:true,editingAndExportAfterFullscreenRecovery:true,pendingFullscreenClose:true};
+    return {scenarios:reports,loadingFailureAndLateResponse:true,visibleFallbackAndRetry:true,emptyBatchDisabled:true,nativeFullscreen:true,imageOnlyFullscreen:true,directF11AndEscape:true,shortcutGuards:true,fullscreenFailureAndRestoration:true,persistentRejectionClosesWithButtonAndEscape:true,externalFullscreenRestoresInitialWindow:true,editingAndExportAfterFullscreenRecovery:true,pendingFullscreenClose:true};
   } finally {root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();

@@ -33,6 +33,13 @@
   check.click();await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查 2'),'Batch check did not complete');
   t.assert(host.querySelectorAll('.photo-check-row').length>=4,'Check omitted missing parameters, fonts or overflowing text');
   for(const message of ['缺少','缺少自定义字体','缺少字形','超出限宽'])t.assert(host.querySelector('.photo-check-list').textContent.includes(message),`Missing actionable issue: ${message}`);
+  t.assert(host.querySelectorAll('.photo-check-group img').length===1,'One photo was repeated for each missing field');
+  t.assert(host.querySelector('.check-problem strong[data-blocking=true]'),'Blocking issues were lost in optional warnings');
+  const onlyBlocking=host.querySelector('.photo-check-controls input[type=checkbox]');
+  onlyBlocking.click();await t.frame();
+  t.assert(!host.querySelector('.check-fields')&&host.querySelector('.check-problem'),'Blocking filter hid errors or retained optional parameters');
+  onlyBlocking.click();await t.frame();
+  t.assert(host.querySelector('.check-fields [aria-label="定位 check-b.jpg 的镜头"]'),'Clearing the filter did not restore the layer locator');
   t.assert(JSON.stringify(session().documentsByPath)===before,'Checking changed authored documents');
   t.assert(host.querySelectorAll('.photo-check-missing button').length===2,'All scope omitted a missing original');
   for(const path of missingPaths)t.assert(host.querySelector('.photo-check-missing').textContent.includes(path)&&host.querySelector(`[aria-label="定位原图 ${path}"]`),'Same-name originals are indistinguishable');
@@ -47,10 +54,11 @@
   check.click();await t.waitFor(()=>button('全部 4')&&host.querySelector('.photo-check-row'),'All issues did not return');
   host.querySelector('[aria-label="定位 check-b.jpg 的镜头"]').click();await t.frame();
   t.assert(!host.querySelector('.photo-issues-dialog')&&host.querySelector('.selected-layer-header h2')?.textContent==='镜头','Issue did not locate the right layer');
+  await t.waitFor(()=>document.activeElement===host.querySelector('.metadata-value-field input'),'Issue locator did not focus the editable value');
   t.assert(session().activePath===photos[1].path&&JSON.stringify(session().checkedPaths)===JSON.stringify([photos[0].path,missingPaths[0]]),'Locating changed batch selection');
   const {PhotoIssuesDialog}=await import('/src/PhotoIssuesDialog.tsx'),many={...good,layers:Array.from({length:100},(_,i)=>({...base,id:`missing-${i}`,source:'lens',name:`镜头 ${i}`}))};
   const manyMissing=Array.from({length:200},(_,i)=>({path:`/missing/photo-${i}.jpg`,reason:'原图不存在'}));
-  root.render(React.createElement(PhotoIssuesDialog,{photos,documents:Object.fromEntries(photos.map(photo=>[photo.id,many])),checkedIds:photos.map(photo=>photo.id),missing:manyMissing,savedCheckedPaths:manyMissing.slice(0,150).map(item=>item.path),onClose:()=>{},onLocate:()=>{},onRelink:()=>{}}));await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large check did not complete');
+  root.render(React.createElement(PhotoIssuesDialog,{sets:{all:photos,selected:photos,hiddenSelected:0},documents:Object.fromEntries(photos.map(photo=>[photo.id,many])),checkedIds:photos.map(photo=>photo.id),missing:manyMissing,savedCheckedPaths:manyMissing.slice(0,150).map(item=>item.path),onClose:()=>{},onLocate:()=>{},onRelink:()=>{}}));await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large check did not complete');
   const missingRows=()=>host.querySelectorAll('.photo-check-missing button[aria-label]');
   t.assert(missingRows().length===100,`All missing originals rendered ${missingRows().length} rows before disclosure`);
   button('已勾选 152').click();await t.frame();
@@ -59,8 +67,10 @@
   t.assert(missingRows().length===150&&missingRows()[149].getAttribute('aria-label').endsWith('/missing/photo-149.jpg'),'Remaining checked originals are missing or include unchecked originals');
   await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large checked scope did not complete');
   t.assert(host.querySelectorAll('.photo-check-row').length===100,'Large result list did not bound initial rendering');
+  t.assert(host.querySelectorAll('.photo-check-group').length===1,'The first 100 fields should share one thumbnail');
   const dialog=host.querySelector('.photo-issues-dialog'),body=dialog.querySelector('.compact-dialog-body'),footer=dialog.querySelector('footer');t.assert(body.scrollHeight>body.clientHeight&&footer.getBoundingClientRect().bottom<=innerHeight,'Large issue results hide the actions or cannot scroll');
   [...host.querySelectorAll('button')].find(node=>node.textContent.includes('继续显示')).click();await t.frame();t.assert(host.querySelectorAll('.photo-check-row').length===200,'Remaining issues cannot be inspected');
-  return {missingParameters:true,missingFont:true,textOverflow:true,selectedRange:true,checkedMissingOriginalVisible:true,waitsForRestore:true,pagesMissingOriginals:true,documentsUntouched:true,locatesLayer:true,selectionPreserved:true};
+  t.assert(host.querySelectorAll('.photo-check-group').length===2,'The second page did not retain a single group per photo');
+  return {missingParameters:true,oneThumbnailPerPhoto:true,blockingFilter:true,missingFont:true,textOverflow:true,selectedRange:true,checkedMissingOriginalVisible:true,waitsForRestore:true,pagesMissingOriginals:true,documentsUntouched:true,locatesLayer:true,selectionPreserved:true};
  }finally{finishRestore();root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();

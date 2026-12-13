@@ -13,5 +13,5 @@ test('app icon source and desktop derivatives are valid and all configured paths
  const config=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'));for(const name of config.bundle.icon)assert.ok(readFileSync(`src-tauri/${name}`).length);
  assert.ok(readFileSync('index.html','utf8').includes('/src-tauri/icons/32x32.png'));
  assert.ok(readFileSync('src/App.tsx','utf8').includes('../src-tauri/icons/128x128.png'));
- assert.equal(createHash('sha256').update(source).digest('hex'),'1fd05462c175b1bbe204de0a6c045d77dc653d3f5e01999d4cc8037cc9d08aed');
+ assert.equal(createHash('sha256').update(source).digest('hex'),'724aff28180e0eb15c839b24e7e26adfa3ec7453bb0e5f459de348f9896b8b9d');
 });

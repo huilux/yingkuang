@@ -42,6 +42,10 @@
     button('不使用图片签名').click();await t.frame();
     t.assert(button('不使用图片签名').getAttribute('aria-pressed')==='true'&&signatureCard.getAttribute('aria-pressed')==='false','No-signature choice leaves a signature active');
     signatureCard.click();await t.frame();
+    host.querySelector('[aria-label="删除签名 test-signature"]').click();await t.frame();
+    t.assert(!host.querySelector(".signature-card img") && !localStorage.getItem(keys[1]),"Signature removal persisted before saving");
+    button("撤销移除").click();await t.frame();
+    t.assert(host.querySelector('[aria-label="使用签名 test-signature"]')?.getAttribute("aria-pressed")==="true","Undo did not restore the active signature");
     button('保存个人署名').click();await t.frame();
     const stored=JSON.parse(localStorage.getItem(keys[1]));t.assert(stored.name==='Ada 123'&&stored.signatures.length===1,'Saved profile differs from draft');
     host.querySelector('[aria-label="个人署名与签名库"]').click();await t.frame();button('不使用图片签名').click();await t.frame();button('取消').click();await t.frame();

@@ -2,11 +2,11 @@ import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, us
 import { CaretDown, Check } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
 
-type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, "multiple" | "size" | "defaultValue" | "value"> & { value: string | number };
-type Option = { value: string; label: string; disabled: boolean };
+type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, "multiple" | "size" | "defaultValue" | "value"> & { value: string | number; menuMinWidth?:number };
+type Option = { value: string; label: string; disabled: boolean; title?:string };
 
 /** A single-value combobox. The native backing control keeps form/change semantics. */
-export function SelectControl({ children, className = "", disabled, id, ...props }: Props) {
+export function SelectControl({ children, className = "", disabled, id, menuMinWidth=180, ...props }: Props) {
   const generatedId = useId();
   const triggerId = id ?? generatedId;
   const listId = `${triggerId}-options`;
@@ -19,8 +19,8 @@ export function SelectControl({ children, className = "", disabled, id, ...props
   const [active, setActive] = useState(0);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 280 });
   const options: Option[] = Children.toArray(children).flatMap(child => {
-    if (!isValidElement<{ value?: string | number; children?: string; disabled?: boolean }>(child) || child.type !== "option") return [];
-    return [{ value: String(child.props.value ?? child.props.children ?? ""), label: String(child.props.children ?? ""), disabled: !!child.props.disabled }];
+    if (!isValidElement<{ value?: string | number; children?: string; disabled?: boolean; title?:string }>(child) || child.type !== "option") return [];
+    return [{ value: String(child.props.value ?? child.props.children ?? ""), label: String(child.props.children ?? ""), disabled: !!child.props.disabled, title:child.props.title }];
   });
   const selected = Math.max(0, options.findIndex(option => option.value === String(props.value)));
   const enabled = options.map((option, index) => option.disabled ? -1 : index).filter(index => index >= 0);
@@ -33,7 +33,7 @@ export function SelectControl({ children, className = "", disabled, id, ...props
     const height = Math.min(280, options.length * 36 + 10);
     const upward = below < height && above > below;
     const maxHeight = Math.max(36, Math.min(height, upward ? above : below));
-    const width = Math.min(Math.max(rect.width, 180), innerWidth - 24);
+    const width = Math.min(Math.max(rect.width, menuMinWidth), innerWidth - 24);
     setPosition({ left: Math.max(12, Math.min(rect.left, innerWidth - width - 12)), top: upward ? rect.top - maxHeight - 4 : rect.bottom + 4, width, maxHeight });
     setActive(options[index]?.disabled ? enabled[0] ?? 0 : index);
     setOpen(true);
@@ -121,7 +121,7 @@ export function SelectControl({ children, className = "", disabled, id, ...props
     <select {...props} ref={native} disabled={disabled} hidden aria-hidden="true" tabIndex={-1}>{children}</select>
     {open && wrapper.current && createPortal(<span id={listId} className="select-menu" ref={menu} role="listbox" aria-label={props["aria-label"]}
       style={position} onMouseDown={event => event.preventDefault()} onClick={event => event.preventDefault()}>
-      {options.map((option, index) => <span id={`${listId}-${index}`} key={option.value} role="option" aria-label={option.label} aria-selected={selected === index}
+      {options.map((option, index) => <span id={`${listId}-${index}`} key={option.value} role="option" aria-label={option.label} title={option.title} aria-selected={selected === index}
         aria-disabled={option.disabled || undefined} data-index={index} className={`select-option ${active === index ? "active" : ""}`}
         onPointerMove={() => { if (!option.disabled) setActive(index); }}
         onPointerUp={event => { if (event.button === 0) choose(index); }} onClick={() => choose(index)}>

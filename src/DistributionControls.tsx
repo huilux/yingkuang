@@ -1,3 +1,4 @@
+import { rangeStyle } from "./EditorControls";
 import { useEffect, useId, useState } from "react";
 import { calculateGeometry } from "./editor-model";
 import { measureBrowserLayers } from "./browser-layout";
@@ -59,7 +60,7 @@ export function DistributionControls({document: design, photo, ids, onRange, onC
       <fieldset className="distribution-axis" key={axis} aria-describedby={helpId}>
         <legend>{label}<span className="distribution-mode">画布{dimension}的百分比</span></legend>
         <div className="distribution-inputs">
-          <input type="range" aria-label={label} min={Math.min(minimum, 100)} max={100} step={.1} value={Math.max(Math.min(minimum, 100), Math.min(100, value))} disabled={disabled}
+          <input type="range" style={rangeStyle(value, Math.min(minimum, 100), 100)} aria-label={label} min={Math.min(minimum, 100)} max={100} step={.1} value={Math.max(Math.min(minimum, 100), Math.min(100, value))} disabled={disabled}
             onPointerDown={onStart} onPointerUp={onEnd} onPointerCancel={onEnd} onBlur={onEnd}
             onKeyDown={event => { if (event.key.startsWith("Arrow") || ["Home", "End", "PageUp", "PageDown"].includes(event.key)) onStart(); }} onKeyUp={onEnd}
             onChange={event => { setFeedback(""); onRange(axis, Number(event.currentTarget.value) / 100, false); }} />

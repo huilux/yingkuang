@@ -37,7 +37,7 @@
   let root=createRoot(host);
   const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
   const stored=()=>JSON.parse(localStorage.getItem(keys[1]));
-  const openManager=async()=>{await t.waitFor(()=>button('管理模板库'),'Editor missing');button('管理模板库').click();await t.waitFor(()=>host.querySelector('.template-manager'),'Manager missing');t.assert(host.querySelector('.template-update-panel').hidden,'Update details should start collapsed');button('模板更新').click();await t.waitFor(()=>button('检查更新')&&!button('检查更新').disabled,'Official cache not ready');};
+  const openManager=async()=>{await t.browseTemplates(host);await t.waitFor(()=>button('管理模板库'),'Editor missing');button('管理模板库').click();await t.waitFor(()=>host.querySelector('.template-manager'),'Manager missing');t.assert(host.querySelector('.template-update-panel').hidden,'Update details should start collapsed');button('模板更新').click();await t.waitFor(()=>button('检查更新')&&!button('检查更新').disabled,'Official cache not ready');};
   const assertProtected=photo=>{
     const library=stored();t.assert(library.overrides.find(x=>x.id===modified.id)?.name===modified.name,'Official update overwrote local edits');
     t.assert(library.custom.some(x=>x.name===personal.name && JSON.stringify(x.layouts)===JSON.stringify(personal.layouts)),'Official update overwrote a personal ID collision');

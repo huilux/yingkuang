@@ -48,6 +48,8 @@
       await t.waitFor(()=>host.querySelector('.project-dialog'),'Photo menu swallowed the save shortcut');
       host.querySelector('[aria-label="关闭项目窗口"]').click();await t.frame();
     }
+    t.assert(host.querySelector('.inspector-panel #tab-template')&&!host.querySelector('.watermark-panel'),'Initial workspace did not use a single inspector');
+    host.querySelector('[aria-label="展开左侧面板"]').click();await t.frame();
     t.assert(host.querySelector('.watermark-panel #tab-template')&&!host.querySelector('.inspector-panel #tab-template'),'Templates are not in the left panel');
     host.querySelector('#tab-template').focus();
     host.querySelector('#tab-template').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));await t.frame();
@@ -66,7 +68,7 @@
     t.assert(host.querySelector('#tab-watermark').getAttribute('aria-selected')==='true'&&host.querySelector('.selected-layer-panel').getClientRects().length,'Browsing templates replaced the right-side properties');
     host.querySelector('#tab-elements').click();await t.frame();
     t.assert(left.right<=canvas.left+1&&canvas.right<=right.left+1,'Element, canvas and property columns overlap');
-    t.assert(film.top>=canvas.bottom-1&&film.top>=right.bottom-1&&film.right<=innerWidth+1,'Photo strip is not below the editing workspace');
+    t.assert(film.top>=canvas.bottom-1&&film.right<=right.left+1&&film.left>=left.right-1&&film.bottom<=innerHeight+1,'Photo strip is not below the editing workspace');
     t.assert(host.querySelector('.layer-list').clientHeight>left.height*.6,'Element list still shares height with properties');
     t.assert(rect('[aria-label="字号数值"]').bottom<=right.bottom,'Frequent properties are below the viewport');
     if(innerHeight>=900)t.assert(rect('[aria-label="透明度"]').bottom<=right.bottom,'Opacity is not visible in a full-height inspector');
@@ -85,7 +87,12 @@
     const thumbnail=host.querySelector('.photo-row img'),filename=host.querySelector('.photo-row-copy strong');
     t.assert(getComputedStyle(thumbnail).objectFit==='contain'&&thumbnail.getBoundingClientRect().bottom<=filename.getBoundingClientRect().top,'Filmstrip does not show the full image above its filename');
     t.assert(filename.getBoundingClientRect().bottom<=list.getBoundingClientRect().top+list.clientHeight,'Horizontal scrollbar clips the filename');
-    t.assert(host.querySelector('.filmstrip-toolbar .photo-selection-actions')?.getClientRects().length,'Bulk-selection actions are not directly accessible');
+    const choices=host.querySelector('.filmstrip-toolbar .photo-selection-actions');
+    if (!choices.getClientRects().length) {
+      await t.photoActionMenu(host,'照片选择操作');
+      t.assert(host.querySelector('.selection-menu .photo-action-options button').getClientRects().length, 'Compact bulk selection inaccessible');
+      host.querySelector('.selection-menu summary').click(); await t.frame();
+    }
     t.assert(list.scrollLeft>0,'Mouse wheel cannot scroll the horizontal photo strip');
     const open=host.querySelector('[aria-label="预览 layout-0.jpg"]');open.focus();
     open.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));await t.frame();

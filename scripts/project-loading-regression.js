@@ -76,7 +76,7 @@
   root.unmount();gates.length=0;priorityPath=startup.activePath;root=createRoot(host);root.render(React.createElement(App));
   await t.waitFor(()=>gates.length===2&&host.querySelector('.design-canvas[aria-label^="photo-050.jpg"]'),'Active startup canvas waited for background photos');
   const exportButton=host.querySelector('[aria-label="导出照片"]');
-  t.assert(exportButton.disabled&&host.querySelector('[aria-label="联系表与多图拼版"]').disabled,'A partial startup project can start an export');
+  t.assert(exportButton.disabled&&host.querySelector('[aria-label="拼图"]').disabled,'A partial startup project can start an export');
   host.querySelector('#tab-watermark').click();await t.frame();host.querySelector('.layer-main').click();await t.frame();
   const ctx=await t.context(host),beforeX=ctx.world.findOne('.watermark-layer').x();ctx.viewport.focus();ctx.viewport.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));await t.frame();
   t.assert(ctx.world.findOne('.watermark-layer').x()>beforeX&&localStorage.getItem(keys[0])===source,'Startup editing failed or overwrote the project with a partial restore');
@@ -89,7 +89,7 @@
   await t.waitFor(()=>{const snapshot=session();return completeSession(snapshot)&&snapshot.documentsByPath[paths[50]].layers[0].x===originalX;},'Startup undo did not persist or discarded offscreen documents');
   host.querySelector('[aria-label="重做"]').click();
   await t.waitFor(()=>{const snapshot=session();return completeSession(snapshot)&&snapshot.documentsByPath[paths[50]].layers[0].x===editedX;},'Startup redo did not persist the same early edit');
-  t.assert(!exportButton.disabled&&!host.querySelector('[aria-label="联系表与多图拼版"]').disabled,'Export did not become available after restoration');
+  t.assert(!exportButton.disabled&&!host.querySelector('[aria-label="拼图"]').disabled,'Export did not become available after restoration');
   exported=undefined;await t.openExport(host,'all');button('预检并开始导出').click();
   await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export did not start after restoration');
   t.assert(JSON.stringify(exported.items.map(item=>item.path))===JSON.stringify(paths),'Export after restoration omitted or reordered photos');

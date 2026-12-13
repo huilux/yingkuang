@@ -39,7 +39,7 @@
     const {default:App}=await import(`/src/App.tsx?interface-regression=${Date.now()}`);
     root.render(React.createElement(React.StrictMode,null,React.createElement(App)));
     await t.waitFor(()=>host.querySelector('.photo-row')&&host.querySelector('.design-canvas'),'App did not restore');
-    t.near(host.querySelector('.app-header').getBoundingClientRect().height,48,'Header height');
+    t.near(host.querySelector('.app-header').getBoundingClientRect().height,42,'Header height');
     t.assert(host.querySelector('.theme-control').getBoundingClientRect().right <= host.querySelector('.window-controls').getBoundingClientRect().left, 'Theme control overlaps native window buttons');
     // Real pointer input includes mousedown: click() alone missed the titlebar bug.
     const themeButton = host.querySelector('button.theme-control');
@@ -59,7 +59,7 @@
     try {
       pickerRoot.render(React.createElement(SelectControl, { value: 'light', 'aria-label': '标题栏测试选项', onChange: e => { picked = e.currentTarget.value; } },
         React.createElement('option', { value: 'light' }, '浅色'), React.createElement('option', { value: 'dark' }, '深色')));
-      await t.frame(); pickerHost.querySelector('button').click(); await t.frame();
+      await t.waitFor(()=>pickerHost.querySelector('button'),'Header test combobox missing'); pickerHost.querySelector('button').click(); await t.frame();
       const option = pickerHost.querySelector('[role="option"][data-index="1"]');
       option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
       await t.frame();
@@ -89,6 +89,7 @@
     await t.openExport(host, 'current');await t.frame();assertAligned();
     const chrome=host.querySelector('[data-window-chrome]');
     t.assert(!chrome.inert&&!chrome.closest('[inert]'),'Modal disabled native window controls');
+    t.assert(host.querySelector('.export-dialog').getBoundingClientRect().top >= chrome.querySelector('.window-controls').getBoundingClientRect().bottom, 'Export dialog overlaps the native window controls');
     host.querySelector('[aria-label="最小化窗口"]').click();await t.frame();
     t.assert(calls.some(x=>x.command==='plugin:window|minimize'),'Modal prevented minimize');
     combo('格式').focus();await keypress(combo('格式'),'Enter');

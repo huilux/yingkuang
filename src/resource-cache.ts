@@ -1,6 +1,6 @@
 /** Share pending loads and retain only a bounded least-recently-used result set. */
 export class ResourceCache<T> {
-  private entries = new Map<string, { promise: Promise<T>; weight: number }>();
+  private entries = new Map<string, { promise: Promise<T>; weight: number; value?: T }>();
   private readonly maximumWeight: number;
   private readonly maximumEntries: number;
   private readonly weight: (value: T) => number;
@@ -9,14 +9,17 @@ export class ResourceCache<T> {
   }
   get size() { return this.entries.size; }
   get retainedWeight() { return [...this.entries.values()].reduce((total, entry) => total + entry.weight, 0); }
+  /** Read synchronously during mount without changing LRU order in render. */
+  peek(key: string): T | undefined { return this.entries.get(key)?.value; }
   read(key: string, load: () => Promise<T>): Promise<T> {
     const existing = this.entries.get(key);
     if (existing) { this.entries.delete(key); this.entries.set(key, existing); return existing.promise; }
-    const entry = { promise: Promise.resolve().then(load), weight: 0 };
+    const entry: { promise: Promise<T>; weight: number; value?: T } = { promise: Promise.resolve().then(load), weight: 0 };
     this.entries.set(key, entry);
     entry.promise = entry.promise.then(value => {
       if (this.entries.get(key) !== entry) return value;
       entry.weight = this.weight(value);
+      entry.value = value;
       if (!Number.isFinite(entry.weight) || entry.weight > this.maximumWeight) this.entries.delete(key);
       else {
         // Pending requests carry no decoded pixels; do not evict their promises

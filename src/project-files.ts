@@ -2,7 +2,7 @@ import { parseSession, type SessionSnapshot } from "./session-storage.ts";
 import { isProfileSource } from "./personal-profile.ts";
 
 export type PhotoProject = {format:"yingkuang-project";version:1;id:string;name:string;savedAt:number;session:SessionSnapshot};
-const sessionFields=["paths","activePath","checkedPaths","documentsByPath","overridesByPath","exportSettings","activeTemplate","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateReferenceEpoch"] as const;
+const sessionFields=["paths","collages","activeCollage","activePath","checkedPaths","documentsByPath","overridesByPath","exportSettings","activeTemplate","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateReferenceEpoch"] as const;
 
 /** Include only this project's records; never pack photos, fonts or local libraries. */
 export function projectSession(source: SessionSnapshot): SessionSnapshot {
@@ -37,10 +37,29 @@ function canonical(value: unknown): unknown {
   if(value && typeof value==="object")return Object.fromEntries(Object.entries(value).filter(([,value])=>value!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,value])=>[key,canonical(value)]));
   return value;
 }
-export async function projectDigest(session: SessionSnapshot): Promise<string> {
-  const bytes=new TextEncoder().encode(JSON.stringify(canonical(projectSession(session))));
+async function hashProjectContent(content: SessionSnapshot): Promise<string> {
+  const bytes=new TextEncoder().encode(JSON.stringify(canonical(content)));
   const hash=await crypto.subtle.digest("SHA-256",bytes);
   return [...new Uint8Array(hash)].map(value=>value.toString(16).padStart(2,"0")).join("");
+}
+
+/** Navigation is restored and saved, but changing only the view is not an edit. */
+export function projectDigest(session: SessionSnapshot): Promise<string> {
+  const content = projectSession(session);
+  delete content.activePath;
+  delete content.activeCollage;
+  return hashProjectContent(content);
+}
+
+/** Upgrade a clean local recovery point without marking unsaved edits clean. */
+export async function migrateNavigationDigest(session: SessionSnapshot): Promise<SessionSnapshot> {
+  const association = session.projectInfo;
+  if (!association?.savedDigest || !session.activePath) return session;
+  const content = projectSession(session);
+  if (await hashProjectContent(content) !== association.savedDigest) return session;
+  delete content.activePath;
+  delete content.activeCollage;
+  return { ...session, projectInfo: { ...association, savedDigest: await hashProjectContent(content) } };
 }
 
 export const projectFilePath=(path:string)=>/\.yingkuang\.json$/i.test(path)?path:`${path}.yingkuang.json`;

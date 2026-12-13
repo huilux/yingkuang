@@ -9,11 +9,11 @@ export function BatchSyncDialog({source,count,hidden,selectedIds,onApply,onApply
   const [mode,setMode]=useState<'custom'|'all'>('custom');
   const fields:[keyof Omit<BatchSyncOptions,'layerIds'>,string,string][]=[
     ['frame','相框外观','背景、留白、圆角、阴影和画布比例。'],
-    ['regions','四边文字区域','照片四边区域的开关、大小、边距和排版方向。'],
-    ['style','字体与外观','字体、字号、字重、颜色和透明度；图片签名只复制尺寸和透明度。'],
-    ['position','位置与排列','元素的位置、旋转方向，以及对齐和等间距规则。'],
-    ['content','文字内容与参数项','复制自定义文字、显示的参数（如 ISO、快门）；各照片的参数数值默认保留。'],
-    ['visibility','显示状态','让对应元素与当前照片保持相同的显示或隐藏状态。'],
+    ['regions','四边文字区域','区域开关、大小、边距和排版方向。'],
+    ['style','字体与外观','文字外观、签名尺寸与透明度。'],
+    ['position','位置与排列','位置、旋转、对齐和分布规则。'],
+    ['content','文字内容与参数项','文字和参数种类，保留各照片的数值。'],
+    ['visibility','显示状态','同步对应元素的显示与隐藏。'],
     ['overrides','手动填写的参数值','复制对应参数的手动填写值；当前照片没有手动值时，会清除其他照片中该参数的手动值。'],
     ['addMissing','补上缺少的水印元素','其他照片没有对应元素时，新增完整元素，包括文字、样式和位置。'],
     ['includeLocked','也修改已锁定的元素','允许以上设置应用到其他照片中已锁定的对应元素。'],

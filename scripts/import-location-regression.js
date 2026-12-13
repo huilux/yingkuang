@@ -21,13 +21,15 @@
   try {
     const { default: App } = await import(`/src/App.tsx?import-location=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
-    await t.waitFor(() => button('添加照片') && !button('添加照片').disabled, 'App not ready');
-    t.assert(!host.querySelector('[aria-label="新照片使用模板"]') && host.querySelectorAll('.template-card').length, 'Empty batch repeats the default template selector');
-    t.assert(!button('导入文件夹').getClientRects().length, 'Folder import is still a separate toolbar button');
-    const card=[...host.querySelectorAll('.template-card')].find(node=>!node.classList.contains('active'));card.click();await t.frame();
-    const chosenDefault=localStorage.getItem(keys[2]);t.assert(card.classList.contains('active')&&card.textContent.includes('新照片默认'),'Template card did not set the empty-batch default');
-    button('添加照片').click();
+    await t.waitFor(() => button('导入照片') && !button('导入照片').disabled, 'App not ready');
+    const choices=host.querySelectorAll('.welcome-templates button');
+    t.assert(!host.querySelector('[aria-label="新照片使用模板"]') && choices.length>1, 'Empty batch duplicated or lost its default template list');
+    t.assert(button('导入文件夹').getClientRects().length && button('导入文件夹').closest('.welcome-actions'), 'Empty state should offer direct folder import');
+    const card=[...choices].find(node=>node.getAttribute('aria-pressed')==='false');card.click();await t.frame();
+    const chosenDefault=localStorage.getItem(keys[2]);t.assert(card.getAttribute('aria-pressed')==='true' && host.querySelectorAll('.welcome-templates [aria-pressed=true]').length===1 && host.querySelector('.welcome-stepping strong').textContent===card.title,'Choosing a default template did not update the list and main proof');
+    button('导入照片').click();
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 1 && !button('添加照片').disabled, 'Photo not imported');
+    await t.browseTemplates(host);
     t.assert(host.querySelector('select[aria-label="新照片使用模板"]').value===chosenDefault&&JSON.parse(localStorage.getItem(keys[0])).templateIdsByPath['/photos/trip/first.JPG']===chosenDefault, 'Import did not use the template chosen in the empty batch');
     await t.photoActionMenu(host, '更多照片导入方式');
     button('导入文件夹').focus();button('导入文件夹').click(); await t.frame();

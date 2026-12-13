@@ -18,9 +18,11 @@
  try{
   const {default:App}=await import(`/src/App.tsx?import-cancel=${Date.now()}`);root.render(React.createElement(App));
   await t.waitFor(()=>host.querySelector('[aria-label="项目管理"]')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Empty workspace not ready');
-  [...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='添加照片').click();await t.waitFor(()=>gates.length===2&&host.querySelector('.photo-row'),'Import did not bound parallel inspection or show the first photo');
+  [...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='导入照片').click();await t.waitFor(()=>gates.length===2&&host.querySelector('.photo-row'),'Import did not bound parallel inspection or show the first photo');
+  const progress=host.querySelector('.import-progress progress');
+  t.assert(progress?.value===1&&progress.max===20&&!host.querySelector('.filmstrip-body').hidden,'First import count, preview and filmstrip disagree');
   const exportButton=host.querySelector('[aria-label="导出照片"]');
-  t.assert(exportButton.disabled&&host.querySelector('[aria-label="联系表与多图拼版"]').disabled,'An in-progress import can start an export');
+  t.assert(exportButton.disabled&&host.querySelector('[aria-label="拼图"]').disabled,'An in-progress import can start an export');
   const stop=[...host.querySelectorAll('button')].find(b=>b.textContent.trim()==='停止后续导入');t.assert(stop,'Import stop control missing');stop.click();await t.frame();t.assert(stop.disabled,'Repeated stop was not disabled');
   gates.forEach(resolve=>resolve());await t.waitFor(()=>!host.querySelector('.import-progress'),'Cancelled import did not settle');
   await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).paths.length===1,'Completed photo was not saved after cancellation');

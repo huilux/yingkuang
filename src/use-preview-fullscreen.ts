@@ -75,12 +75,12 @@ export function usePreviewFullscreen(element: RefObject<HTMLElement | null>, onC
     } catch (cause) { if (alive.current) setError(`全屏切换失败：${String(cause)}`); }
     finally { busy.current = false; if (alive.current) setPending(closing.current); }
   }
-  async function close() {
+  async function close(afterRestore?: () => void) {
     if (closing.current) return;
     const current = session.current;
-    if (!current) { callbacks.current.onClose(); return; }
+    if (!current) { (afterRestore ?? callbacks.current.onClose)(); return; }
     closing.current = true; setPending(true); setError("");
-    try { await current.restore(); if (alive.current) callbacks.current.onClose(); }
+    try { await current.restore(); if (alive.current) (afterRestore ?? callbacks.current.onClose)(); }
     catch (cause) { if (alive.current) setError(`恢复窗口失败，请重试：${String(cause)}`); }
     finally { closing.current = false; if (alive.current) setPending(busy.current); }
   }

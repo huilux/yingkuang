@@ -26,6 +26,9 @@
   const count=host.querySelector('.progress-count strong'),range=document.createRange();range.selectNodeContents(count);
   t.assert(new Set([...range.getClientRects()].map(rect=>Math.round(rect.top))).size===1,'Long filename wraps the progress counter into multiple lines');
   const result={total:200,succeeded:80,failed:110,skipped:0,cancelled:true,outputDirectory:'/output',warnings:Array.from({length:20},(_,i)=>`提示 ${i+1}：${'LONG-WARNING-'.repeat(40)}`),failures:photos.slice(80,190).map(photo=>({path:photo.path,fileName,reason:'无法写入 '+ '/very-long-output-folder'.repeat(20)}))};
+  result.warnings.push(...['a','b'].map(name=>`/photos/${name}.png：未能读取元数据（No metadata found!）`));
+  result.warnings.push('/photos/c.jpg：未能读取元数据（No EXIF data found!）','/photos/c.jpg：未能读取元数据（No EXIF data found!）',
+    '/photos/d.jpg：未能读取元数据（Invalid EXIF data）');
   button("取消后续任务").click();await t.frame();
   resolveExport(result);await t.waitFor(()=>host.querySelector('.result-dialog'),'Result did not appear');
   const dialog=host.querySelector('.result-dialog'),bounds=dialog.getBoundingClientRect();
@@ -35,7 +38,10 @@
   const footer=dialog.querySelector('.dialog-footer').getBoundingClientRect();
   t.assert(footer.top>=0 && footer.bottom<=innerHeight,'Result controls are outside the viewport');
   body.scrollTop=body.scrollHeight;await t.frame();
-  const last=host.querySelector('.warning-list small:last-child').getBoundingClientRect();
+  const metadata=host.querySelector('.metadata-notice');
+  t.assert(metadata && !metadata.open && metadata.textContent.includes('3 张原片') && metadata.textContent.includes('/photos/b.png') && metadata.textContent.includes('/photos/c.jpg'),'Missing information was not grouped with checkable paths');
+  t.assert(host.querySelector('.warning-list:not(.metadata-notice)').textContent.includes('Invalid EXIF data'),'An EXIF parse error was grouped with absent metadata');
+  const last=host.querySelector('.warning-list:not(.metadata-notice) small:last-child').getBoundingClientRect();
   t.assert(last.top>=body.getBoundingClientRect().top && last.bottom<=body.getBoundingClientRect().bottom+1,'Last warning cannot be reached by scrolling results');
   t.assert(host.querySelectorAll('.result-list:not(.warning-list) > div').length===110,'Failure records are missing');
   t.assert(host.querySelector('.result-source-path').textContent.includes(photos[80].path),'Same filenames cannot be distinguished by their original paths');

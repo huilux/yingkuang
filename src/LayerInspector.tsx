@@ -1,3 +1,4 @@
+import {motionFor} from "./workspace/motion";
 import { PhotoColorPicker } from "./PhotoColorPicker";
 import { ColorControl } from "./ColorControl";
 import { TextContentEditor } from "./TextContentEditor";
@@ -5,8 +6,8 @@ import { TextOptionsControls } from "./TextOptionsControls";
 import { isProfileSource } from "./personal-profile";
 import { FontPicker } from "./FontPicker";
 import { SelectControl } from "./SelectControl";
-import { useId, useRef, useState } from "react";
-import { LockSimple, LockSimpleOpen, Trash } from "@phosphor-icons/react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { LockSimple, LockSimpleOpen, Trash, AlignLeftSimple, AlignRightSimple, AlignTopSimple, AlignBottomSimple, AlignCenterHorizontalSimple, AlignCenterVerticalSimple } from "@phosphor-icons/react";
 import { selectedGroup, selectionLocked } from "./layer-groups";
 import { calculateGeometry, metadataOptionForSource, metadataValue, resolveLayerText } from "./editor-model";
 import { isVisible, regionNames } from "./canvas-camera";
@@ -19,11 +20,16 @@ import type { EditorDocument, LayerSource, PhotoAsset, RegionId, WatermarkLayer 
 // Coordinate percentages become f32 normalized positions in the native renderer.
 const isValidCoordinate = (percent: number) => Number.isFinite(Math.fround(percent / 100));
 
+export type LayerView = {tab:"common"|"layout";common:number;layout:number;focus:number};
 type Props = {
+  view?: RefObject<LayerView>;
   document: EditorDocument;
   photo?: PhotoAsset;
   selectedIds: string[];
   editingGroupId?: string;
+  draft: boolean;
+  focusRequest: number;
+  onCancelDraft: () => void;
   onOpenProfile: () => void;
   onGroup: () => void;
   onUngroup: () => void;
@@ -38,16 +44,41 @@ type Props = {
   onClearRange: () => void;
 };
 
-export function LayerInspector({ document: design, photo, selectedIds, onOpenProfile, editingGroupId, onGroup, onUngroup, onEditGroup, onPatch, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
+export function LayerInspector({ view, document: design, photo, selectedIds, draft, focusRequest, onCancelDraft, onOpenProfile, editingGroupId, onGroup, onUngroup, onEditGroup, onPatch, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
   const [singleReference, setSingleReference] = useState<AlignReference | "region">("region");
   const [multipleReference, setMultipleReference] = useState<AlignReference | "region">("selection");
-  const [propertyTab, setPropertyTab] = useState<"common" | "layout">("common");
+  const fallback=useRef<LayerView>({tab:"common",common:0,layout:0,focus:0});
+  const memory=view??fallback;
+  const [propertyTab, setPropertyTab] = useState<"common" | "layout">(memory.current.tab);
   const [division, setDivision] = useState<"2" | "3" | "4" | "5">("3");
   const propertyId=useId();
   const divisionHelpId = useId();
   const propertyPanel=useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!focusRequest || focusRequest===memory.current.focus) return;
+    memory.current.focus=focusRequest;
+    memory.current.common=0;
+    setPropertyTab("common");
+    if (propertyPanel.current) propertyPanel.current.scrollTop = 0;
+  }, [focusRequest]);
   const layers = design.layers.filter(layer => selectedIds.includes(layer.id));
   const first = layers[0];
+  useLayoutEffect(()=>{
+    const panel=propertyPanel.current;
+    if(!panel)return;
+    memory.current.tab=propertyTab;
+    panel.scrollTop=memory.current[propertyTab];
+  },[memory,propertyTab,!!first]);
+  const lastSelected=useRef<string|undefined>(undefined);
+  const selectionKey=selectedIds.join("\0");
+  useLayoutEffect(()=>{
+    const panel=propertyPanel.current;
+    const before=lastSelected.current;
+    lastSelected.current=selectionKey;
+    if(!panel || !before || before===selectionKey)return;
+    const name=panel.querySelector("h2");
+    if(name && motionFor(name)!=="off")name.animate?.([{opacity:.5},{opacity:1}],{duration:130,easing:"ease-out"});
+  },[selectionKey]);
   const single = layers.length === 1;
   const reference = single ? singleReference : multipleReference;
   const setReference = single ? setSingleReference : setMultipleReference;
@@ -69,6 +100,14 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
   const canArrange = layers.length > 0 && layers.every(layer => isVisible(layer, design.regions)) && (actualReference === "photo" || actualReference === "selection" || available(actualReference));
   const canArrangeAction = (action: ArrangeAction) => canArrange && !!geometry && canPositionAlongAxis(arrangementAxis(action, actualReference), layers, geometry);
   const divisionColumns = actualReference === "left" || actualReference === "right";
+  const alignmentButtons=[
+    ["left","左对齐",AlignLeftSimple],
+    ["center-x",reference==="selection"?"对齐成一列":"水平居中",AlignCenterHorizontalSimple],
+    ["right","右对齐",AlignRightSimple],
+    ["top","顶部对齐",AlignTopSimple],
+    ["center-y",reference==="selection"?"对齐成一行":"垂直居中",AlignCenterVerticalSimple],
+    ["bottom","底部对齐",AlignBottomSimple],
+  ] as const;
   const divisionActions = {
     "2": [divisionColumns ? "center-x" : "center-y"],
     "3": ["third-1", "third-2"],
@@ -80,8 +119,8 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
   function selectPropertyTab(tab: "common" | "layout") {
     // Focusing before hiding a page also commits an active numeric draft.
     propertyPanel.current?.querySelector<HTMLButtonElement>(`[id="${propertyId}-${tab}-tab"]`)?.focus({ preventScroll: true });
+    if(propertyPanel.current)memory.current[propertyTab]=propertyPanel.current.scrollTop;
     setPropertyTab(tab);
-    if (propertyPanel.current) propertyPanel.current.scrollTop = 0;
   }
 
   function assignRegion(region: RegionId) {
@@ -102,15 +141,16 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
   }
 
   return <div className="inspector-scroll watermark-inspector" id="panel-watermark" role="tabpanel" aria-labelledby="tab-watermark">
-    {first && photo ? <section className="inspector-section selected-layer-panel" ref={propertyPanel}>
+    {first && photo ? <section className={`inspector-section selected-layer-panel${draft ? " caption-draft" : ""}`} ref={propertyPanel} onScroll={event=>{memory.current[propertyTab]=event.currentTarget.scrollTop}}>
       <div className="selected-layer-header">
         <div className="section-heading">
           <h2 title={single ? first.name : undefined}>{single ? first.name : `已选择 ${layers.length} 个元素`}</h2>
+          {single&&!draft&&<span className="layer-location">{regionNames[first.region]}</span>}
           <div className="selected-layer-actions">
-            <button type="button" className="layer-lock-action" title={locked ? "解锁所选" : "锁定所选"} aria-pressed={locked} onClick={() => patch({ locked: !locked })}>
+            {!draft && <button type="button" className="layer-lock-action" title={locked ? "解锁所选" : "锁定所选"} aria-pressed={locked} onClick={() => patch({ locked: !locked })}>
               {locked ? <LockSimple aria-hidden="true" /> : <LockSimpleOpen aria-hidden="true" />}<span className="visually-hidden">{locked ? "解锁所选" : "锁定所选"}</span>
-            </button>
-            <button type="button" className="danger-action" disabled={locked} onClick={onDelete}><Trash aria-hidden="true" /> 删除</button>
+            </button>}
+            <button type="button" className="danger-action" title={draft?"取消":"删除"} disabled={locked} onClick={onDelete}>{draft ? "取消" : <><Trash aria-hidden /><span className="visually-hidden">删除</span></>}</button>
           </div>
         </div>
         <div className="inspector-property-nav" role="tablist" aria-label="水印属性" onKeyDown={event => {
@@ -137,7 +177,7 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
           {single && (isProfileSource(first.source) ? <div className="field profile-source-field">
             <span>{first.source === "signatureImage" ? "引用本机当前 PNG 签名" : (resolveLayerText(first, photo) || `未设置${first.name}`)}</span>
             <button className="button secondary" type="button" onClick={onOpenProfile}>管理个人署名</button>
-          </div> : first.source === "custom" ? <TextContentEditor key={`content-${first.id}`} layer={first} photo={photo} onChange={patch} /> : <div className="field metadata-value-field">
+          </div> : first.source === "custom" ? <TextContentEditor key={`content-${first.id}`} layer={first} photo={photo} onChange={patch} onCancel={draft ? onCancelDraft : undefined} /> : <div className="field metadata-value-field">
             <label><span title={selectedSource ? `来源：${selectedSource.sourceLabel}` : undefined}>当前照片显示值</span><input className="text-input" aria-label="当前照片显示值" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>
             {photo.overrides?.[first.source] !== undefined && <button className="restore-field" type="button" onClick={() => onOverride(first.source)}>恢复原值</button>}
           </div>)}
@@ -166,7 +206,10 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
           </SelectControl></label>
           <p className="selection-note">{reference === "selection" ? "按选区边界或中心线逐项对齐。" : single ? "将元素定位到所选参照。" : "整组定位，保留内部间距。"}</p>
           <div className="align-grid basic-alignment-actions" role="group" aria-label="基础对齐">
-            {([["left", "左对齐"], ["top", "顶部对齐"], ["center-x", reference === "selection" ? "对齐成一列" : "水平居中"], ["center-y", reference === "selection" ? "对齐成一行" : "垂直居中"], ["right", "右对齐"], ["bottom", "底部对齐"]] as const).map(([action, label]) => <button key={action} type="button" disabled={!canArrangeAction(action)} onClick={() => arrange(action)}>{label}</button>)}
+            {alignmentButtons.map(([action,label,Icon])=><button type="button" key={action}
+              title={label} aria-label={label} disabled={!canArrangeAction(action)} onClick={()=>arrange(action)}>
+              <Icon/><span className="visually-hidden">{label}</span>
+            </button>)}
           </div>
           {!canArrange && <p className="selection-note">隐藏元素或关闭的区域不参与画布排版。</p>}
           {canArrange && (!canArrangeAction("center-x") || !canArrangeAction("center-y")) && <p className="selection-note">放置区域空间不足，请增加留白或区域额外空间。</p>}
@@ -192,6 +235,6 @@ export function LayerInspector({ document: design, photo, selectedIds, onOpenPro
           <Segmented label="旋转" value={mixed("rotation") ? "" : String(first.rotation)} options={[{ value: "0", label: "不旋转" }, { value: "-90", label: "左转" }, { value: "90", label: "右转" }]} onChange={value => patch({ rotation: Number(value) as WatermarkLayer["rotation"] })} />
         </div>
       </fieldset>
-    </section> : <section className="inspector-section muted-section"><strong>选择水印元素</strong><p>点击画布或左侧元素列表开始编辑。按住 Shift 点选可多选，也可通过左侧「添加水印」新增文字、参数或签名。</p></section>}
+    </section> : <section className="inspector-section muted-section"><strong>选择水印元素</strong><p>{design.layers.length ? "点选水印以编辑内容和样式。" : "点击「添加水印」创建文字、拍摄参数或签名。"}</p></section>}
   </div>;
 }

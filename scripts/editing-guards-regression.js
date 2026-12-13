@@ -7,7 +7,7 @@
  const point=t.screen(ctx,node); t.mouse(ctx.content,'mousedown',point); t.mouse(window,'mouseup',point,0); await t.frame();
  const before = {x:node.x(),y:node.y()};
  const tab = document.getElementById('tab-watermark'); tab.focus();
- tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+ tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
  await t.frame();
  t.assert(document.getElementById('tab-frame').getAttribute('aria-selected') === 'true','Tab did not change');
  t.near(node.x(),before.x,'Tab navigation moved selected watermark',.001);

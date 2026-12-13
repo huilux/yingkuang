@@ -31,5 +31,21 @@ export class EditHistory<T extends object> {
     const inverse = capture(entry);
     this.future.pop(); this.past.push(inverse); return entry;
   }
+  retain(keep: (entry: T) => boolean) {
+    this.past = this.past.filter(keep);
+    this.future = this.future.filter(keep);
+  }
   updateEntries(update: (entry: T) => void) { for (const entry of [...this.past, ...this.future]) update(entry); }
+}
+
+/** A removed path may be imported again. Do not let old history follow it. */
+export function retainHistoryPhotos(entry: HistoryEntry, removed: ReadonlySet<string>) {
+  for (const id of Object.keys(entry.documents)) {
+    if (!removed.has(id)) continue;
+    delete entry.documents[id];
+    delete entry.crops[id];
+    delete entry.templates[id];
+    delete entry.overrides[id];
+  }
+  return Object.keys(entry.documents).length > 0;
 }

@@ -21,3 +21,19 @@ test('invalidated in-flight results cannot repopulate or replace newer cache ent
  assert.equal(await cache.read('a',async()=>{throw Error('unexpected reload');}),fresh);
  cache.remove(key=>key==='a');assert.equal(cache.size,0);
 });
+
+test('synchronous photo lookups do not promote stale entries or retain evicted pixels',async()=>{
+  const cache=new ResourceCache(10,2,item=>item.cost);
+  const a=cache.read('a',async()=>({cost:3}));
+  assert.equal(cache.peek('a'),undefined);
+  assert.equal(await a,cache.peek('a'));
+  await cache.read('b',async()=>({cost:3}));
+  assert.ok(cache.peek('a'));
+  await cache.read('c',async()=>({cost:3}));
+  assert.equal(cache.peek('a'),undefined);
+  assert.ok(cache.peek('b'));
+  await cache.read('large',async()=>({cost:11}));
+  assert.equal(cache.peek('large'),undefined);
+  cache.clear();
+  assert.equal(cache.peek('c'),undefined);
+});

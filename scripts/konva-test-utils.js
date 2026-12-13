@@ -1,6 +1,12 @@
 // Browser integration helpers: use Konva's public scene API for observations,
 // but drive user actions through DOM mouse/wheel/input events.
 export const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+export async function browseTemplates(root) {
+  await waitFor(() => root.querySelector('#tab-template'), 'Template tab missing');
+  const tab = root.querySelector('#tab-template');
+  if (tab.getAttribute('aria-selected') !== 'true') { tab.click(); await frame(); }
+  await waitFor(() => root.querySelector('.template-section'), 'Template browser did not open');
+}
 export async function openExport(root = document, range = "current") {
   root.querySelector('[aria-label="导出照片"]').click();
   await waitFor(() => root.querySelector('.export-dialog'), 'Export dialog missing');
@@ -112,6 +118,7 @@ export async function zoomCheck() {
   const clientX = Math.round(rect.left + ctx.stage.width() * 0.63);
   const clientY = Math.round(rect.top + ctx.stage.height() * 0.44);
   const pointer = { x: clientX - rect.left, y: clientY - rect.top };
+  const originalScale = ctx.world.scaleX();
   const anchor = ctx.world.getAbsoluteTransform().copy().invert().point(pointer);
   let maxDrift = 0;
   for (let step = 0; step < 60; step++) {
@@ -121,7 +128,8 @@ export async function zoomCheck() {
     maxDrift = Math.max(maxDrift, Math.hypot(current.x - pointer.x, current.y - pointer.y));
   }
   assert(maxDrift < 0.1, `Pointer zoom drift: ${maxDrift}`);
-  near(Number(ctx.slider.value), 80, 'Wheel round trip zoom', 0.01);
+  near(ctx.world.scaleX(), originalScale, 'Wheel round trip changed camera scale', .00001);
+  await waitFor(() => Math.abs(Number(ctx.slider.value) - 80)<.01, 'Wheel round trip readout did not settle at 80%');
   const before = ctx.world.getAbsoluteTransform().copy().invert().point({ x: ctx.stage.width() / 2, y: ctx.stage.height() / 2 });
   for (const value of [20, 300, 40, 180, 80]) await zoom(ctx, value);
   const center = ctx.world.getAbsoluteTransform().point(before);

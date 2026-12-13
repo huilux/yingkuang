@@ -33,8 +33,9 @@
   try {
     const { default: App } = await import(`/src/App.tsx?native-drop=${Date.now()}`);
     root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
-    await t.waitFor(() => button('添加照片') && !button('添加照片').disabled, 'App not ready');
-    const template = [...host.querySelectorAll('.template-card')][1];
+    await t.waitFor(() => button('导入照片') && !button('导入照片').disabled, 'App not ready');
+    const template = host.querySelector('.welcome-templates button[aria-pressed="false"]');
+    t.assert(template, 'A different default template should be available before dropping photos');
     template.click(); await t.frame();
     const templateId = localStorage.getItem(keys[1]);
     await emit(TauriEvent.DRAG_ENTER, { paths: ['/photos'], position: { x: 20, y: 30 } }); await t.frame();

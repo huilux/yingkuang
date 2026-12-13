@@ -30,6 +30,8 @@ export type MetadataKey = KnownMetadataKey | `exif:${string}`;
 export type PhotoMetadata = Partial<Record<MetadataKey, string>>;
 
 export interface PhotoAsset {
+  /** Native SHA-256 for this inspection. Never serialized into an authored document. */
+  sourceRevision?: string;
   id: string;
   path: string;
   fileName: string;
@@ -190,6 +192,7 @@ export interface ExportSummary {
 }
 
 export interface ExportPreflight {
+  changedSources?: string[];
   ready: boolean;
   total: number;
   estimatedPixels: number;

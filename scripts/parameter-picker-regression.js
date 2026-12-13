@@ -49,7 +49,15 @@
   t.assert(options.length===1,'Custom text search has wrong results');
   const before=host.querySelectorAll('.layer-row').length;
   key(input,'ArrowDown');await t.frame();document.activeElement.click();await t.frame();
-  t.assert(host.querySelectorAll('.layer-row').length===before+1 && !host.querySelector('.layer-add-menu') && document.activeElement===trigger,'Adding parameter did not add once and return focus');
+  const caption=host.querySelector('[aria-label="文字内容"]');
+  t.assert(caption && document.activeElement===caption && !caption.value && !host.querySelector('.layer-add-menu'), 'Custom text did not open a focused empty draft');
+  t.assert(host.querySelectorAll('.layer-row').length===before,'An unfilled draft was inserted into the document');
+  for (const text of ['©','© LI','© LIN']) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(caption,text);
+    caption.dispatchEvent(new Event('input',{bubbles:true}));await t.frame();
+  }
+  t.assert(host.querySelectorAll('.layer-row').length===before+1 && host.querySelector('.layer-row.selected').textContent.includes('© LIN'),'Typing did not create and select a single layer');
+  caption.blur();
   host.querySelector('[aria-label="撤销"]').click();await t.frame();t.assert(host.querySelectorAll('.layer-row').length===before,'Parameter addition could not be undone');
   return {escapePreservesEditorSelection:true,outsidePointerAndFocusDismiss:true,emptySearchRecovers:true,keyboardOptionsReachable:true,lastOptionVisible:true,longMetadataFits:true,additionAndUndo:true};
  } finally {root.unmount();host.remove();clearMocks();saved.forEach(([k,v])=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v));}

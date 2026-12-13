@@ -77,6 +77,7 @@
   try{
     const {default:App}=await import(`/src/App.tsx?template-orientation=${Date.now()}`);
     root.render(React.createElement(React.StrictMode,null,React.createElement(App)));
+    await t.browseTemplates(host);
     await t.waitFor(()=>card()&&host.querySelector('.konvajs-content'),'Editor not ready');
     card().click();await t.frame();
     for(const clockwise of [true,false]){
@@ -108,6 +109,7 @@
     assertNodes(editor,exported.items[0].document,rotatedPhoto,'Export positions');
     button('关闭',host.querySelector('.result-dialog')).click();await t.frame();
     root.unmount();root=createRoot(host);root.render(React.createElement(App));
+    await t.browseTemplates(host);
     await t.waitFor(()=>card()&&host.querySelector('.konvajs-content'),'Restart did not restore photo');
     t.assert(comparable(documentForPhoto())===comparable(automatic)&&crop().rotation===90,'Restart changed the automatic portrait layout');
     card().click();await t.frame();t.assert(comparable(documentForPhoto())===comparable(automatic),'Restored portrait layout changes on reapply');
@@ -117,6 +119,7 @@
     localStorage.setItem(keys[1],JSON.stringify({version:2,overrides:[groupedTemplate],custom:[]}));
     localStorage.setItem(keys[0],JSON.stringify({paths:[photo.path],activePath:photo.path,exportSettings:{directory:'/tmp/orientation-test',range:'current'}}));
     root=createRoot(host);root.render(React.createElement(App));
+    await t.browseTemplates(host);
     await t.waitFor(()=>card()&&host.querySelector('.konvajs-content'),'Grouped orientation editor missing');
     host.querySelector('#tab-watermark').click();await t.frame();
     button(`选择图层 ${groupedTemplate.layouts.landscape.layers[0].name}`).click();await t.frame();

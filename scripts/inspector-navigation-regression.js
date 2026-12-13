@@ -41,7 +41,7 @@
     t.assert(list.scrollTop===listTop,'Switching properties moved the layer list');
     t.near(ctx.world.x(),camera.x,'Property navigation panned the canvas X',.01);t.near(ctx.world.y(),camera.y,'Property navigation panned the canvas Y',.01);t.near(ctx.world.scaleX(),camera.scale,'Property navigation zoomed the canvas',.00001);
     t.assert(stored()===initial&&host.querySelector('[aria-label="撤销"]').disabled,'Property navigation changed document or history');
-    host.querySelector('[aria-label="收起左侧面板"]').click();await t.frame();await page('常用');
+    host.querySelector('[aria-label="折叠水印图层"]').click();await t.frame();await page('常用');
     t.assert(!list.getClientRects().length,'Property navigation expanded the collapsed layer list');
     const input=host.querySelector('[aria-label="字号数值"]');input.focus();t.change(input,35.3);await t.frame();
     [...nav().querySelectorAll('button')].find(tab=>tab.textContent==='排版').click();await t.frame();
@@ -50,7 +50,7 @@
     button('锁定所选').click();await t.frame();const locked=stored();await page('常用');
     t.assert(!nav().querySelector('button:disabled')&&host.querySelector('[aria-label="字号数值"]').matches(':disabled')&&stored()===locked,'Navigation changed or unlocked a locked selection');
     button('解锁所选').click();await t.frame();
-    host.querySelector('[aria-label="展开左侧面板"]').click();await t.frame();
+    host.querySelector('[aria-label="展开水印图层"]').click();await t.frame();
     host.querySelector('[aria-label="选择图层 导航16"]').click();await t.frame();
     t.assert(visible('[aria-label="签名宽度数值"]')&&!visible('[aria-label="字号数值"]')&&!visible('[aria-label="文字颜色"]'),'Image signature exposes text controls');
     host.querySelector('[aria-label="选择图层 导航17"]').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));await t.frame();

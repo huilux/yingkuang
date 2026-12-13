@@ -1,3 +1,4 @@
+import { packLibrary, type DraftLibrary } from "./collage/library.ts";
 import type { EditorDocument, ExportSettings, PhotoAsset } from "./types";
 import type { ProjectInfo, SessionSnapshot } from "./session-storage";
 
@@ -14,6 +15,7 @@ export type WorkspaceSnapshotInput = {
   exportSettings: ExportSettings;
   referenceEpoch: number;
   projectInfo?: ProjectInfo;
+  collageLibrary?: DraftLibrary;
 };
 
 /** Preserve current edits and unavailable originals in one workspace snapshot. */
@@ -50,6 +52,7 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
     .sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
   const snapshot: SessionSnapshot = {
     paths,
+    ...packLibrary(input.collageLibrary, paths),
     activePath,
     checkedPaths: [...photos.filter(photo => checked.has(photo.id)).map(photo => photo.path), ...unavailable.filter(item => saved.checkedPaths?.includes(item.path)).map(item => item.path)],
     documentsByPath,

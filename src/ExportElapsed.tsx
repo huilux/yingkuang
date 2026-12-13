@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { formatElapsed } from "./export-workflow";
 
 export function ExportElapsed({ startedAt }: { startedAt: number }) {
   const [elapsed, setElapsed] = useState(() => performance.now() - startedAt);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const tick = () => setElapsed(performance.now() - startedAt);
     tick();
     const timer = window.setInterval(tick, 1000);

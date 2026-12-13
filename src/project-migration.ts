@@ -37,7 +37,7 @@ export function matchRelocationPaths(missing:string[],candidates:string[],occupi
 export function validateRelocationDimensions(session:SessionSnapshot,pairs:{oldPath:string;photo:PhotoAsset}[]){
   return pairs.filter(({oldPath,photo})=>{const size=session.dimensionsByPath?.[oldPath];return !size||size.width===photo.width&&size.height===photo.height;});
 }
-export function projectDependencies(documents:EditorDocument[],availableFonts:string[],profile:PhotoAsset['profile'],missing:number,fontLabels:Record<string,string>={}){
+export function projectDependencies(documents:Pick<EditorDocument,"layers">[],availableFonts:string[],profile:PhotoAsset['profile'],missing:number,fontLabels:Record<string,string>={}){
   const fonts=new Set<string>(),fields=new Set<string>();
   for(const document of documents)for(const layer of document.layers){
     for(const family of layer.fontFamily.split(',').map(name=>name.trim()))if(family.startsWith('YingkuangFont'))fonts.add(family);

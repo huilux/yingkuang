@@ -9,6 +9,7 @@ import type { RecentProject } from "./project-files";
 type Props = {
   dependencies: ReturnType<typeof projectDependencies>;
   photoCount: number;
+  collageCount?: number;
   relink?: { pairs: { oldPath: string; photo: PhotoAsset }[]; unresolved: number };
   onLocate: () => void;
   onApplyRelink: () => void;
@@ -30,7 +31,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onApplyRelink, onCancelRelink, onPortable, project, dirty, busy, reading, status, error, recent, onSave, onOpen, onNew, onRemoveRecent, onDelete, onCancelRead, onClose }: Props) {
+export function ProjectDialog({ dependencies, photoCount, collageCount=0, relink, onLocate, onApplyRelink, onCancelRelink, onPortable, project, dirty, busy, reading, status, error, recent, onSave, onOpen, onNew, onRemoveRecent, onDelete, onCancelRead, onClose }: Props) {
   const title = useId(), nameHint = useId(), portableHint = useId();
   const deleteTitle = useId(), deleteHint = useId();
   const [name, setName] = useState(project?.name ?? "");
@@ -146,7 +147,7 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
     </details>;
   }
 
-  return <><Modal className="modal-backdrop project-modal-backdrop" onClose={busy ? undefined : onClose}>
+  return <><Modal className="modal-backdrop project-modal-backdrop" onClose={busy ? undefined : creating ? ()=>setCreating(false) : onClose}>
     <section ref={dialog} className="compact-dialog project-dialog" role="dialog" aria-modal="true" aria-labelledby={title} aria-busy={busy}>
       <div className="compact-dialog-header">
         <div><h2 id={title}>项目管理</h2><span>{state}</span></div>
@@ -158,14 +159,14 @@ export function ProjectDialog({ dependencies, photoCount, relink, onLocate, onAp
       </div>
       <div className="compact-dialog-body project-columns">
         <div className="project-main">
-          <section className="project-current" aria-label={creating ? "新建项目" : "当前项目"}>
-            <div className="project-section-heading"><h3>{creating ? "新建项目" : "当前项目"}</h3>{!creating && <span>{photoCount} 张照片</span>}</div>
+          <section className="project-current" data-creating={creating||undefined} aria-label={creating ? "新建项目" : "当前项目"}>
+            <div className="project-section-heading"><h3>{creating ? "新建项目" : "当前项目"}</h3>{!creating && <span>{photoCount} 张照片{collageCount?` · ${collageCount} 份拼图`:""}</span>}</div>
             <form onSubmit={event => { event.preventDefault(); if (!busy) creating ? onNew(newName.trim() || "未命名项目") : onSave(name.trim() || "未命名项目", false); }}>
               <label className="field"><span>项目名称</span><div className="project-name-input">
                 <input ref={nameInput} className="text-input" aria-label="项目名称" aria-describedby={nameHint} data-modal-initial={busy ? undefined : true} maxLength={120} value={value} placeholder="未命名项目" disabled={busy} onChange={event => updateName(event.currentTarget.value)} />
                 {value && <button className="icon-button quiet" type="button" aria-label="清空项目名称" disabled={busy} onClick={() => { updateName(""); nameInput.current?.focus(); }}><X /></button>}
               </div></label>
-              <p id={nameHint} className="project-name-hint">{creating ? "留空将使用“未命名项目”。创建前可选择保存当前工作。" : "保存照片排版、裁切、文字和导出设置。名称留空时使用“未命名项目”。"}</p>
+              <p id={nameHint} className="project-name-hint">{creating ? "留空将使用“未命名项目”。创建前可选择保存当前工作。" : "保存照片编辑、拼图草稿及导出设置。名称留空时使用“未命名项目”。"}</p>
               {!creating && project?.path && <p className="project-file-path"><strong>当前文件</strong><span title={project.path}>{project.path}</span></p>}
               <div className="project-actions">
                 <button className="button primary" type="submit" disabled={busy}><FloppyDisk />{creating ? "创建项目" : "保存项目"}</button>

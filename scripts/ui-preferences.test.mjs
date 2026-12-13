@@ -14,3 +14,13 @@ test('frame section preferences preserve old settings and reject invalid section
  assert.deepEqual(parseUiPreferences(JSON.stringify({...base,collapsedFrameSections:['spacing','spacing']})).collapsedFrameSections,['spacing']);
  for(const collapsedFrameSections of ['spacing',[null],['unknown']])assert.throws(()=>parseUiPreferences(JSON.stringify({...base,collapsedFrameSections})));
 });
+
+test('missing motion preferences inherit smooth without changing v1 preferences',()=>{
+  const {motion:defaultMotion,...v1}=defaultUiPreferences();
+  assert.equal(defaultMotion,'smooth');
+  assert.deepEqual(parseUiPreferences(JSON.stringify(v1)),defaultUiPreferences());
+  for(const motion of ['smooth','quiet','off'])
+    assert.deepEqual(parseUiPreferences(JSON.stringify({...v1,motion})),{...v1,motion});
+  for(const motion of [true,null,'fast',1])
+    assert.throws(()=>parseUiPreferences(JSON.stringify({...v1,motion})));
+});

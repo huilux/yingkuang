@@ -1,3 +1,4 @@
+import { parseCollages, type StoredCollage } from "./collage/library.ts";
 import { isValidEditorDocument } from "./builtin-template-catalog.ts";
 import { isValidPhotoCrop } from "./photo-crop.ts";
 import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop } from "./types";
@@ -6,6 +7,8 @@ import {remapTemplateReference,templateReferenceEpoch,type TemplateReferenceMigr
 export type SessionSnapshot = {
   paths: string[];
   activePath?: string;
+  collages?: StoredCollage[];
+  activeCollage?: string;
   checkedPaths?: string[];
   documentsByPath?: Record<string, EditorDocument>;
   overridesByPath?: Record<string, PhotoAsset["overrides"]>;
@@ -67,6 +70,12 @@ export function parseSession(source: string | null): SessionSnapshot {
   // Older projects already store each photo's edits in documentsByPath.
   // Discard retired template copies on read so they cannot be saved again.
   const session: Record<string, unknown> = { ...value, paths: value.paths ?? [] };
+  if (value.collages !== undefined) {
+    const sheets = parseCollages(value.collages, value.paths?.length ?? 0);
+    if (sheets.length) session.collages = sheets;
+    else delete session.collages;
+    if (!sheets.some(sheet => sheet.id === value.activeCollage)) delete session.activeCollage;
+  } else delete session.activeCollage;
   delete session.templateSnapshots;
   delete session.templateSnapshotByPath;
   return session as SessionSnapshot;

@@ -205,7 +205,17 @@ export function layerPosition(layer: WatermarkLayer, geometry: CanvasGeometry) {
 
 export function nextLayer(source: WatermarkLayer["source"], index: number): WatermarkLayer {
   const option = metadataOptionForSource(source);
-  return layer(`layer-${Date.now()}-${index}`, option?.label ?? "文字", source, 0.5, 0.5, {
-    customValue: source === "custom" ? "双击或在右侧修改文字" : "",
-  });
+  return layer(`layer-${Date.now()}-${index}`, option?.label ?? "文字", source, 0.5, 0.5);
+}
+
+export function createCaptionDraft(layer: WatermarkLayer, design: EditorDocument): WatermarkLayer {
+  const region = (["bottom", "top"] as const).find(key => design.regions[key].enabled) ?? "canvas";
+  const neighbors = design.layers.filter(item => item.visible && item.region === region);
+  const text = neighbors.find(item => item.source !== "signatureImage");
+  const preferred = [0.12, 0.88, 0.5, 0.3, 0.7];
+  const x = preferred.find(x => neighbors.every(item => Math.abs(item.x - x) > 0.1)) ?? 0.5;
+  const rgb = design.frame.color.slice(1).match(/../g)?.map(value => parseInt(value, 16));
+  const light = rgb && design.frame.type === "solid" && (rgb[0]*0.299 + rgb[1]*0.587 + rgb[2]*0.114 > 155);
+  return { ...layer, region, x: neighbors.length ? x : 0.5, y: region === "canvas" ? 0.92 : 0.5,
+    color: text?.color ?? (light ? "#202122" : "#FFFFFF") };
 }

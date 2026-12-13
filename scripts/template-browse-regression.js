@@ -38,6 +38,7 @@
     root.render(React.createElement(App));
     await t.waitFor(() => host.querySelector('.design-canvas') && !host.querySelector('[aria-label="项目管理"]').disabled, 'Template browser project not ready');
     const docs = JSON.stringify(JSON.parse(localStorage.getItem(sessionKey)).documentsByPath);
+    await t.browseTemplates(host);
     const sidebar = host.querySelector('.template-section');
     simplified(sidebar);
     const count = sidebar.querySelectorAll('.template-list .template-card').length;

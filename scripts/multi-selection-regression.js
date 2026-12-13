@@ -15,13 +15,18 @@
   t.assert(selected().length === 3, `Shift selection failed: ${selected()}`);
   await pick(nodes[1], true); t.assert(selected().length === 2, 'Shift did not toggle membership');
   await pick(nodes[1], true);
-  t.assert(ctx.stage.find('.selection-box').length === 3 && ctx.stage.findOne('.selection-bounds').visible(), 'Multi-selection outlines missing');
+  const overlay = ctx.stage.findOne('.overlay-world');
+  t.assert(overlay.find('.selection-box').length === 3 && !overlay.findOne('.selection-bounds'), 'Each member needs one outline without a second group frame');
+  t.assert(overlay.find('Rect').every(node=>!node.dash()?.length&&!node.fill()),'A region or selection still adds a dashed line or tint');
+
   const original = nodes.map(node => node.position());
   for (const level of [40, 100, 250]) {
     await t.zoom(ctx, level); await t.centerNode(ctx, nodes[0]);
     const start = t.screen(ctx, nodes[0]);
     const before = nodes.map(node => t.screen(ctx, node));
     const scale = ctx.world.scaleX();
+    const box = overlay.findOne('.selection-box'), content = nodes.find(node => `selection-${node.id()}` === box.id()).findOne('Text');
+    t.near((box.width()-content.width())*scale, 6, 'Padding changed with zoom', 0.05);
     t.mouse(ctx.content, 'mousedown', start); await t.frame();
     t.mouse(window, 'mousemove', { x: start.x + 24, y: start.y + 12 }); await t.frame();
     nodes.forEach((node, index) => {

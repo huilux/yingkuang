@@ -96,9 +96,9 @@
       await click(host.querySelector('summary[aria-label="项目操作 当前测试项目"]'));scan('current recent menu');
       await click(host.querySelector('summary[aria-label="项目操作 其他测试项目"]'));scan('recent project menu');
       await click(host.querySelector('[aria-label="关闭项目窗口"]'));
-      await click(host.querySelector('#tab-template'));scan('template actions');await click(button('管理模板库'));scan('template manager');
+      await click(host.querySelector('#tab-template'));scan('template actions');await click(button('管理模板库'));await t.waitFor(()=>host.querySelector('.template-manager'),'Template library did not load');scan('template manager');
       await click(host.querySelector('.template-manager-toolbar-actions button[aria-expanded]'));scan('template updates');await click(host.querySelector('[aria-label="关闭模板库"]'));
-      await click(host.querySelector('[aria-label="联系表与多图拼版"]'));scan('collage layout');await click(host.querySelector('#contact-tab-output'));scan('collage output');await click(host.querySelector('[aria-label="关闭拼版窗口"]'));
+      await click(host.querySelector('[aria-label="拼图"]'));await t.waitFor(()=>host.querySelector('.contact-sheet-dialog'),'Contact sheet did not load');scan('collage layout');await click(host.querySelector('#contact-tab-output'));scan('collage output');await click(host.querySelector('[aria-label="关闭拼图窗口"]'));
       await click(host.querySelector('[aria-label="打开成品预览"]'));scan('result preview');await click(host.querySelector('.result-preview [aria-label="返回编辑"]')??button('返回编辑'));
       for(const kind of ['dirty','busy','recovery']){
         root.render(React.createElement('div',{style:{'--ui-text-scale':scale}},React.createElement(CloseDialog,{kind,busy:false,waiting:false,exporting:true,canSave:true,error:'',onCancel:noop,onDiscard:noop,onSave:noop,onWait:noop})));await t.frame();scan(`close ${kind}`);

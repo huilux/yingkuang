@@ -31,7 +31,8 @@
     slider.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));await t.frame();
     await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).documentsByPath[paths[0]].frame.blur===original+direction*10,'Gesture final state was not saved');
     host.querySelector('[aria-label="撤销"]').click();await t.frame();
-    t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath[paths[0]].frame.blur===original,'Undo did not restore the complete gesture');
+    t.assert(Number(slider.value)===original,'Undo did not restore the complete gesture in the inspector');
+    await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).documentsByPath[paths[0]].frame.blur===original,'Undo was not saved after the coalescing interval');
     return {photos:1000,documentClones:clones,writesDuringGesture,editMs:Math.round(editMs),finalStateSaved:true,undoGrouped:true};
   }finally{window.structuredClone=clone;Storage.prototype.setItem=write;root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();

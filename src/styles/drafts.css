@@ -1,0 +1,112 @@
+.contact-sheet-dialog .contact-sheet-header { padding-inline:13px; gap:7px; }
+.contact-sheet-header .sheet-new,.contact-sheet-header .shelf-toggle {
+  color:var(--text-secondary); border:0; background:transparent; padding-inline:9px;
+}
+.contact-sheet-header :is(.sheet-new,.shelf-toggle):hover { background:var(--bg-hover); color:var(--text); }
+.contact-sheet-header .shelf-toggle[aria-expanded=true] { color:var(--text); background:var(--tool-selected); }
+.contact-sheet-header .button svg,.contact-sheet-footer .save-draft svg { width:16px; height:16px; }
+.contact-sheet-dialog .contact-sheet-header h2 {
+  padding:0 10px 0 14px; margin:0; border-left:1px solid var(--line-strong); border-right:none;
+  max-width:21vw; min-width:0; font-size:var(--body); line-height:22px;
+}
+.contact-sheet-header h2 svg, .collage-history, .contact-sheet-header .outside { flex:none; }
+.contact-sheet-header h2 .draft-title span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.contact-sheet-dialog .contact-sheet-footer { gap:12px; padding-inline:14px; }
+.contact-sheet-footer .save-draft { flex:none; }
+.draft-status { font-size:var(--caption); white-space:nowrap; color:var(--text-tertiary); }
+.contact-sheet-footer .collage-hint { text-align:center; min-width:0; margin-inline:auto; font-size:var(--caption); }
+.contact-sheet-body.has-drafts { grid-template-columns:clamp(208px,16vw,258px) minmax(0,1fr) clamp(314px,25vw,358px); }
+.draft-shelf {
+  display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--divider);
+  background:var(--bg-panel); color:var(--text); min-width:0; font-size:var(--label);
+}
+.draft-shelf header,.draft-shelf header label,.draft-actions,.draft-actions button,.draft-open,.draft-undo,.draft-undo button {
+  display:flex; align-items:center; gap:6px;
+}
+.draft-shelf header,.draft-undo { justify-content:space-between; min-height:43px; padding:5px 8px 5px 13px; border-bottom:1px solid var(--line); }
+.draft-shelf header label { padding:5px 0; gap:10px; cursor:pointer; font-weight:530; }
+.draft-shelf header button svg {width:17px;height:17px;}
+.draft-list { position:relative; overflow:auto; min-height:0; flex:1; }
+.draft-empty { color:var(--text-secondary); line-height:1.8; margin:18px 14px; text-align:start; }
+.collage-draft-row { position:relative; display:grid; grid-template-columns:calc(var(--tick-size) + 24px) minmax(0,1fr); padding-right:7px; align-items:stretch; }
+.collage-draft-row[data-current=true] { background:var(--selected); }
+.collage-draft-row:hover:not([data-current=true]) { background:var(--bg-hover); }
+.draft-cursor { position:absolute; top:0; bottom:0; left:0; width:2px; background:var(--accent); transform-origin:0 0; pointer-events:none; }
+.collage-draft-row > label { display:grid; place-items:center; cursor:pointer; }
+.draft-open { color:var(--text); font-size:inherit; text-align:left; border:0; gap:10px; background:transparent; justify-content:flex-start; min-height:72px; min-width:0; padding:8px 3px 8px 0; cursor:pointer; }
+.draft-open:focus-visible { outline-offset:-2px; }
+.draft-cover,.draft-unavailable {
+  flex:none; width:clamp(52px,4.6vw,74px); height:51px; object-fit:contain; display:grid; place-items:center; background:var(--photo-well); color:var(--warning);
+}
+.draft-unavailable svg { width:20px;height:20px; }
+.draft-open > span:last-child,.draft-description { display:grid; justify-content:stretch; min-width:0; gap:3px; }
+.draft-open :is(small,strong) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.draft-open strong,.draft-output-list strong { font-weight:550; color:var(--text); }
+.draft-open small,.draft-output-list small { color:var(--text-secondary); font-size:var(--caption); }
+.draft-open .draft-problem { color:var(--warning); }
+.draft-actions { flex:none; gap:0; padding:5px 7px; border-top:1px solid var(--line); }
+.draft-actions button { padding:5px 0; flex:1; gap:4px; border:0; cursor:pointer; border-radius:var(--control-radius);
+  background:transparent; color:var(--text-secondary); font-size:var(--label); min-height:30px; }
+.draft-actions button:hover:enabled { background:var(--bg-hover); color:var(--text); }
+.draft-actions button:last-child:hover:enabled { color:var(--danger); }
+.draft-actions button svg,.draft-undo button svg { width:15px; height:15px; }
+.draft-undo { font-size:var(--caption); border-top:1px solid var(--line); border-bottom:0; min-height:37px; }
+.draft-shelf footer { flex:none; padding:6px 10px 10px; }
+.draft-shelf footer .button { width:100%; justify-content:center; }
+
+.draft-delivery { width:min(616px,calc(100vw - 80px)); max-height:calc(100vh - 48px); display:flex; flex-direction:column; }
+.draft-delivery .compact-dialog-body { display:flex; flex-direction:column; gap:12px; min-height:0; overflow:auto; }
+.draft-delivery > :is(header,.compact-dialog-header,footer), .draft-delivery .compact-dialog-body > :not(.draft-output-list) { flex:none; }
+.draft-delivery fieldset { display:grid; gap:11px; margin:0; border:0; padding:0; min-width:0; }
+.draft-delivery fieldset > .field:not(.slider-field) { grid-template-columns:6.5em minmax(0,1fr); align-items:center; }
+.draft-delivery .field { font-size:var(--label); margin:0; }
+.draft-delivery .delivery-count { font-size:var(--body); font-weight:530; }
+.draft-delivery .draft-output-list { max-height:min(39vh,370px); overflow-y:auto; min-height:74px; flex:0 1 auto; border-bottom:1px solid var(--line); }
+.draft-output-list > div { display:flex; align-items:center; gap:13px; padding:8px 6px; line-height:1.36; border-top:1px solid var(--line); font-size:var(--label); }
+.draft-description,.draft-question p { overflow-wrap:anywhere; }
+.draft-output-list > div .draft-cover { width:72px; align-self:flex-start; }
+.draft-names summary { cursor:pointer; color:var(--text-secondary); font-size:var(--caption); width:fit-content; }
+.draft-names summary:is(:hover,:focus-visible) { color:var(--text); }
+.draft-names small { display:block; white-space:pre-line; margin-top:5px; line-height:1.6; user-select:text; -webkit-user-select:text; }
+.draft-delivery p.field-message,.draft-question p.field-message { color:var(--danger); }
+.draft-question .field { margin:0; }
+.app-shell .draft-shelf { --surface-x: -10px; animation:panel-arrive var(--surface-time) var(--motion-in); }
+.app-shell[data-motion=quiet] .draft-shelf { --surface-x:0px; }
+.app-shell .draft-undo { animation:show-tools var(--popup-time) var(--motion-in); }
+.app-shell .contact-sheet-preview img { animation:show-tools var(--popup-time) var(--motion-in); }
+.contact-preview-workspace { overflow:hidden; }
+@media (max-width:1240px) {
+  .contact-sheet-header .outside { max-width:9em; white-space:normal; line-height:1.25; }
+  .contact-sheet-header .button { padding-inline:8px; }
+  .contact-sheet-header .button:not(.shelf-toggle) svg { display:none; }
+  .contact-sheet-dialog .contact-sheet-header h2 { max-width:17vw; }
+  .contact-sheet-dialog .contact-sheet-header h2 svg { display:none; }
+  .contact-sheet-footer .collage-hint { line-height:1.25; }
+  .contact-sheet-body.has-drafts {grid-template-columns:202px minmax(0,1fr) 310px;}
+  .has-drafts .contact-preview-bottom { gap:4px; padding-inline:8px; }
+  .has-drafts .collage-proof-actions button svg { display:none; }
+}
+@media (max-width:1180px) {
+  .large-ui-text .contact-sheet-footer .collage-hint { display:none; }
+  .large-ui-text .contact-sheet-footer > div { margin-left:auto; }
+  .large-ui-text .draft-actions button { font-size:var(--caption); }
+}
+
+.draft-title,.draft-status { display:flex; align-items:center; gap:7px; }
+.draft-title {
+  font:inherit; color:var(--text); padding:2px 0; min-height:29px; background:transparent;
+  border:0; cursor:pointer; min-width:0; text-align:start;
+}
+.draft-title:hover { color:var(--accent); }
+.contact-sheet-header h2 .draft-title svg,.draft-status svg { width:14px; height:14px; flex:none; color:var(--text-tertiary); }
+.shelf-count { color:var(--text-tertiary); font-size:var(--caption); margin-right:4px; }
+.draft-question footer .remove-unavailable { margin-right:auto; color:var(--danger); }
+@media(max-width:1240px) {
+  .contact-sheet-dialog .contact-sheet-header .draft-title svg {display:none;}
+}
+
+@media (max-height:790px) {
+  .draft-delivery .compact-dialog-body { padding-block:12px;gap:9px; }
+  .draft-delivery .draft-output-list > div { padding-block:7px; }
+  .draft-delivery fieldset { gap:8px; }
+}

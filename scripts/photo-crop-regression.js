@@ -35,6 +35,7 @@
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2 && snapshot().paths.length === 2, 'Photos not restored');
     await t.zoom(await t.context(host), 200);
     await open();
+    t.assert(host.querySelector('.crop-dialog').getBoundingClientRect().top >= host.querySelector('.window-controls').getBoundingClientRect().bottom, 'Native window controls overlap crop dialog');
     await setField('选区宽度', 1500); await setField('选区高度', 2000); await setField('左侧位置', 1000); await setField('顶部位置', 800);
     button('取消').click(); await t.frame();
     t.assert(!snapshot().cropsByPath['/a.png'], 'Cancel applied a draft crop');

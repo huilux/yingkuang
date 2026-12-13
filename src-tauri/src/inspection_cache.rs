@@ -13,7 +13,7 @@ use std::{
 
 const BUDGET: u64 = 128 * 1024 * 1024;
 const MAX_ENTRY: u64 = 2 * 1024 * 1024;
-const CACHE_VERSION: u8 = 2;
+const CACHE_VERSION: u8 = 3;
 static CACHE: OnceLock<InspectionCache> = OnceLock::new();
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,6 +334,9 @@ mod tests {
             .unwrap();
         let second = cache.inspect(original, decode).unwrap();
         assert_eq!(calls.get(), 2, "Hash the whole file, not only the header");
+        assert_ne!(first.source_revision, second.source_revision);
+        let mut first = first;
+        first.source_revision.clone_from(&second.source_revision);
         assert_eq!(
             serde_json::to_value(first).unwrap(),
             serde_json::to_value(second).unwrap()

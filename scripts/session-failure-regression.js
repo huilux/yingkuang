@@ -34,7 +34,7 @@
         t.assert(host.querySelector('.library-import-actions button'), `${mode} failure broke editor`);
         if (mode === 'incomplete') {
           await t.waitFor(() => host.querySelectorAll('.photo-row').length === 1, 'Incomplete session did not retain the first photo');
-          t.assert(host.querySelector('[aria-label="导出照片"]').disabled && host.querySelector('[aria-label="联系表与多图拼版"]').disabled, 'Interrupted restoration offers partial export');
+          t.assert(host.querySelector('[aria-label="导出照片"]').disabled && host.querySelector('[aria-label="拼图"]').disabled, 'Interrupted restoration offers partial export');
         }
         reports.push({ mode, originalPreserved: true, visibleNotice: true });
       } finally { root.unmount(); host.remove(); Storage.prototype.setItem = originalWrite; }

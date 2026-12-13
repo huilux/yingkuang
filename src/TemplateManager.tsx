@@ -1,5 +1,5 @@
 import { SelectControl } from "./SelectControl";
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { CaretDown, Check, Copy, DownloadSimple, FloppyDisk, PencilSimple, Trash, UploadSimple, X } from "@phosphor-icons/react";
@@ -22,7 +22,7 @@ type Props = {
   photo?: PhotoAsset;
   onClose: () => void;
   onRename: (id: string, name: string) => void;
-  onDuplicate: (id: string) => void;
+  onDuplicate: (id: string) => {id:string;name:string} | void;
   onDelete: (id: string) => void;
   onReset: (id: string) => void;
   onImport: (decisions: ImportDecision[], backupDefaultId: string, restoreDefault: boolean) => void;
@@ -61,6 +61,30 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
   const [filter, setFilter] = useState<"all" | "official" | "personal">("all");
   const [confirmRollback, setConfirmRollback] = useState(false);
 
+  const library=useRef<HTMLDivElement>(null);
+  const renameInput=useRef<HTMLInputElement>(null);
+  const lastEdit=useRef("");
+  useLayoutEffect(()=>{
+    const root=library.current;
+    if(!root)return;
+    if(editingId && renameInput.current){
+      lastEdit.current=editingId;
+      renameInput.current.focus({preventScroll:true});
+      renameInput.current.select();
+      renameInput.current.closest("article")?.scrollIntoView({block:"nearest"});
+    } else if(lastEdit.current){
+      const row=root.querySelector<HTMLElement>(`[data-template-id="${CSS.escape(lastEdit.current)}"]`);
+      row?.querySelector<HTMLButtonElement>('button[title="重命名"]')?.focus({preventScroll:true});
+      lastEdit.current="";
+    }
+  },[editingId]);
+  function copy(id:string){
+    const result=onDuplicate(id);
+    if(!result)return;
+    // A personal copy must be reachable even from the official-only filter.
+    if(filter==="official")setFilter("personal");
+    setEditingId(result.id);setEditingName(result.name);setError("");
+  }
   function closeMoreMenu() {
     if (!moreMenu.current) return;
     moreMenu.current.open = false;
@@ -160,12 +184,16 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
 
   const unresolved = backup?.templates.some((template, index) => findTemplateConflict(templates, template) && !choices[index]);
   const visibleTemplates = templates.filter(template => filter === "all" || (filter === "official" ? template.builtIn : !template.builtIn));
+  const defaultName = templates.find(template => template.id === defaultTemplateId)?.name;
 
   return <TemplatePreviewScope><Modal onClose={onClose}>
     <section className="template-manager" role="dialog" aria-modal="true" aria-labelledby="manager-title">
-      <div className="template-manager-header"><div><span>可复用的相框与水印布局</span><h2 id="manager-title">模板库</h2></div><button className="icon-button" type="button" aria-label="关闭模板库" onClick={onClose}><X /></button></div>
+      <div className="template-manager-header">
+        <div><h2 id="manager-title">模板库</h2><span>共 {templates.length} 个模板</span></div>
+        <button className="icon-button quiet" type="button" aria-label="关闭模板库" onClick={onClose}><X /></button>
+      </div>
       <div className="template-manager-toolbar">
-        <div><strong>{templates.length} 个模板</strong><span>新照片的默认模板在左侧设置。</span></div>
+        <div><span>新照片默认模板</span><strong title={defaultName}>{defaultName ?? "未设置"}</strong></div>
         <div className="template-manager-toolbar-actions">
           <TemplatePreviewRetry />
           <button className="button secondary" type="button" aria-expanded={showUpdates} aria-controls={updatePanelId} onClick={() => setShowUpdates(value => !value)}>{updates.busy ? "模板更新…" : updates.candidate ? "模板更新 · 有新版" : "模板更新"}</button>
@@ -196,32 +224,32 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
         {updates.error && <p className="template-update-error" role="alert">{updates.error}</p>}
       </div>}
       {error && <p className="template-manager-error" role="alert">{error}</p>}
-      {backup ? <div className="template-manager-body">
+      {backup ? <div className="template-manager-body" ref={library} data-preview-scroll>
         <div className="template-import-heading"><strong>检查导入内容</strong><span>{backup.templates.length} 个模板 · 与现有模板重名或同 ID 时，请逐项选择处理方式</span></div>
         <div className="template-import-list">{backup.templates.map((template, index) => {
           const conflict = findTemplateConflict(templates, template);
           return <div className="template-import-row" key={`${template.id}-${index}`}>
-            <TemplatePreview template={template} photo={photo} />
+            <TemplatePreview template={template} photo={photo} defer={backup.templates.length > 12} />
             <div className="template-import-copy"><strong>{template.name}</strong><small>{conflict ? `与现有“${conflict.name}”冲突` : "新增模板"}</small></div>
             {conflict ? <SelectControl aria-label={`处理 ${template.name}`} value={choices[index] ?? ""} onChange={(event) => { const choice = event.currentTarget.value as ImportChoice; setChoices((current) => ({ ...current, [index]: choice })); }}><option value="">选择处理方式</option><option value="overwrite">覆盖现有</option><option value="copy">保留副本</option><option value="skip">跳过</option></SelectControl> : <span className="template-import-new"><Check /> 新增</span>}
           </div>;
         })}</div>
         <label className="template-restore-default"><input type="checkbox" checked={restoreDefault} onChange={(event) => setRestoreDefault(event.currentTarget.checked)} /><span>同时恢复备份中的新照片默认模板</span></label>
         <div className="template-import-footer"><button className="button secondary" type="button" onClick={() => setBackup(null)}>返回模板库</button><button className="button primary" type="button" disabled={unresolved} onClick={applyImport}>确认导入</button></div>
-      </div> : <div className="template-manager-body"><div className="template-library-toolbar"><div className="template-library-filters" role="group" aria-label="模板来源">{([["all", "全部"], ["official", "官方模板"], ["personal", "我的模板"]] as const).map(([value, label]) => <button type="button" aria-pressed={filter === value} key={value} onClick={() => setFilter(value)}>{label}</button>)}</div></div><div className="template-manager-list">{visibleTemplates.map((template) => {
+      </div> : <div className="template-manager-body" ref={library} data-preview-scroll><div className="template-library-toolbar"><div className="template-library-filters" role="group" aria-label="模板来源">{([["all", "全部"], ["official", "官方模板"], ["personal", "我的模板"]] as const).map(([value, label]) => <button type="button" aria-pressed={filter === value} key={value} onClick={() => {setFilter(value);if(library.current)library.current.scrollTop=0;}}>{label}</button>)}</div></div><div className="template-manager-list">{visibleTemplates.map((template) => {
         const changes = template.builtIn ? overrideBases[template.id] ? diffTemplates(overrideBases[template.id], template) : builtInTemplateChanges(template, officialCatalog) : [];
         const latest = officialCatalog.templates.find(item => item.id === template.id);
         const upstream = overrideBases[template.id] && latest ? diffTemplates(overrideBases[template.id], latest) : [];
-        return <article className="template-manager-row" data-template-id={template.id} key={template.id}>
-        <TemplatePreview template={template} photo={photo} />
+        return <article className="template-manager-row" data-template-id={template.id} key={template.id} title={template.name}>
+        <TemplatePreview template={template} photo={photo} defer={visibleTemplates.length > 12} />
         <div className="template-manager-copy">
-          {editingId === template.id ? <div className="template-rename"><input autoFocus className="text-input" aria-label="模板名称" maxLength={maxTemplateNameLength} value={editingName} onChange={(event) => setEditingName(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") commitRename(template); if (event.key === "Escape") { event.stopPropagation(); setEditingId(""); } }} /><button className="icon-button" type="button" aria-label="保存名称" onClick={() => commitRename(template)}><FloppyDisk /></button></div> : <strong>{template.name}</strong>}
+          {editingId === template.id ? <div className="template-rename"><input ref={renameInput} className="text-input" aria-label="模板名称" maxLength={maxTemplateNameLength} value={editingName} onChange={(event) => setEditingName(event.currentTarget.value)} onKeyDown={(event) => { if (event.nativeEvent.isComposing) return; if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); if(!event.repeat)commitRename(template); } if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditingId(""); } }} /><button className="icon-button" type="button" aria-label="保存名称" onClick={() => commitRename(template)}><FloppyDisk /></button></div> : <strong>{template.name}</strong>}
           <small>{template.description}</small>
           <span>{template.builtIn ? changes.length || overrideBases[template.id] ? `官方模板 · 本机版本${changes.length ? ` · 已修改 ${changes.length} 项` : ""}` : "官方模板" : "自定义模板"} · {template.layouts.landscape && template.layouts.portrait ? "横竖布局" : template.layouts.landscape ? "横图布局" : "竖图布局"}</span>
-          {upstream.length > 0 && <details className="template-upstream"><summary>官方新版有 {upstream.length} 项变化，本机修改已保留</summary><TemplatePreview template={latest!} photo={photo} /><TemplateChanges changes={upstream} localLabel="官方新版" /><p>使用“重置”可恢复当前官方版本。</p></details>}
+          {upstream.length > 0 && <details className="template-upstream"><summary>官方新版有 {upstream.length} 项变化，本机修改已保留</summary><TemplatePreview template={latest!} photo={photo} defer={visibleTemplates.length > 12} /><TemplateChanges changes={upstream} localLabel="官方新版" /><p>使用“重置”可恢复当前官方版本。</p></details>}
         </div>
         <div className="template-manager-actions">
-          <div><button className="icon-button quiet" type="button" aria-label={`复制 ${template.name}`} title="复制模板" onClick={() => onDuplicate(template.id)}><Copy /></button><button className="icon-button quiet" type="button" aria-label={`重命名 ${template.name}`} title="重命名" onClick={() => { setEditingId(template.id); setEditingName(template.name); setError(""); }}><PencilSimple /></button><button className="icon-button quiet" type="button" aria-label={`${template.builtIn ? "重置" : "删除"} ${template.name}`} title={template.builtIn ? "重置内置模板" : "删除模板"} onClick={() => setPendingAction({ id: template.id, type: template.builtIn ? "reset" : "delete" })}><Trash /></button></div>
+          <div><button className="icon-button quiet" type="button" aria-label={`复制 ${template.name}`} title="复制模板" onClick={() => copy(template.id)}><Copy /></button><button className="icon-button quiet" type="button" aria-label={`重命名 ${template.name}`} title="重命名" onClick={() => { setEditingId(template.id); setEditingName(template.name); setError(""); }}><PencilSimple /></button><button className="icon-button quiet" type="button" aria-label={`${template.builtIn ? "重置" : "删除"} ${template.name}`} title={template.builtIn ? "重置内置模板" : "删除模板"} onClick={() => setPendingAction({ id: template.id, type: template.builtIn ? "reset" : "delete" })}><Trash /></button></div>
         </div>
         {changes.length > 0 && <TemplateChanges changes={changes} />}
       </article>;

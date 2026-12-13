@@ -28,7 +28,7 @@
   host.querySelector('.preset-multiple-toggle').click();await t.frame();
   for(const name of ['PNG 样例','社交分享','高清留存'])host.querySelector(`[aria-label="导出规格 ${name}"]`).click();
   await t.frame();
-  const previewButton=()=>review.querySelector('.compression-preview button');
+  const previewButton=()=>host.querySelector('.export-main .multi-export-summary .compression-preview button');
   t.assert(!previewButton()&&!review.querySelector('.export-layout-preview p').textContent.includes('压缩预览'),'PNG variant exposes or advertises JPEG compression');
   await select('预览导出规格','社交分享');
   t.assert(previewButton()?.getClientRects().length&&!previewButton().disabled,'JPEG variant has no available compression preview');
@@ -36,14 +36,14 @@
   t.assert(request.settings.format==='jpeg'&&request.settings.longEdge===2400&&request.settings.quality===85&&request.items[0].document.layers[0].customValue==='ISO100','JPEG preview used a different variant or unfrozen photo');
   await select('预览导出规格','高清留存');finish();
   await t.waitFor(()=>previewButton()&&!previewButton().disabled,'Preview did not release the native worker');
-  t.assert(!review.querySelector('.compression-preview-images'),'A previous variant populated the new variant preview');
+  t.assert(!host.querySelector('.export-main .multi-export-summary .compression-preview-images'),'A previous variant populated the new variant preview');
   finish=undefined;previewButton().click();await t.waitFor(()=>finish,'Other JPEG variant could not start preview');
   t.assert(request.settings.size==='original'&&request.settings.quality===92,'Changing preview variants kept the previous encoder settings');
-  finish();await t.waitFor(()=>review.querySelector('.compression-preview-images'),'Selected JPEG result is missing');
-  const comparison=review.querySelector('.compression-preview-images');
+  finish();await t.waitFor(()=>host.querySelector('.export-main .multi-export-summary .compression-preview-images'),'Selected JPEG result is missing');
+  const comparison=host.querySelector('.export-main .multi-export-summary .compression-preview-images');
   const pngChoice=host.querySelector('[aria-label="导出规格 PNG 样例"]');
   pngChoice.click();await t.frame();pngChoice.click();await t.frame();
-  t.assert(!staleError&&review.querySelector('.compression-preview-images')===comparison,`Changing settings leaked an old error or changing adjacent variants lost the comparison (stale error: ${!!staleError})`);
+  t.assert(!staleError&&host.querySelector('.export-main .multi-export-summary .compression-preview-images')===comparison,`Changing settings leaked an old error or changing adjacent variants lost the comparison (stale error: ${!!staleError})`);
   return {targetValidation:true,minimumQualityValidation:true,frozenActualPreviewRequest:true,exportWaitsForPreview:true,closeWaitsForPreview:true,beforeAfterAndZoom:true,stalePreviewMarked:true,failureRecoverable:true,pngClearsLimit:true,previewFollowsVariant:true};
  }finally{finish?.();root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);savedPresets===null?localStorage.removeItem(exportPresetsKey):localStorage.setItem(exportPresetsKey,savedPresets);}
 })();

@@ -36,3 +36,42 @@ export async function inspectPhotoPaths(paths: readonly string[], inspect: (path
   if(cancelled())return;
   return {items:results.flatMap(report=>report.items),failures:results.flatMap(report=>report.failures)};
 }
+
+/** Publish each import count and its thumbnails in a single UI update. Keep
+ * the first usable shot immediate, then use the inspection progress cadence. */
+export async function inspectPhotoBatches(
+  paths: readonly string[],
+  inspect: (path: string) => Promise<InspectReport>,
+  cancelled: () => boolean,
+  publish: (report: InspectReport, completed: number) => void,
+) {
+  let pending: InspectReport = { items: [], failures: [] };
+  let completed = 0, published = 0;
+  let firstPhoto = true;
+  function flush() {
+    if (published === completed) return;
+    const batch = pending;
+    pending = { items: [], failures: [] };
+    published = completed;
+    publish(batch, completed);
+  }
+  try {
+    await inspectPhotoPaths(paths, inspect, {
+      activePath: paths[0], cancelled,
+      onResult(report) {
+        completed++;
+        pending.items.push(...report.items);
+        pending.failures.push(...report.failures);
+        if (firstPhoto && pending.items.length) {
+          firstPhoto = false;
+          flush();
+        }
+      },
+      onProgress: flush,
+    });
+  } finally {
+    // Cancelled and rejected requests never publish late results. A partial
+    // batch completed before cancellation still belongs in the workspace.
+    flush();
+  }
+}

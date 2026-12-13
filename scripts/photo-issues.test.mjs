@@ -18,3 +18,20 @@ test('checks share variable resolution, honour overrides and leave documents unt
  assert.deepEqual(photoContentIssues(filled,document),[]);assert.deepEqual(document,before);
  assert.ok(photoContentIssues(photo,document).some(issue=>issue.message.includes('camera')&&issue.blocking));
 });
+
+test("inspection distinguishes omitted fields from substitutions and export blockers", () => {
+  const document = createDefaultDocument();
+  document.layers = ["hide", "fallback", "error"].map((missing) => ({
+    ...document.layers[0],
+    id: missing,
+    region: "canvas",
+    source: "lens",
+    visible: true,
+    textOptions: { missing, fallback: "Manual lens" },
+  }));
+  const [absent, substitute, required] = photoContentIssues(photo, document);
+  assert.deepEqual(absent.missing, { fields: "镜头型号", fallback: false });
+  assert.deepEqual(substitute.missing, { fields: "镜头型号", fallback: true });
+  assert.ok(required.blocking);
+  assert.equal(required.missing, undefined);
+});

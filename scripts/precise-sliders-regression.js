@@ -44,6 +44,26 @@
     host.querySelector('#tab-frame').click();await t.frame();
     input('左右基础留白').focus();input('左右基础留白').blur();input('照片圆角').focus();input('照片圆角').blur();await t.frame();
     t.assert(stored().frame.paddingX===3.125&&stored().frame.radius===4.375,'Untouched frame inputs lost imported precision');
+    const range=host.querySelector('input[aria-label="左右基础留白"]');
+    const label=range.closest('.slider-field').querySelector('.scrub-label');
+    const originalCapture=label.setPointerCapture;
+    const pointer=(type,x)=>label.dispatchEvent(new PointerEvent(type,{clientX:x,pointerId:43,button:0,isPrimary:true,bubbles:true,cancelable:true}));
+    label.setPointerCapture=()=>{}; // Synthetic events do not have a system pointer id.
+    try {
+      pointer('pointerdown',20);
+      for (const x of [26,32,38,40]) {pointer('pointermove',x);await t.frame();}
+      pointer('pointerup',40);await t.frame();
+      t.near(stored().frame.paddingX,4.125,'Scrubbing lost document precision',.000001);
+      await undo();
+      t.near(stored().frame.paddingX,3.125,'Scrub gesture created multiple undo records',.000001);
+      pointer('pointerdown',20);pointer('pointermove',60);await t.frame();
+      range.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await t.frame();
+      t.near(stored().frame.paddingX,3.125,'Escape did not cancel scrubbing',.000001);
+      label.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,detail:2}));await t.frame();
+      t.assert(stored().frame.paddingX!==3.125,'Double-click failed to restore template value');
+      await undo();
+      t.near(stored().frame.paddingX,3.125,'Template reset cannot be undone',.000001);
+    } finally {label.setPointerCapture=originalCapture;}
     await edit('左右基础留白',5.34);await edit('照片圆角',6.27);t.assert(stored().frame.paddingX===5.3&&stored().frame.radius===6.3,'Frame inputs do not retain tenth-unit precision');
     const final=JSON.stringify(stored());
     host.querySelector(`[aria-label="预览 ${photos[1].fileName}"]`).click();await t.frame();

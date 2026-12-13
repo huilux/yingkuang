@@ -34,9 +34,9 @@
     const unchanged=JSON.stringify(stored());
     properties.scrollTop=properties.scrollHeight;await t.frame();
     t.near(list.getBoundingClientRect().top,listTop,'Scrolling properties moved layer selection',1);
-    const collapse=host.querySelector('[aria-label="收起左侧面板"]');collapse.focus();collapse.click();await t.frame();
+    const collapse=host.querySelector('[aria-label="折叠水印图层"]');collapse.focus();collapse.click();await t.frame();
     t.assert(collapse.getAttribute('aria-expanded')==='false'&&!list.getClientRects().length,'Layer list did not collapse');
-    t.assert(host.querySelector('.editor-panel').clientWidth>canvasWidth+100&&properties.clientHeight===height,'Collapsing elements does not widen the canvas or changes property height');
+    t.assert(host.querySelector('.editor-panel').clientWidth===canvasWidth&&properties.clientHeight>height+80,'Folding inline layers did not free inspector height');
     t.assert(document.activeElement===collapse,'Collapsing layers lost keyboard focus');
     collapse.click();await t.frame();
     button('添加水印').click();await t.frame();

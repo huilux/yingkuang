@@ -14,6 +14,8 @@ export type ExportIssue = {
 };
 
 export type ExportItem = {
+  sourceRevision?: string;
+  previewPhotoId?: string;
   contactSheet?:ContactSheet;
   path: string;
   document: EditorDocument;
@@ -74,7 +76,7 @@ export function exportFileStem(photo?: Pick<PhotoAsset, "path" | "fileName">): s
 export function exportDocument(document:EditorDocument,settings:ExportSettings):EditorDocument {
   return settings.size==='exact'&&settings.width&&settings.height?{...document,frame:{...document.frame,canvasRatio:settings.width/settings.height}}:document;
 }
-export function outputDimensions(photo:PhotoAsset,document:EditorDocument,settings:ExportSettings){
+export function outputDimensions(photo:PhotoAsset,document:EditorDocument,settings:ExportSettings | {size:"original"}){
   if(settings.size==='exact')return {width:settings.width??0,height:settings.height??0};
   const crop=cropPixels(photo),geometry=calculateGeometry(photo,document);
   const original=crop.width/geometry.photo.width,requested=settings.size==='long-edge'?settings.longEdge/Math.max(geometry.width,geometry.height):original;
@@ -107,7 +109,8 @@ function validate(settings: ExportSettings, itemCount: number): ExportIssue[] {
   return issues;
 }
 
-export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
+/** A preview uses immutable document references. A queued plan owns its snapshot. */
+export function buildExportPlan(input: BuildExportPlanInput, snapshot = true): ExportPlan {
   const byId = new Map(input.photos.map((photo) => [photo.id, photo]));
   const uniqueIds = [...new Set(selectedIds(input))];
   const selectedPhotos = uniqueIds.flatMap((id) => {
@@ -116,13 +119,16 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
     if (!photo || !document || (input.retryPaths && !input.retryPaths.has(photo.path))) return [];
     return [{ photo, document }];
   });
+  const templateNames = new Map(input.templates?.map(template => [template.id, template.name]));
   const items = selectedPhotos.map(({ photo, document }) => ({
     path: photo.path,
-    document: structuredClone(exportDocument(document,input.settings)),
-    overrides: { ...structuredClone(photo.overrides ?? {}), ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as Exclude<typeof layer.source,"custom">) ?? ""])) },
-    ...(photo.crop ? { crop: structuredClone(photo.crop) } : {}),
+    ...(!photo.path ? { previewPhotoId:photo.id } : {}),
+    ...(photo.sourceRevision ? { sourceRevision: photo.sourceRevision } : {}),
+    document: exportDocument(document,input.settings),
+    overrides: { ...photo.overrides, ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as Exclude<typeof layer.source,"custom">) ?? ""])) },
+    ...(photo.crop ? { crop: photo.crop } : {}),
     ...(input.settings.suffixMode === "template" ? {
-      outputSuffix: templateExportSuffix(input.templates?.find(template => template.id === input.templateByPhoto?.[photo.id])?.name ?? "相框"),
+      outputSuffix: templateExportSuffix(templateNames.get(input.templateByPhoto?.[photo.id] ?? "") ?? "相框"),
     } : {}),
   }));
   const issues = validate(input.settings, items.length);
@@ -145,7 +151,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
     return total + pixels;
   }, 0);
   return {
-    items,
+    items: snapshot ? structuredClone(items) : items,
     issues,
     sampleFileName: `${stem}${items[0]?.outputSuffix ?? input.settings.suffix}.${extension}`,
     sampleDimensions: dimensions ? `${dimensions.width} × ${dimensions.height}` : "",

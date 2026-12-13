@@ -86,7 +86,7 @@
     unreadablePath=undefined;button('返回编辑').click();await t.frame();
     await openProject(fileB);await finishSwitch();
     await manager();button('新建空白项目').click();await t.frame();t.change(host.querySelector('[aria-label="项目名称"]'),'C');await t.frame();button('创建项目').click();await finishSwitch();
-    openPath=a;button('添加照片').click();await t.waitFor(()=>session().paths.includes(a)&&host.querySelector('.design-canvas'),'Unsaved project import failed');
+    openPath=a;button('导入照片').click();await t.waitFor(()=>session().paths.includes(a)&&host.querySelector('.design-canvas'),'Unsaved project import failed');
     const unsaved=await digest(),unsavedSource=session(),targetBefore=disk.get(fileB);
     await openProject(fileB);await t.waitFor(decision,'Unsaved switch guard missing');savePath=null;holdSaveChooser=true;button('保存后切换').click();
     // Observe the pending native chooser first; a stale aria-busy=false directly

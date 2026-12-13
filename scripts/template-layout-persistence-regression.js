@@ -50,6 +50,7 @@
     await ensureFontsLoaded(template.layouts.landscape.layers.map(layer=>layer.fontFamily));
     const {default:App}=await import(`/src/App.tsx?arrangement-persistence=${Date.now()}`);
     root.render(React.createElement(App));
+    await t.browseTemplates(host);
     await t.waitFor(()=>host.querySelector('.template-card-copy strong') && host.querySelector('.konvajs-content') && host.querySelectorAll('.photo-row').length===2 && !host.querySelector('[aria-label="项目管理"]').disabled,'Editor not ready');
     [...host.querySelectorAll('.template-card')].find(item=>item.textContent.includes(template.name)).click(); await t.frame();
     await selectAll();

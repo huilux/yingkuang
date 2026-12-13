@@ -18,7 +18,8 @@
     return new Promise((resolve, reject) => pending.set(args.path, { resolve, reject }));
   });
   let current;
-  function Probe({ photo }) { current = useEditorPhoto(photo); return null; }
+  const frames=[];
+  function Probe({ photo }) { current = useEditorPhoto(photo); frames.push({id:photo.id,image:current.image}); return null; }
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);
   const photo = id => ({ id, path: id, thumbnailDataUrl, width: 3200, height: 200, metadata: {} });
@@ -40,6 +41,16 @@
     pending.get('missing').reject('File unavailable');
     await waitFor(() => current.error && !current.loading);
     if (current.image?.width !== 64) throw Error('Missing original removed the usable fallback');
-    return { staleCompletionIgnored: true, noDuplicateRequests: true, visibleErrorFallback: true };
+    frames.length=0;
+    render('B'); await frame(); await frame();
+    if (!frames.length || frames.some(view=>view.id==='B' && view.image!==chosen))
+      throw Error('Cached B painted a blank or thumbnail frame');
+    if (requests.join(',') !== 'A,B,missing') throw Error('Cached B repeated its IPC request');
+    const damaged = { ...photo('recover'), thumbnailDataUrl:'data:image/png;base64,YQ==' };
+    root.render(React.createElement(Probe, {photo:damaged}));
+    await waitFor(()=>pending.has('recover'),'Broken thumbnail blocked original');
+    pending.get('recover').resolve(high);
+    await waitFor(()=>current.image?.width===3200&&!current.error,'Readable original did not recover');
+    return { damagedThumbnailRecovered:true, firstFrameCacheHit: true, staleCompletionIgnored: true, noDuplicateRequests: true, visibleErrorFallback: true };
   } finally { root.unmount(); host.remove(); clearMocks(); }
 })();

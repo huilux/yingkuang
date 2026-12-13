@@ -47,6 +47,7 @@
     try {
       await ensureFontsLoaded(template.layouts.landscape.layers.map(layer=>layer.fontFamily));
       const {default:App}=await import(`/src/App.tsx?distribution-range=${Date.now()}`);root.render(React.createElement(App));
+      await t.browseTemplates(host);
       await t.waitFor(()=>host.querySelector('.konvajs-content')&&host.querySelector('.template-card-copy strong'),'Editor not ready');
       [...host.querySelectorAll('.template-card')].find(item=>item.textContent.includes(template.name)).click();await t.frame();await select();
       button(center).click();await t.frame();

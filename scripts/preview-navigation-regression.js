@@ -10,11 +10,11 @@
   const photos=[0,1].map(i=>({id:`nav-${i}`,path:`/nav-${i}.png`,fileName:`nav-${i}.png`,width:i?800:1200,height:i?1200:800,megapixels:.96,thumbnailDataUrl:images[i],metadata:{}}));
   const design=createDefaultDocument();delete design.distributions;delete design.alignments;design.layers=[{...design.layers[0],id:'nav-text',name:'导航文字',source:'custom',customValue:'Preview 123',region:'canvas',x:.5,y:.5}];
   localStorage.setItem(key,JSON.stringify({paths:photos.map(photo=>photo.path),activePath:photos[0].path,documentsByPath:Object.fromEntries(photos.map(photo=>[photo.path,design])),cropsByPath:{[photos[1].path]:{x:.1,y:.1,width:.8,height:.7,rotation:90}},exportSettings:{directory:'/tmp/nav',range:'current'}}));
-  let fullscreen=false,exported;
+  let fullscreen=false,exported,loads=0;
   mockWindows('main');
   mockIPC((command,args)=>{
     if(command==='inspect_images_resilient')return {items:photos.filter(photo=>args.paths.includes(photo.path)),failures:[]};
-    if(command==='load_editor_photo')return images[args.path.includes('nav-1')?1:0];
+    if(command==='load_editor_photo'){loads++;return images[args.path.includes('nav-1')?1:0];}
     if(command==='list_fonts')return {fonts:[],errors:[]};
     if(command==='plugin:window|is_fullscreen')return fullscreen;
     if(command==='plugin:window|set_fullscreen'){fullscreen=args.value;return;}
@@ -37,8 +37,29 @@
     button('打开成品预览').click();await t.waitFor(dialog,'Navigation preview missing');
     let ctx=await t.context(dialog());
     t.assert(button('预览上一张').disabled,'First photo has a previous item');
-    t.assert(document.activeElement===button('关闭成品预览'),'Opening preview stole initial toolbar focus');
-    ctx.viewport.focus();
+    t.assert(document.activeElement===ctx.viewport,'Opening preview did not focus the canvas');
+    keydown(document.activeElement,' ',{code:'Space'});await t.frame();
+    t.assert(original(),'First space did not show original');keyup();await t.frame();
+    t.assert(dialog()&&!original(),'First space closed preview');
+    const fullWidth=ctx.viewport.clientWidth,initialLoads=loads;
+    keydown(ctx.viewport,'y');await t.frame();
+    await t.waitFor(()=>dialog().querySelector('.reference-photo canvas')?.width>300&&ctx.stage.width()<fullWidth*.6,'Paired proof did not fit alongside the original');
+    const left=dialog().querySelector('.reference-photo').getBoundingClientRect();
+    t.assert(left.right<=ctx.viewport.getBoundingClientRect().left+1 && dialog().querySelector('.comparison-labels').textContent.includes('成品'),'Overlapping or ambiguous comparison');
+    keydown(ctx.viewport,' ',{code:'Space'});await t.frame();
+    t.assert(original()&&!dialog().querySelector('.reference-photo'),'Space did not temporarily isolate the original');
+    keyup();await t.frame();
+    t.assert(!original()&&dialog().querySelector('.reference-photo'),'Releasing space lost paired view');
+    keydown(ctx.viewport,'y');await t.frame();
+    await t.waitFor(()=>ctx.stage.width()===fullWidth,'Leaving paired view failed to restore the viewport');
+    t.assert(document.activeElement===ctx.viewport&&loads===initialLoads,'Paired proof lost canvas focus or decoded a second original');
+    t.wheel(ctx,{deltaY:-123});await t.frame();keydown(ctx.viewport,'ArrowLeft');await t.frame();
+    const view=()=>JSON.stringify([ctx.world.x(),ctx.world.y(),ctx.world.scaleX()]);
+    const zoomed=view();keydown(ctx.viewport,'c');await t.frame();
+    t.wheel(ctx,{deltaY:180});await t.frame();const sourceView=view();keydown(ctx.viewport,'c');await t.frame();
+    t.assert(zoomed===view(),'Return from original lost proof zoom/pan');
+    keydown(ctx.viewport,'c');await t.frame();t.assert(sourceView===view(),'Original did not retain its own zoom/pan');
+    keydown(ctx.viewport,'c');await t.frame();
     keydown(document.activeElement,'PageDown');await t.waitFor(()=>filename()==='nav-1.png','PageDown did not navigate');ctx=await t.context(dialog());
     t.assert(document.activeElement===ctx.viewport,'Changing photos lost preview canvas focus');
     keydown(document.activeElement,'PageUp');await t.waitFor(()=>filename()==='nav-0.png','Continuous PageUp lost keyboard focus');

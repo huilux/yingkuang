@@ -64,6 +64,7 @@
     await t.waitFor(()=>session().projectInfo?.name==='B旅行','Clean project switch failed');
     t.assert(!host.querySelector('#project-switch-title'),'Clean saved project asked to discard edits');
     t.assert(session().documentsByPath[b].frame.paddingX===7,'Project used the modified global template');
+    await t.browseTemplates(host);
     t.assert(!host.querySelector('.project-template-snapshots')&&!host.textContent.includes('更新项目模板')&&button('更新原模板'),'Old project restored retired snapshot UI');
     t.assert(session().paths.includes(missing)&&session().documentsByPath[missing],'Missing original records were dropped');
     t.assert(localStorage.getItem(keys[1])===libraryBefore,'Project opening replaced local templates');
@@ -97,7 +98,7 @@
     await manager();button('新建空白项目').click();await t.frame();t.change(host.querySelector('[aria-label="项目名称"]'),'C新项目');await t.frame();button('创建项目').click();
     await t.waitFor(()=>session().projectInfo?.name==='C新项目'&&host.querySelector('.canvas-empty'),'Empty project was not created');
     t.assert(session().paths.length===0,'New project kept old photos');
-    openPath=a;button('添加照片').click();await t.waitFor(()=>session().paths.includes(a)&&host.querySelector('.design-canvas'),'New project photo import failed');
+    openPath=a;button('导入照片').click();await t.waitFor(()=>session().paths.includes(a)&&host.querySelector('.design-canvas'),'New project photo import failed');
     await recent('A旅行');await t.waitFor(()=>host.querySelector('#project-switch-title'),'Unnamed project switch guard missing');savePath='/projects/C.yingkuang.json';button('保存后切换').click();
     await t.waitFor(()=>session().projectInfo?.name==='A旅行','Saving new C before switch failed');
     t.assert(session().documentsByPath[a].frame.paddingX===17,'Same photo in project A used project C edits');

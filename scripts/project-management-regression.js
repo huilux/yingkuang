@@ -48,6 +48,11 @@
     t.assert(!host.querySelector('#project-switch-title'), '尚未填写新项目就触发切换');
     t.assert(session().projectInfo.name === project.name, '进入新建界面修改了当前项目');
     t.assert(document.activeElement === host.querySelector('[aria-label="项目名称"]'), '新建项目没有聚焦名称输入框');
+    const newName=host.querySelector('[aria-label="项目名称"]');
+    newName.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));
+    await t.frame();
+    t.assert(host.querySelector('[aria-label="项目名称"]')?.value==='旧项目名称草稿' && !button("创建项目"),'Esc closed the project manager or lost the pending name');
+    button("新建空白项目").click();await t.frame();
     t.change(host.querySelector('[aria-label="项目名称"]'), '放弃的新名称'); await t.frame();
     button('取消新建').click(); await t.frame();
     t.assert(host.querySelector('[aria-label="项目名称"]').value === '旧项目名称草稿', '取消新建丢失当前项目名称草稿');

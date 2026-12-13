@@ -62,6 +62,7 @@
       try {
         const {default:App}=await import(`/src/App.tsx?line-alignment=${axis}-${Date.now()}`);
         root.render(React.createElement(App));
+        await t.browseTemplates(host);
         await t.waitFor(()=>host.querySelector('.template-card-copy strong')&&host.querySelector('.konvajs-content'),'Line editor not ready');
         [...host.querySelectorAll('.template-card')].find(item=>item.textContent.includes(template.name)).click();await t.frame();
         await selectAll();
