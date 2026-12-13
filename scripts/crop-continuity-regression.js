@@ -28,11 +28,32 @@
     await t.waitFor(() => viewport() && q(".crop-photo-surface canvas").width > 0, "No crop surface");
     const start = crop();
     t.assert(find("撤销裁切调整").disabled, "Dialog opened with a spurious undo step");
-    await click(find("向右旋转90度"));
+    const plane = q(".crop-plane");
+    const animate = plane.animate;
+    let turn;
+    // Hold the real animation halfway through the turn. On software-rendered
+    // WebKit, two paint callbacks can outlast the entire transition.
+    plane.animate = function (frames, options) {
+      turn = animate.call(this, frames, options);
+      turn.pause();
+      turn.currentTime = turn.effect.getTiming().duration / 2;
+      return turn;
+    };
+    try {
+      await click(find("向右旋转90度"));
+    } finally {
+      delete plane.animate;
+    }
     t.assert(value("选区宽度") === 1280 && value("选区高度") === 1920, "Quarter turn did not swap bounds");
-    t.assert(q(".crop-plane").getAnimations().length > 0 === !reduced, "Quarter turn preference was ignored");
+    t.assert(
+      reduced ? !turn && !plane.getAnimations().length : turn?.currentTime > 0 && plane.getAnimations().includes(turn),
+      "Quarter turn preference was ignored",
+    );
     await press(viewport(), "z", { ctrlKey: true });
-    t.assert(crop() === start && !q(".crop-plane").getAnimations().length, "Undo did not interrupt a turn");
+    t.assert(
+      crop() === start && !plane.getAnimations().length && (!turn || turn.playState === "idle"),
+      "Undo did not interrupt a turn",
+    );
     await click(find("重做裁切调整"));
     t.assert(value("选区宽度") === 1280, "Local redo lost the rotated selection");
     await press(viewport(), "z", { ctrlKey: true });
