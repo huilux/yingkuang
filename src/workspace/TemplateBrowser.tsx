@@ -1,21 +1,30 @@
 import { useTemplateMotion } from "./panel-motion";
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   CaretDown,
   Check,
   Copy,
   DotsThree,
   FloppyDisk,
-  Rows,
-  Stack,
-  SquaresFour,
   GridFour,
+  MagnifyingGlass,
+  Rows,
+  SquaresFour,
+  Stack,
+  Star,
+  X,
 } from "@phosphor-icons/react";
 import { SelectControl } from "../SelectControl";
 import { TemplatePreview, TemplatePreviewRetry, TemplatePreviewScope } from "../TemplatePreview";
-import type { PhotoAsset, TemplateRecord } from "../types";
+import {
+  categoryLabel,
+  effectiveTemplateCategory,
+  filterAndSortTemplates,
+  templateCategories,
+} from "../template-organization";
+import type { PhotoAsset, TemplateCategory, TemplateRecord } from "../types";
 
-export type TemplateView = { source: "all" | "builtin" | "personal"; rows: boolean };
+export type TemplateView = { source: "all" | "favorites" | "builtin" | "personal"; rows: boolean };
 type TemplateProps = {
   view: TemplateView;
   onView: (view: TemplateView) => void;
@@ -27,6 +36,9 @@ type TemplateProps = {
   photo: PhotoAsset;
   selected: number;
   modified: boolean;
+  favorites?: readonly string[];
+  recent?: readonly string[];
+  onToggleFavorite?: (id: string) => void;
   onManage: () => void;
   onApply: (template: TemplateRecord) => void;
   onBatch: (template: TemplateRecord) => void;
@@ -229,9 +241,26 @@ function navigateTemplates(event: KeyboardEvent<HTMLDivElement>) {
 export function TemplateBrowser(props: TemplateProps) {
   const { source, rows } = props.view;
   const list = useRef<HTMLDivElement>(null);
-  const entries = props.templates.filter(
-    (template) => source === "all" || (source === "builtin") === !!template.builtIn,
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<TemplateCategory | "all">("all");
+
+  const favSet = useMemo(() => new Set(props.favorites ?? []), [props.favorites]);
+  const scope = source === "builtin" ? "official" : source;
+  const entries = useMemo(
+    () =>
+      filterAndSortTemplates(props.templates, {
+        scope,
+        category,
+        query,
+        favorites: props.favorites,
+        recent: props.recent,
+        prioritizeFavorites: source === "all",
+      }),
+    [props.templates, scope, category, query, props.favorites, props.recent, source],
   );
+
   useLayoutEffect(() => {
     const node = list.current?.querySelector<HTMLElement>(".active");
     if (!node || !list.current) return;
@@ -240,7 +269,23 @@ export function TemplateBrowser(props: TemplateProps) {
     if (card.top < bounds.top || card.bottom > bounds.bottom)
       list.current.scrollTop += card.top - bounds.top - (bounds.height - card.height) / 2;
   }, [props.activeId, source, rows]);
-  const prepare = useTemplateMotion(list, rows, source);
+
+  const filterActive = query.trim().length > 0 || category !== "all";
+  const showFilterStrip = searchOpen || filterActive || props.templates.length > 10;
+  const prepare = useTemplateMotion(list, rows, `${source}:${category}:${query}`);
+
+  function toggleSearch() {
+    if (searchOpen && filterActive) {
+      setQuery("");
+      setCategory("all");
+      setSearchOpen(false);
+      return;
+    }
+    const next = !searchOpen;
+    setSearchOpen(next);
+    if (next) requestAnimationFrame(() => searchInput.current?.focus());
+  }
+
   return (
     <TemplatePreviewScope>
       <section
@@ -259,9 +304,20 @@ export function TemplateBrowser(props: TemplateProps) {
             }}
           >
             <option value="all">全部模板</option>
+            <option value="favorites">我的收藏</option>
             <option value="builtin">官方模板</option>
             <option value="personal">我的模板</option>
           </SelectControl>
+          <button
+            className={`template-search-toggle${showFilterStrip && filterActive ? " is-active" : ""}`}
+            type="button"
+            aria-pressed={searchOpen || filterActive}
+            title={searchOpen ? "收起模板搜索" : "搜索与分类筛选"}
+            aria-label="搜索模板"
+            onClick={toggleSearch}
+          >
+            <MagnifyingGlass aria-hidden />
+          </button>
           <button
             className="template-view"
             type="button"
@@ -281,6 +337,49 @@ export function TemplateBrowser(props: TemplateProps) {
           </button>
           <TemplateMenu {...props} />
         </div>
+        {showFilterStrip && (
+          <div className="template-browser-filter">
+            <div className="template-browser-search">
+              <MagnifyingGlass aria-hidden />
+              <input
+                ref={searchInput}
+                type="search"
+                aria-label="筛选模板"
+                placeholder="搜索名称或标签…"
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (query) setQuery("");
+                    else setSearchOpen(false);
+                  }
+                }}
+              />
+              {query && (
+                <button type="button" aria-label="清空模板搜索" onClick={() => setQuery("")}>
+                  <X />
+                </button>
+              )}
+            </div>
+            <SelectControl
+              aria-label="模板风格分类"
+              value={category}
+              onChange={(event) => {
+                prepare();
+                setCategory(event.currentTarget.value as TemplateCategory | "all");
+              }}
+            >
+              <option value="all">全部风格</option>
+              {templateCategories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.label}
+                </option>
+              ))}
+            </SelectControl>
+          </div>
+        )}
         <TemplatePreviewRetry />
         <div
           className={`template-list${rows ? " template-rows" : ""}`}
@@ -290,6 +389,8 @@ export function TemplateBrowser(props: TemplateProps) {
         >
           {entries.map((template) => {
             const current = props.activeId === template.id;
+            const isFav = favSet.has(template.id);
+            const cat = effectiveTemplateCategory(template);
             const batch = () => props.onBatch(template);
             return (
               <div key={template.id} data-template-key={template.id} className="template-entry">
@@ -324,12 +425,26 @@ export function TemplateBrowser(props: TemplateProps) {
                     <strong>{template.name}</strong>
                     {rows && (
                       <small>
-                        {current && props.modified ? "已调整" : template.builtIn ? "官方模板" : "我的模板"}
+                        {current && props.modified
+                          ? "已调整"
+                          : `${template.builtIn ? "官方" : "我的"} · ${categoryLabel(cat)}`}
                       </small>
                     )}
                   </span>
                   {current && <Check weight="bold" aria-hidden />}
                 </button>
+                {props.onToggleFavorite && (
+                  <button
+                    className={`template-fav-action${isFav ? " is-favorited" : ""}`}
+                    type="button"
+                    aria-pressed={isFav}
+                    aria-label={`${isFav ? "取消收藏" : "收藏"} ${template.name}`}
+                    title={isFav ? "取消收藏" : "收藏模板"}
+                    onClick={() => props.onToggleFavorite?.(template.id)}
+                  >
+                    <Star weight={isFav ? "fill" : "regular"} aria-hidden />
+                  </button>
+                )}
                 {!!props.selected && (
                   <button
                     className="template-batch-action"
@@ -344,7 +459,29 @@ export function TemplateBrowser(props: TemplateProps) {
               </div>
             );
           })}
-          {!entries.length && <p className="field-hint">还没有个人模板。调整好照片后，点「另存为模板」。</p>}
+          {!entries.length && (
+            <div className="template-browser-empty">
+              <p className="field-hint">
+                {filterActive
+                  ? "没有匹配的模板。"
+                  : source === "favorites"
+                    ? "还没有收藏模板，点模板左上角星标即可收藏。"
+                    : "还没有个人模板。调整好照片后，点「另存为模板」。"}
+              </p>
+              {filterActive && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    setQuery("");
+                    setCategory("all");
+                  }}
+                >
+                  清除筛选
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </section>
     </TemplatePreviewScope>

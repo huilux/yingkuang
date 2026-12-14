@@ -1,17 +1,89 @@
 import { SelectControl } from "./SelectControl";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type DragEvent,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { CaretDown, Check, Copy, DownloadSimple, FloppyDisk, PencilSimple, Trash, UploadSimple, X } from "@phosphor-icons/react";
+import {
+  ArrowCounterClockwise,
+  CaretDown,
+  Check,
+  ClipboardText,
+  ClockCounterClockwise,
+  Copy,
+  DownloadSimple,
+  Export,
+  FloppyDisk,
+  GridFour,
+  MagnifyingGlass,
+  PencilSimple,
+  Plus,
+  Rows,
+  SealCheck,
+  SquaresFour,
+  Star,
+  Tag,
+  Trash,
+  UploadSimple,
+  User,
+  WarningCircle,
+  X,
+} from "@phosphor-icons/react";
 import { Modal } from "./Modal";
 import { TemplatePreview, TemplatePreviewRetry, TemplatePreviewScope } from "./TemplatePreview";
 import { builtInTemplateChanges, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import type { TemplateUpdates } from "./use-template-updates";
 import type { OverrideBases } from "./template-library";
-import { diffTemplates } from "./template-diff";
-import { maxTemplateNameLength, templateNameError, findTemplateConflict, parseTemplateBackup, serializeTemplateBackup, type ImportChoice, type ImportDecision, type TemplateBackup } from "./template-library";
-import type { TemplateChange } from "./template-diff";
-import type { PhotoAsset, TemplateRecord } from "./types";
+import { diffTemplates, type TemplateChange } from "./template-diff";
+import {
+  maxTemplateNameLength,
+  templateNameError,
+  findTemplateConflict,
+  parseTemplateBackup,
+  serializeSingleTemplateExport,
+  serializeTemplateBackup,
+  type ImportChoice,
+  type ImportDecision,
+  type TemplateBackup,
+} from "./template-library";
+import {
+  buildInspectorPreviewPhoto,
+  categoryLabel,
+  defaultTemplatePreferences,
+  effectiveTemplateCategory,
+  filterAndSortTemplates,
+  maxTemplateDescriptionLength,
+  maxTemplateTagLength,
+  maxTemplateTags,
+  normalizeTemplateTags,
+  suggestedTemplateTags,
+  templateCategories,
+  templateLayoutSummary,
+  templateUsedFonts,
+  type PreviewOrientationMode,
+  type PreviewSampleMode,
+  type TemplateManagerView,
+  type TemplatePreferences,
+  type TemplateScopeFilter,
+  type TemplateSort,
+} from "./template-organization";
+import { builtinFonts, fontSnapshot, subscribeFonts } from "./font-library";
+import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
+import "./styles/templates.css";
+
+export type TemplateMetaPatch = {
+  description?: string;
+  category?: TemplateCategory;
+  tags?: string[];
+};
 
 type Props = {
   templates: TemplateRecord[];
@@ -19,10 +91,19 @@ type Props = {
   overrideBases: OverrideBases;
   updates: TemplateUpdates;
   defaultTemplateId: string;
+  activeTemplateId?: string;
+  selectedPhotoCount?: number;
   photo?: PhotoAsset;
+  preferences?: TemplatePreferences;
+  onPreferencesChange?: (next: TemplatePreferences) => void;
+  onToggleFavorite?: (id: string) => void;
+  onApply?: (template: TemplateRecord) => void;
+  onBatch?: (template: TemplateRecord) => void;
+  onSetDefault?: (id: string) => void;
+  onUpdateMeta?: (id: string, patch: TemplateMetaPatch) => void;
   onClose: () => void;
   onRename: (id: string, name: string) => void;
-  onDuplicate: (id: string) => {id:string;name:string} | void;
+  onDuplicate: (id: string) => { id: string; name: string } | void;
   onDelete: (id: string) => void;
   onReset: (id: string) => void;
   onImport: (decisions: ImportDecision[], backupDefaultId: string, restoreDefault: boolean) => void;
@@ -30,26 +111,103 @@ type Props = {
 
 const isNative = "__TAURI_INTERNALS__" in window;
 
-function TemplateChanges({ changes,localLabel="本机当前" }: { changes: TemplateChange[];localLabel?:string }) {
+function TemplateChanges({
+  changes,
+  localLabel = "本机当前",
+  defaultOpen = false,
+}: {
+  changes: TemplateChange[];
+  localLabel?: string;
+  defaultOpen?: boolean;
+}) {
   const groups = [...new Set(changes.map((change) => change.group))];
-  return <details className="template-diff">
-    <summary>查看与原版模板的 {changes.length} 项差异</summary>
-    <div className="template-diff-content">
-      {groups.map((group) => <section key={group}>
-        <h3>{group}</h3>
-        <dl>{changes.filter((change) => change.group === group).map((change, index) => <div key={`${change.field}-${index}`} className="template-diff-field">
-          <dt>{change.field}</dt>
-          <dd><span><small>原版</small><code title={change.builtInValue}>{change.builtInValue}</code></span><span aria-hidden="true">→</span><span><small>{localLabel}</small><code title={change.localValue}>{change.localValue}</code></span></dd>
-        </div>)}</dl>
-      </section>)}
-    </div>
-  </details>;
+  return (
+    <details className="template-diff" open={defaultOpen || undefined}>
+      <summary>查看与原版模板的 {changes.length} 项差异</summary>
+      <div className="template-diff-content">
+        {groups.map((group) => (
+          <section key={group}>
+            <h3>{group}</h3>
+            <dl>
+              {changes
+                .filter((change) => change.group === group)
+                .map((change, index) => (
+                  <div key={`${change.field}-${index}`} className="template-diff-field">
+                    <dt>{change.field}</dt>
+                    <dd>
+                      <span>
+                        <small>原版</small>
+                        <code title={change.builtInValue}>{change.builtInValue}</code>
+                      </span>
+                      <span aria-hidden="true">→</span>
+                      <span>
+                        <small>{localLabel}</small>
+                        <code title={change.localValue}>{change.localValue}</code>
+                      </span>
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </details>
+  );
 }
 
-export function TemplateManager({ templates, officialCatalog, overrideBases, updates, defaultTemplateId, photo, onClose, onRename, onDuplicate, onDelete, onReset, onImport }: Props) {
+export function TemplateManager({
+  templates,
+  officialCatalog,
+  overrideBases,
+  updates,
+  defaultTemplateId,
+  activeTemplateId,
+  selectedPhotoCount = 0,
+  photo,
+  preferences,
+  onPreferencesChange,
+  onToggleFavorite,
+  onApply,
+  onBatch,
+  onSetDefault,
+  onUpdateMeta,
+  onClose,
+  onRename,
+  onDuplicate,
+  onDelete,
+  onReset,
+  onImport,
+}: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const moreMenu = useRef<HTMLDetailsElement>(null);
   const updatePanelId = useId();
+  const library = useRef<HTMLDivElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const lastEdit = useRef("");
+  const dragDepth = useRef(0);
+
+  const [localPrefs, setLocalPrefs] = useState<TemplatePreferences>(() => preferences ?? defaultTemplatePreferences());
+  const effectivePrefs = preferences ?? localPrefs;
+
+  function patchPrefs(patch: Partial<TemplatePreferences>) {
+    const next: TemplatePreferences = { ...effectivePrefs, ...patch };
+    if (onPreferencesChange) onPreferencesChange(next);
+    else setLocalPrefs(next);
+  }
+
+  function handleToggleFavorite(id: string) {
+    if (onToggleFavorite) {
+      onToggleFavorite(id);
+      return;
+    }
+    const exists = effectivePrefs.favorites.includes(id);
+    patchPrefs({
+      favorites: exists
+        ? effectivePrefs.favorites.filter((item) => item !== id)
+        : [id, ...effectivePrefs.favorites],
+    });
+  }
+
   const [showUpdates, setShowUpdates] = useState(false);
   const [backup, setBackup] = useState<TemplateBackup | null>(null);
   const [choices, setChoices] = useState<Record<number, ImportChoice | "">>({});
@@ -58,53 +216,189 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
   const [editingName, setEditingName] = useState("");
   const [pendingAction, setPendingAction] = useState<{ id: string; type: "delete" | "reset" } | null>(null);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState<"all" | "official" | "personal">("all");
+  const [notice, setNotice] = useState("");
+  const [filter, setFilter] = useState<TemplateScopeFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<TemplateCategory | "all">("all");
+  const [query, setQuery] = useState("");
   const [confirmRollback, setConfirmRollback] = useState(false);
+  const [draggingFile, setDraggingFile] = useState(false);
 
-  const library=useRef<HTMLDivElement>(null);
-  const renameInput=useRef<HTMLInputElement>(null);
-  const lastEdit=useRef("");
-  useLayoutEffect(()=>{
-    const root=library.current;
-    if(!root)return;
-    if(editingId && renameInput.current){
-      lastEdit.current=editingId;
-      renameInput.current.focus({preventScroll:true});
-      renameInput.current.select();
-      renameInput.current.closest("article")?.scrollIntoView({block:"nearest"});
-    } else if(lastEdit.current){
-      const row=root.querySelector<HTMLElement>(`[data-template-id="${CSS.escape(lastEdit.current)}"]`);
-      row?.querySelector<HTMLButtonElement>('button[title="重命名"]')?.focus({preventScroll:true});
-      lastEdit.current="";
+  const [selectedId, setSelectedId] = useState<string>(
+    () =>
+      (activeTemplateId && templates.some((item) => item.id === activeTemplateId) ? activeTemplateId : "") ||
+      (templates.some((item) => item.id === defaultTemplateId) ? defaultTemplateId : "") ||
+      templates[0]?.id ||
+      "",
+  );
+
+  const [previewOrientation, setPreviewOrientation] = useState<PreviewOrientationMode>("auto");
+  const [previewSample, setPreviewSample] = useState<PreviewSampleMode>(() => (photo ? "current" : "standard"));
+  const [descDraft, setDescDraft] = useState("");
+  const [tagDraft, setTagDraft] = useState("");
+
+  const importedFonts = useSyncExternalStore(subscribeFonts, fontSnapshot, fontSnapshot);
+  const availableFonts = useMemo(
+    () => new Set([...builtinFonts.map((font) => font.family), ...importedFonts.fonts.map((font) => font.family)]),
+    [importedFonts.fonts],
+  );
+
+  const favSet = useMemo(() => new Set(effectivePrefs.favorites), [effectivePrefs.favorites]);
+  const recentSet = useMemo(() => new Set(effectivePrefs.recent), [effectivePrefs.recent]);
+
+  const templateStatusMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        changes: TemplateChange[];
+        latest?: TemplateRecord;
+        upstream: TemplateChange[];
+        category: TemplateCategory;
+      }
+    >();
+    for (const template of templates) {
+      const changes = template.builtIn
+        ? overrideBases[template.id]
+          ? diffTemplates(overrideBases[template.id], template)
+          : builtInTemplateChanges(template, officialCatalog)
+        : [];
+      const latest = officialCatalog.templates.find((item) => item.id === template.id);
+      const upstream = overrideBases[template.id] && latest ? diffTemplates(overrideBases[template.id], latest) : [];
+      map.set(template.id, {
+        changes,
+        latest,
+        upstream,
+        category: effectiveTemplateCategory(template),
+      });
     }
-  },[editingId]);
-  function copy(id:string){
-    const result=onDuplicate(id);
-    if(!result)return;
-    // A personal copy must be reachable even from the official-only filter.
-    if(filter==="official")setFilter("personal");
-    setEditingId(result.id);setEditingName(result.name);setError("");
-  }
-  function closeMoreMenu() {
-    if (!moreMenu.current) return;
-    moreMenu.current.open = false;
-    moreMenu.current.querySelector('summary')?.focus();
-  }
+    return map;
+  }, [templates, officialCatalog, overrideBases]);
+
+  const scopeCounts = useMemo(() => {
+    let official = 0;
+    let personal = 0;
+    let favorites = 0;
+    let recent = 0;
+    for (const template of templates) {
+      if (template.builtIn) official++;
+      else personal++;
+      if (favSet.has(template.id)) favorites++;
+      if (recentSet.has(template.id)) recent++;
+    }
+    return { all: templates.length, official, personal, favorites, recent };
+  }, [templates, favSet, recentSet]);
+
+  const categoryCounts = useMemo(() => {
+    const scoped = filterAndSortTemplates(templates, {
+      scope: filter,
+      favorites: effectivePrefs.favorites,
+      recent: effectivePrefs.recent,
+    });
+    const counts: Record<string, number> = { all: scoped.length };
+    for (const cat of templateCategories) counts[cat.id] = 0;
+    for (const template of scoped) {
+      const cat = templateStatusMap.get(template.id)?.category ?? effectiveTemplateCategory(template);
+      counts[cat] = (counts[cat] ?? 0) + 1;
+    }
+    return counts;
+  }, [templates, filter, effectivePrefs.favorites, effectivePrefs.recent, templateStatusMap]);
+
+  const visibleTemplates = useMemo(
+    () =>
+      filterAndSortTemplates(templates, {
+        scope: filter,
+        category: categoryFilter,
+        query,
+        sort: effectivePrefs.managerSort,
+        favorites: effectivePrefs.favorites,
+        recent: effectivePrefs.recent,
+      }),
+    [templates, filter, categoryFilter, query, effectivePrefs.managerSort, effectivePrefs.favorites, effectivePrefs.recent],
+  );
+
+  // Keep selected template synced with available templates and active filters
+  const selectedTemplate = useMemo(() => {
+    const exact = templates.find((item) => item.id === selectedId);
+    if (exact && (!visibleTemplates.length || visibleTemplates.some((item) => item.id === exact.id))) return exact;
+    return visibleTemplates[0] ?? exact ?? templates[0];
+  }, [templates, visibleTemplates, selectedId]);
+
+  useEffect(() => {
+    if (selectedTemplate && selectedTemplate.id !== selectedId) {
+      setSelectedId(selectedTemplate.id);
+    }
+  }, [selectedTemplate, selectedId]);
+
+  useEffect(() => {
+    setDescDraft(selectedTemplate?.description ?? "");
+    setTagDraft("");
+    if (selectedTemplate) {
+      if (previewOrientation === "landscape" && !selectedTemplate.layouts.landscape) setPreviewOrientation("auto");
+      if (previewOrientation === "portrait" && !selectedTemplate.layouts.portrait) setPreviewOrientation("auto");
+    }
+  }, [selectedTemplate?.id, selectedTemplate?.description]);
+
+  useEffect(() => {
+    if (!photo && previewSample === "current") setPreviewSample("standard");
+  }, [photo, previewSample]);
+
+  useLayoutEffect(() => {
+    const root = library.current;
+    if (!root) return;
+    if (editingId && renameInput.current) {
+      lastEdit.current = editingId;
+      renameInput.current.focus({ preventScroll: true });
+      renameInput.current.select();
+      renameInput.current.closest("article")?.scrollIntoView({ block: "nearest" });
+    } else if (lastEdit.current) {
+      const row = root.querySelector<HTMLElement>(`[data-template-id="${CSS.escape(lastEdit.current)}"]`);
+      row?.querySelector<HTMLButtonElement>('button[title="重命名"]')?.focus({ preventScroll: true });
+      lastEdit.current = "";
+    }
+  }, [editingId]);
 
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && moreMenu.current?.open && !moreMenu.current.contains(event.target)) moreMenu.current.open = false;
+      if (event.target instanceof Node && moreMenu.current?.open && !moreMenu.current.contains(event.target)) {
+        moreMenu.current.open = false;
+      }
     };
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
   }, []);
+
+  function flashNotice(text: string) {
+    setNotice(text);
+    setError("");
+  }
+
+  function copy(id: string) {
+    const result = onDuplicate(id);
+    if (!result) return;
+    // A personal copy must be reachable even from official/favorites/recent filters.
+    if (filter === "official" || filter === "favorites" || filter === "recent") setFilter("personal");
+    if (categoryFilter !== "all") setCategoryFilter("all");
+    if (query) setQuery("");
+    setSelectedId(result.id);
+    setEditingId(result.id);
+    setEditingName(result.name);
+    setError("");
+    setNotice("");
+  }
+
+  function closeMoreMenu() {
+    if (!moreMenu.current) return;
+    moreMenu.current.open = false;
+    moreMenu.current.querySelector("summary")?.focus();
+  }
 
   async function openOfficialPackage() {
     setError("");
     try {
       const path = await open({ multiple: false, filters: [{ name: "映框官方模板包", extensions: ["json"] }] });
       if (typeof path === "string") await updates.importPackage(await invoke<string>("read_template_backup", { path }));
-    } catch (cause) { setError(String(cause)); }
+    } catch (cause) {
+      setError(String(cause));
+    }
   }
 
   function receiveBackup(source: string) {
@@ -112,8 +406,9 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
       const parsed = parseTemplateBackup(source);
       setBackup(parsed);
       setChoices({});
-      setRestoreDefault(true);
+      setRestoreDefault(parsed.templates.length > 1);
       setError("");
+      setNotice("");
     } catch (cause) {
       setBackup(null);
       setChoices({});
@@ -123,139 +418,1377 @@ export function TemplateManager({ templates, officialCatalog, overrideBases, upd
 
   async function openBackup() {
     setError("");
-    if (!isNative) { fileInput.current?.click(); return; }
+    if (!isNative) {
+      fileInput.current?.click();
+      return;
+    }
     try {
       const path = await open({ multiple: false, filters: [{ name: "映框模板备份", extensions: ["json"] }] });
       if (typeof path !== "string") return;
       receiveBackup(await invoke<string>("read_template_backup", { path }));
-    } catch (cause) { setError(`读取备份失败：${String(cause)}`); }
+    } catch (cause) {
+      setError(`读取备份失败：${String(cause)}`);
+    }
+  }
+
+  async function importFromClipboard() {
+    setError("");
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setError("剪贴板中没有模板 JSON 内容");
+        return;
+      }
+      receiveBackup(text);
+    } catch {
+      setError("无法读取剪贴板，请改用导入文件或拖拽 JSON 文件到窗口");
+    }
   }
 
   async function readBrowserFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
-    if (file.size > 32 * 1024 * 1024) { setError("模板备份文件超过 32 MB"); return; }
-    try { receiveBackup(await file.text()); }
-    catch (cause) { setError(`读取备份失败：${String(cause)}`); }
+    await ingestFile(file);
+  }
+
+  async function ingestFile(file: File) {
+    if (file.size > 32 * 1024 * 1024) {
+      setError("模板备份文件超过 32 MB");
+      return;
+    }
+    try {
+      receiveBackup(await file.text());
+    } catch (cause) {
+      setError(`读取备份失败：${String(cause)}`);
+    }
   }
 
   async function saveJson(content: string, fileName: string) {
     if (isNative) {
       const path = await save({ defaultPath: fileName, filters: [{ name: "JSON", extensions: ["json"] }] });
-      if (typeof path === "string") await invoke("write_template_backup", { path, content });
-    } else {
-      const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = fileName;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (typeof path === "string") {
+        await invoke("write_template_backup", { path, content });
+        return true;
+      }
+      return false;
     }
+    const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
   }
 
   async function exportBackup() {
     setError("");
     try {
-      await saveJson(serializeTemplateBackup(templates, defaultTemplateId), `映框-模板备份-${new Date().toISOString().slice(0, 10)}.json`);
-    } catch (cause) { setError(`备份失败：${String(cause)}`); }
+      const saved = await saveJson(
+        serializeTemplateBackup(templates, defaultTemplateId),
+        `映框-模板备份-${new Date().toISOString().slice(0, 10)}.json`,
+      );
+      if (saved) flashNotice(`已导出 ${templates.length} 个模板的完整备份`);
+    } catch (cause) {
+      setError(`备份失败：${String(cause)}`);
+    }
+  }
+
+  async function exportSingleTemplate(template: TemplateRecord) {
+    setError("");
+    try {
+      const safeName = template.name.replace(/[\\/:*?"<>|]/g, "-").slice(0, 48) || template.id;
+      const saved = await saveJson(serializeSingleTemplateExport(template), `${safeName}.yingkuang-template.json`);
+      if (saved) flashNotice(`已导出“${template.name}”（已移除本机照片封面与个人署名）`);
+    } catch (cause) {
+      setError(`导出模板失败：${String(cause)}`);
+    }
   }
 
   function commitRename(template: TemplateRecord) {
     const name = editingName.trim();
     const issue = templateNameError(name, templates, template.id);
-    if (issue) { setError(issue); return; }
+    if (issue) {
+      setError(issue);
+      return;
+    }
     onRename(template.id, name);
     setEditingId("");
     setError("");
+  }
+
+  function commitDescription() {
+    if (!selectedTemplate || !onUpdateMeta) return;
+    const cleaned = descDraft.trim().slice(0, maxTemplateDescriptionLength);
+    if (cleaned !== selectedTemplate.description) {
+      onUpdateMeta(selectedTemplate.id, { description: cleaned });
+    }
+  }
+
+  function addTag(raw: string) {
+    if (!selectedTemplate || !onUpdateMeta) return;
+    const clean = raw.trim().slice(0, maxTemplateTagLength);
+    if (!clean) return;
+    const current = selectedTemplate.tags ?? [];
+    if (current.length >= maxTemplateTags) {
+      setError(`每个模板最多添加 ${maxTemplateTags} 个标签`);
+      return;
+    }
+    if (current.some((item) => item.toLocaleLowerCase() === clean.toLocaleLowerCase())) {
+      setTagDraft("");
+      return;
+    }
+    onUpdateMeta(selectedTemplate.id, { tags: normalizeTemplateTags([...current, clean]) });
+    setTagDraft("");
+    setError("");
+  }
+
+  function removeTag(tag: string) {
+    if (!selectedTemplate || !onUpdateMeta) return;
+    const next = (selectedTemplate.tags ?? []).filter((item) => item !== tag);
+    onUpdateMeta(selectedTemplate.id, { tags: next });
   }
 
   function applyImport() {
     if (!backup) return;
     const decisions: ImportDecision[] = backup.templates.map((template, index) => {
       const conflict = findTemplateConflict(templates, template);
-      return { template, conflictId: conflict?.id, choice: conflict ? choices[index] as ImportChoice : "copy" };
+      return { template, conflictId: conflict?.id, choice: conflict ? (choices[index] as ImportChoice) : "copy" };
     });
-    if (decisions.some((decision) => !decision.choice)) { setError("请逐项处理同名或同 ID 的模板"); return; }
+    if (decisions.some((decision) => !decision.choice)) {
+      setError("请逐项处理同名或同 ID 的模板");
+      return;
+    }
     onImport(decisions, backup.defaultTemplateId, restoreDefault);
     setBackup(null);
     setError("");
   }
 
-  const unresolved = backup?.templates.some((template, index) => findTemplateConflict(templates, template) && !choices[index]);
-  const visibleTemplates = templates.filter(template => filter === "all" || (filter === "official" ? template.builtIn : !template.builtIn));
-  const defaultName = templates.find(template => template.id === defaultTemplateId)?.name;
+  function resolveAllConflicts(choice: ImportChoice) {
+    if (!backup) return;
+    const next: Record<number, ImportChoice> = {};
+    backup.templates.forEach((template, index) => {
+      if (findTemplateConflict(templates, template)) next[index] = choice;
+    });
+    setChoices((current) => ({ ...current, ...next }));
+    setError("");
+  }
 
-  return <TemplatePreviewScope><Modal onClose={onClose}>
-    <section className="template-manager" role="dialog" aria-modal="true" aria-labelledby="manager-title">
-      <div className="template-manager-header">
-        <div><h2 id="manager-title">模板库</h2><span>共 {templates.length} 个模板</span></div>
-        <button className="icon-button quiet" type="button" aria-label="关闭模板库" onClick={onClose}><X /></button>
-      </div>
-      <div className="template-manager-toolbar">
-        <div><span>新照片默认模板</span><strong title={defaultName}>{defaultName ?? "未设置"}</strong></div>
-        <div className="template-manager-toolbar-actions">
-          <TemplatePreviewRetry />
-          <button className="button secondary" type="button" aria-expanded={showUpdates} aria-controls={updatePanelId} onClick={() => setShowUpdates(value => !value)}>{updates.busy ? "模板更新…" : updates.candidate ? "模板更新 · 有新版" : "模板更新"}</button>
-          <details className="template-more-menu" ref={moreMenu} onBlur={event => {
-            if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-          }} onKeyDown={event => {
-            if (event.key === "Escape" && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); closeMoreMenu(); }
-          }}>
-            <summary className="button secondary">更多 <CaretDown aria-hidden="true" /></summary>
-            <div className="template-more-options">
-              <button type="button" onClick={() => { closeMoreMenu(); void openBackup(); }}><UploadSimple aria-hidden="true" />导入模板</button>
-              <button type="button" onClick={() => { closeMoreMenu(); void exportBackup(); }}><DownloadSimple aria-hidden="true" />备份模板</button>
+  function handleDragEnter(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    dragDepth.current++;
+    setDraggingFile(true);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDraggingFile(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDraggingFile(false);
+    const file = Array.from(event.dataTransfer.files).find((item) =>
+      item.name.toLocaleLowerCase().endsWith(".json") || item.type === "application/json",
+    );
+    if (!file) {
+      setError("请拖入 .json 格式的映框模板文件");
+      return;
+    }
+    void ingestFile(file);
+  }
+
+  const backupConflicts = useMemo(
+    () => (backup ? backup.templates.filter((template) => !!findTemplateConflict(templates, template)).length : 0),
+    [backup, templates],
+  );
+  const unresolved = backup?.templates.some((template, index) => findTemplateConflict(templates, template) && !choices[index]);
+  const defaultName = templates.find((template) => template.id === defaultTemplateId)?.name;
+  const viewMode: TemplateManagerView = effectivePrefs.managerView;
+  const hasActiveFilter = filter !== "all" || categoryFilter !== "all" || query.trim().length > 0;
+
+  const selectedStatus = selectedTemplate ? templateStatusMap.get(selectedTemplate.id) : undefined;
+  const selectedChanges = selectedStatus?.changes ?? [];
+  const selectedUpstream = selectedStatus?.upstream ?? [];
+  const selectedLatest = selectedStatus?.latest;
+  const selectedCategory = selectedStatus?.category ?? (selectedTemplate ? effectiveTemplateCategory(selectedTemplate) : "minimal");
+  const selectedStats = selectedTemplate ? templateLayoutSummary(selectedTemplate) : null;
+  const selectedFonts = useMemo(() => (selectedTemplate ? templateUsedFonts(selectedTemplate) : []), [selectedTemplate]);
+  const inspectorPreviewPhoto = useMemo(
+    () =>
+      selectedTemplate
+        ? buildInspectorPreviewPhoto(previewSample, previewOrientation, photo, selectedTemplate)
+        : photo,
+    [selectedTemplate, previewSample, previewOrientation, photo],
+  );
+  const availableTagSuggestions = useMemo(() => {
+    const existing = new Set((selectedTemplate?.tags ?? []).map((item) => item.toLocaleLowerCase()));
+    return suggestedTemplateTags.filter((tag) => !existing.has(tag.toLocaleLowerCase())).slice(0, 6);
+  }, [selectedTemplate?.tags]);
+
+  const scopeItems: ReadonlyArray<{ id: TemplateScopeFilter; label: string; count: number; icon: typeof SquaresFour }> = [
+    { id: "all", label: "全部", count: scopeCounts.all, icon: SquaresFour },
+    { id: "official", label: "官方模板", count: scopeCounts.official, icon: SealCheck },
+    { id: "personal", label: "我的模板", count: scopeCounts.personal, icon: User },
+    { id: "favorites", label: "我的收藏", count: scopeCounts.favorites, icon: Star },
+    { id: "recent", label: "最近使用", count: scopeCounts.recent, icon: ClockCounterClockwise },
+  ];
+
+  function selectScope(nextScope: TemplateScopeFilter) {
+    setFilter(nextScope);
+    if (library.current) library.current.scrollTop = 0;
+  }
+
+  function resetFilters() {
+    setFilter("all");
+    setCategoryFilter("all");
+    setQuery("");
+    if (library.current) library.current.scrollTop = 0;
+  }
+
+  return (
+    <TemplatePreviewScope>
+      <Modal onClose={onClose}>
+        <section
+          className="template-manager"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="manager-title"
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
+          <header className="template-manager-header">
+            <div className="template-manager-heading">
+              <h2 id="manager-title">模板库</h2>
+              <span className="template-manager-count">共 {templates.length} 个模板</span>
+              {defaultName && (
+                <span className="template-default-readout" title={`新照片默认模板：${defaultName}`}>
+                  <span>默认</span>
+                  <strong>{defaultName}</strong>
+                </span>
+              )}
             </div>
-          </details>
-        </div>
-      </div>
-      <input ref={fileInput} className="visually-hidden" type="file" aria-label="导入模板备份文件" tabIndex={-1} accept=".json,application/json" onChange={(event) => void readBrowserFile(event)} />
-      <div id={updatePanelId} className="template-update-panel" aria-label="官方模板更新" hidden={!showUpdates}>
-        <div className="template-update-heading"><div><strong>官方模板 · {updates.current.version}</strong><small>检查更新时联网，下载后可离线使用。照片与个人模板保留在本机。</small></div><button className="button secondary" type="button" disabled={!updates.native || !updates.ready || updates.busy} onClick={() => void updates.check()}>{updates.busy ? "正在处理…" : "检查更新"}</button></div>
-        <div className="template-update-actions"><button type="button" disabled={!updates.native || !updates.ready || updates.busy || !updates.canApply} onClick={() => void openOfficialPackage()}>导入官方模板包</button>{updates.previousVersion && <button type="button" disabled={updates.busy || !updates.canApply} onClick={() => setConfirmRollback(true)}>恢复上一版 · {updates.previousVersion}</button>}</div>
-        {updates.candidate && <div className="template-update-candidate"><strong>发现新版 · {updates.candidate.index.version}</strong><p>{updates.candidate.index.notes || "官方模板有更新"}</p><small>{updates.candidate.index.templateCount} 个官方模板 · {(updates.candidate.index.bytes / 1024).toFixed(1)} KB · 本机修改和已编辑照片保持不变</small><button className="button primary" type="button" disabled={updates.busy || !updates.canApply || !updates.candidate.signed.compatible} onClick={() => void updates.install()}>更新官方模板</button></div>}
-        {!updates.native && <p>在线更新与官方模板包导入在桌面版中提供。</p>}
-        {updates.message && <p role="status">{updates.message}</p>}{updates.error && <p className="template-update-error" role="alert">{updates.error}</p>}
-      </div>
-      {!showUpdates && (updates.busy || updates.message || updates.error) && <div className="template-update-feedback">
-        {updates.busy && <p role="status">正在处理模板更新…</p>}
-        {updates.message && <p role="status">{updates.message}</p>}
-        {updates.error && <p className="template-update-error" role="alert">{updates.error}</p>}
-      </div>}
-      {error && <p className="template-manager-error" role="alert">{error}</p>}
-      {backup ? <div className="template-manager-body" ref={library} data-preview-scroll>
-        <div className="template-import-heading"><strong>检查导入内容</strong><span>{backup.templates.length} 个模板 · 与现有模板重名或同 ID 时，请逐项选择处理方式</span></div>
-        <div className="template-import-list">{backup.templates.map((template, index) => {
-          const conflict = findTemplateConflict(templates, template);
-          return <div className="template-import-row" key={`${template.id}-${index}`}>
-            <TemplatePreview template={template} photo={photo} defer={backup.templates.length > 12} />
-            <div className="template-import-copy"><strong>{template.name}</strong><small>{conflict ? `与现有“${conflict.name}”冲突` : "新增模板"}</small></div>
-            {conflict ? <SelectControl aria-label={`处理 ${template.name}`} value={choices[index] ?? ""} onChange={(event) => { const choice = event.currentTarget.value as ImportChoice; setChoices((current) => ({ ...current, [index]: choice })); }}><option value="">选择处理方式</option><option value="overwrite">覆盖现有</option><option value="copy">保留副本</option><option value="skip">跳过</option></SelectControl> : <span className="template-import-new"><Check /> 新增</span>}
-          </div>;
-        })}</div>
-        <label className="template-restore-default"><input type="checkbox" checked={restoreDefault} onChange={(event) => setRestoreDefault(event.currentTarget.checked)} /><span>同时恢复备份中的新照片默认模板</span></label>
-        <div className="template-import-footer"><button className="button secondary" type="button" onClick={() => setBackup(null)}>返回模板库</button><button className="button primary" type="button" disabled={unresolved} onClick={applyImport}>确认导入</button></div>
-      </div> : <div className="template-manager-body" ref={library} data-preview-scroll><div className="template-library-toolbar"><div className="template-library-filters" role="group" aria-label="模板来源">{([["all", "全部"], ["official", "官方模板"], ["personal", "我的模板"]] as const).map(([value, label]) => <button type="button" aria-pressed={filter === value} key={value} onClick={() => {setFilter(value);if(library.current)library.current.scrollTop=0;}}>{label}</button>)}</div></div><div className="template-manager-list">{visibleTemplates.map((template) => {
-        const changes = template.builtIn ? overrideBases[template.id] ? diffTemplates(overrideBases[template.id], template) : builtInTemplateChanges(template, officialCatalog) : [];
-        const latest = officialCatalog.templates.find(item => item.id === template.id);
-        const upstream = overrideBases[template.id] && latest ? diffTemplates(overrideBases[template.id], latest) : [];
-        return <article className="template-manager-row" data-template-id={template.id} key={template.id} title={template.name}>
-        <TemplatePreview template={template} photo={photo} defer={visibleTemplates.length > 12} />
-        <div className="template-manager-copy">
-          {editingId === template.id ? <div className="template-rename"><input ref={renameInput} className="text-input" aria-label="模板名称" maxLength={maxTemplateNameLength} value={editingName} onChange={(event) => setEditingName(event.currentTarget.value)} onKeyDown={(event) => { if (event.nativeEvent.isComposing) return; if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); if(!event.repeat)commitRename(template); } if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditingId(""); } }} /><button className="icon-button" type="button" aria-label="保存名称" onClick={() => commitRename(template)}><FloppyDisk /></button></div> : <strong>{template.name}</strong>}
-          <small>{template.description}</small>
-          <span>{template.builtIn ? changes.length || overrideBases[template.id] ? `官方模板 · 本机版本${changes.length ? ` · 已修改 ${changes.length} 项` : ""}` : "官方模板" : "自定义模板"} · {template.layouts.landscape && template.layouts.portrait ? "横竖布局" : template.layouts.landscape ? "横图布局" : "竖图布局"}</span>
-          {upstream.length > 0 && <details className="template-upstream"><summary>官方新版有 {upstream.length} 项变化，本机修改已保留</summary><TemplatePreview template={latest!} photo={photo} defer={visibleTemplates.length > 12} /><TemplateChanges changes={upstream} localLabel="官方新版" /><p>使用“重置”可恢复当前官方版本。</p></details>}
-        </div>
-        <div className="template-manager-actions">
-          <div><button className="icon-button quiet" type="button" aria-label={`复制 ${template.name}`} title="复制模板" onClick={() => copy(template.id)}><Copy /></button><button className="icon-button quiet" type="button" aria-label={`重命名 ${template.name}`} title="重命名" onClick={() => { setEditingId(template.id); setEditingName(template.name); setError(""); }}><PencilSimple /></button><button className="icon-button quiet" type="button" aria-label={`${template.builtIn ? "重置" : "删除"} ${template.name}`} title={template.builtIn ? "重置内置模板" : "删除模板"} onClick={() => setPendingAction({ id: template.id, type: template.builtIn ? "reset" : "delete" })}><Trash /></button></div>
-        </div>
-        {changes.length > 0 && <TemplateChanges changes={changes} />}
-      </article>;
-      })}{!visibleTemplates.length && <p role="status">{filter === "personal" ? "还没有个人模板，可复制官方模板，或将当前样式另存为模板。" : "暂无模板。"}</p>}</div><p className="template-manager-note">官方更新保留本机修改；重置会恢复当前官方样式。完整备份用于保存你的模板库，官方模板包用于离线更新官方模板。</p></div>}
-      {confirmRollback && <Modal className="template-confirm" onClose={() => setConfirmRollback(false)}><div role="alertdialog" aria-modal="true" aria-labelledby="template-rollback-title"><strong id="template-rollback-title">恢复上一版官方模板？</strong><p>恢复到 {updates.previousVersion}，个人模板、本机修改和已编辑照片会保留。</p><div><button className="button secondary" type="button" data-modal-initial onClick={() => setConfirmRollback(false)}>取消</button><button className="button primary" type="button" onClick={() => { setConfirmRollback(false); void updates.rollback(); }}>确认恢复</button></div></div></Modal>}
-      {pendingAction && <Modal className="template-confirm" onClose={() => setPendingAction(null)}><div role="alertdialog" aria-modal="true" aria-labelledby="template-confirm-title"><strong id="template-confirm-title">{pendingAction.type === "reset" ? "重置内置模板？" : "删除自定义模板？"}</strong><p>{pendingAction.type === "reset" ? "模板会恢复项目文件中的内置样式；已套用到照片的单独调整不会改变。" : "模板将从模板库移除；已套用到照片的内容仍保留。"}</p><div><button className="button secondary" type="button" data-modal-initial onClick={() => setPendingAction(null)}>取消</button><button className="button primary" type="button" onClick={() => { pendingAction.type === "reset" ? onReset(pendingAction.id) : onDelete(pendingAction.id); setPendingAction(null); }}>确认</button></div></div></Modal>}
-    </section>
-  </Modal></TemplatePreviewScope>;
+            <div className="template-manager-toolbar-actions">
+              <TemplatePreviewRetry />
+              <button
+                className="button secondary"
+                type="button"
+                aria-expanded={showUpdates}
+                aria-controls={updatePanelId}
+                onClick={() => setShowUpdates((value) => !value)}
+              >
+                {updates.candidate && <span className="template-update-dot" aria-hidden="true" />}
+                {updates.busy ? "模板更新…" : updates.candidate ? "模板更新 · 有新版" : "模板更新"}
+              </button>
+              <details
+                className="template-more-menu"
+                ref={moreMenu}
+                onBlur={(event) => {
+                  if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+                    event.currentTarget.open = false;
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && event.currentTarget.open) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closeMoreMenu();
+                  }
+                }}
+              >
+                <summary className="button secondary">
+                  更多 <CaretDown aria-hidden="true" />
+                </summary>
+                <div className="template-more-options">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMoreMenu();
+                      void openBackup();
+                    }}
+                  >
+                    <UploadSimple aria-hidden="true" />
+                    导入模板
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMoreMenu();
+                      void importFromClipboard();
+                    }}
+                  >
+                    <ClipboardText aria-hidden="true" />
+                    从剪贴板导入
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMoreMenu();
+                      void exportBackup();
+                    }}
+                  >
+                    <DownloadSimple aria-hidden="true" />
+                    备份模板
+                  </button>
+                </div>
+              </details>
+              <button className="icon-button quiet" type="button" aria-label="关闭模板库" onClick={onClose}>
+                <X />
+              </button>
+            </div>
+          </header>
+
+          <input
+            ref={fileInput}
+            className="visually-hidden"
+            type="file"
+            aria-label="导入模板备份文件"
+            tabIndex={-1}
+            accept=".json,application/json"
+            onChange={(event) => void readBrowserFile(event)}
+          />
+
+          <div id={updatePanelId} className="template-update-panel" aria-label="官方模板更新" hidden={!showUpdates}>
+            <div className="template-update-heading">
+              <div>
+                <strong>官方模板源 · {updates.current.version}</strong>
+                <small>检查更新时联网，下载后可离线使用。照片与个人模板始终保留在本机。</small>
+              </div>
+              <button
+                className="button secondary"
+                type="button"
+                disabled={!updates.native || !updates.ready || updates.busy}
+                onClick={() => void updates.check()}
+              >
+                {updates.busy ? "正在处理…" : "检查更新"}
+              </button>
+            </div>
+            <div className="template-update-actions">
+              <button
+                type="button"
+                disabled={!updates.native || !updates.ready || updates.busy || !updates.canApply}
+                onClick={() => void openOfficialPackage()}
+              >
+                导入官方模板包
+              </button>
+              {updates.previousVersion && (
+                <button
+                  type="button"
+                  disabled={updates.busy || !updates.canApply}
+                  onClick={() => setConfirmRollback(true)}
+                >
+                  恢复上一版 · {updates.previousVersion}
+                </button>
+              )}
+            </div>
+            {updates.candidate && (
+              <div className="template-update-candidate">
+                <strong>发现新版 · {updates.candidate.index.version}</strong>
+                <p>{updates.candidate.index.notes || "官方模板有更新"}</p>
+                <small>
+                  {updates.candidate.index.templateCount} 个官方模板 · {(updates.candidate.index.bytes / 1024).toFixed(1)} KB · 本机修改和已编辑照片保持不变
+                </small>
+                <button
+                  className="button primary"
+                  type="button"
+                  disabled={updates.busy || !updates.canApply || !updates.candidate.signed.compatible}
+                  onClick={() => void updates.install()}
+                >
+                  更新官方模板
+                </button>
+              </div>
+            )}
+            {!updates.native && <p>在线更新与官方模板包导入在桌面版中提供。</p>}
+            {updates.message && <p role="status">{updates.message}</p>}
+            {updates.error && (
+              <p className="template-update-error" role="alert">
+                {updates.error}
+              </p>
+            )}
+          </div>
+
+          {!showUpdates && (updates.busy || updates.message || updates.error) && (
+            <div className="template-update-feedback">
+              {updates.busy && <p role="status">正在处理模板更新…</p>}
+              {updates.message && <p role="status">{updates.message}</p>}
+              {updates.error && (
+                <p className="template-update-error" role="alert">
+                  {updates.error}
+                </p>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <p className="template-manager-error" role="alert">
+              {error}
+            </p>
+          )}
+          {!error && notice && (
+            <p className="template-manager-toast" role="status">
+              {notice}
+            </p>
+          )}
+
+          {backup ? (
+            <div className="template-import-view">
+              <div className="template-import-header">
+                <div className="template-import-heading">
+                  <strong>检查导入内容</strong>
+                  <span>
+                    {backup.templates.length} 个模板
+                    {backupConflicts > 0 ? ` · 其中 ${backupConflicts} 个与现有模板重名或同 ID` : " · 无冲突，可直接导入"}
+                  </span>
+                </div>
+                {backupConflicts > 0 && (
+                  <div className="template-import-batch-actions" role="group" aria-label="批量处理冲突">
+                    <button className="button secondary" type="button" onClick={() => resolveAllConflicts("copy")}>
+                      冲突全留副本
+                    </button>
+                    <button className="button secondary" type="button" onClick={() => resolveAllConflicts("skip")}>
+                      冲突全跳过
+                    </button>
+                    <button className="button secondary" type="button" onClick={() => resolveAllConflicts("overwrite")}>
+                      冲突全覆盖
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="template-import-body" ref={library} data-preview-scroll>
+                <div className="template-import-list">
+                  {backup.templates.map((template, index) => {
+                    const conflict = findTemplateConflict(templates, template);
+                    return (
+                      <div className="template-import-row" key={`${template.id}-${index}`}>
+                        <TemplatePreview template={template} photo={photo} defer={backup.templates.length > 12} />
+                        <div className="template-import-copy">
+                          <strong>{template.name}</strong>
+                          <small>{conflict ? `与现有“${conflict.name}”冲突` : "新增模板"}</small>
+                        </div>
+                        {conflict ? (
+                          <SelectControl
+                            aria-label={`处理 ${template.name}`}
+                            value={choices[index] ?? ""}
+                            onChange={(event) => {
+                              const choice = event.currentTarget.value as ImportChoice;
+                              setChoices((current) => ({ ...current, [index]: choice }));
+                            }}
+                          >
+                            <option value="">选择处理方式</option>
+                            <option value="overwrite">覆盖现有</option>
+                            <option value="copy">保留副本</option>
+                            <option value="skip">跳过</option>
+                          </SelectControl>
+                        ) : (
+                          <span className="template-import-new">
+                            <Check /> 新增
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <label className="template-restore-default">
+                  <input
+                    type="checkbox"
+                    checked={restoreDefault}
+                    onChange={(event) => setRestoreDefault(event.currentTarget.checked)}
+                  />
+                  <span>同时恢复备份中的新照片默认模板</span>
+                </label>
+              </div>
+              <footer className="template-import-footer">
+                <div>
+                  <button className="button secondary" type="button" onClick={() => setBackup(null)}>
+                    返回模板库
+                  </button>
+                  <button className="button primary" type="button" disabled={unresolved} onClick={applyImport}>
+                    确认导入
+                  </button>
+                </div>
+              </footer>
+            </div>
+          ) : (
+            <div className="template-manager-workspace">
+              <aside className="template-nav" aria-label="模板分类与来源">
+                <div className="template-nav-scroll">
+                  <div className="template-nav-group" role="group" aria-label="模板来源">
+                    <h3 className="template-nav-label">视图与来源</h3>
+                    {scopeItems.map(({ id, label, count, icon: Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`template-nav-item${count === 0 && id !== "all" ? " is-empty" : ""}`}
+                        aria-pressed={filter === id}
+                        onClick={() => selectScope(id)}
+                      >
+                        <Icon aria-hidden="true" />
+                        <span>{label}</span>
+                        <span className="template-nav-count">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="template-nav-group" role="group" aria-label="风格分类">
+                    <h3 className="template-nav-label">风格分类</h3>
+                    <button
+                      type="button"
+                      className="template-nav-item"
+                      aria-pressed={categoryFilter === "all"}
+                      onClick={() => setCategoryFilter("all")}
+                    >
+                      <Tag aria-hidden="true" />
+                      <span>全部风格</span>
+                      <span className="template-nav-count">{categoryCounts.all ?? 0}</span>
+                    </button>
+                    {templateCategories.map((cat) => {
+                      const count = categoryCounts[cat.id] ?? 0;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          className={`template-nav-item${count === 0 ? " is-empty" : ""}`}
+                          aria-pressed={categoryFilter === cat.id}
+                          onClick={() => setCategoryFilter(cat.id)}
+                        >
+                          <Tag aria-hidden="true" />
+                          <span>{cat.label}</span>
+                          <span className="template-nav-count">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="template-nav-footer">
+                  <button
+                    type="button"
+                    className="template-source-summary"
+                    onClick={() => setShowUpdates((value) => !value)}
+                  >
+                    <span>
+                      <strong>官方源</strong>
+                      <small>{updates.candidate ? `有新版 ${updates.candidate.index.version}` : updates.current.version}</small>
+                    </span>
+                    {updates.candidate && <span className="template-update-dot" aria-hidden="true" />}
+                  </button>
+                </div>
+              </aside>
+
+              <section className="template-gallery-pane" aria-label="模板列表">
+                <div className="template-gallery-toolbar">
+                  <div className="template-search-field">
+                    <MagnifyingGlass aria-hidden="true" />
+                    <input
+                      type="search"
+                      data-modal-initial
+                      aria-label="搜索模板"
+                      placeholder="搜索名称、说明、标签或字体…"
+                      value={query}
+                      onChange={(event) => setQuery(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape" && query) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setQuery("");
+                        }
+                      }}
+                    />
+                    {query && (
+                      <button
+                        type="button"
+                        className="template-search-clear"
+                        aria-label="清空搜索"
+                        onClick={() => setQuery("")}
+                      >
+                        <X />
+                      </button>
+                    )}
+                  </div>
+                  <div className="template-gallery-controls">
+                    <SelectControl
+                      aria-label="排序方式"
+                      value={effectivePrefs.managerSort}
+                      onChange={(event) => patchPrefs({ managerSort: event.currentTarget.value as TemplateSort })}
+                    >
+                      <option value="default">默认排序</option>
+                      <option value="recent">最近使用</option>
+                      <option value="updated">最近修改</option>
+                      <option value="name">按名称</option>
+                    </SelectControl>
+                    <div className="template-view-toggle" role="group" aria-label="浏览视图">
+                      <button
+                        type="button"
+                        aria-label="网格视图"
+                        title="网格视图"
+                        aria-pressed={viewMode === "grid"}
+                        onClick={() => patchPrefs({ managerView: "grid" })}
+                      >
+                        <GridFour aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="列表视图"
+                        title="列表视图"
+                        aria-pressed={viewMode === "list"}
+                        onClick={() => patchPrefs({ managerView: "list" })}
+                      >
+                        <Rows aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="template-manager-body" ref={library} data-preview-scroll>
+                  {hasActiveFilter && (
+                    <div className="template-filter-bar">
+                      <span>
+                        显示 {visibleTemplates.length} / {templates.length} 个模板
+                        {categoryFilter !== "all" ? ` · ${categoryLabel(categoryFilter)}` : ""}
+                        {query.trim() ? ` · “${query.trim()}”` : ""}
+                      </span>
+                      <button type="button" onClick={resetFilters}>
+                        重置筛选
+                      </button>
+                    </div>
+                  )}
+
+                  {visibleTemplates.length > 0 ? (
+                    <div className={`template-manager-list ${viewMode === "grid" ? "is-grid" : "is-list"}`}>
+                      {visibleTemplates.map((template) => {
+                        const status = templateStatusMap.get(template.id);
+                        const changes = status?.changes ?? [];
+                        const upstream = status?.upstream ?? [];
+                        const cat = status?.category ?? effectiveTemplateCategory(template);
+                        const isSelected = selectedTemplate?.id === template.id;
+                        const isDefault = template.id === defaultTemplateId;
+                        const isFav = favSet.has(template.id);
+                        const isEditing = editingId === template.id;
+                        const layoutBrief =
+                          template.layouts.landscape && template.layouts.portrait
+                            ? "横竖"
+                            : template.layouts.landscape
+                              ? "横图"
+                              : "竖图";
+
+                        if (viewMode === "grid") {
+                          return (
+                            <article
+                              className={`template-manager-row template-gallery-card${isSelected ? " is-selected" : ""}`}
+                              data-template-id={template.id}
+                              key={template.id}
+                              title={template.name}
+                            >
+                              <div
+                                className="template-card-stage"
+                                onClick={() => setSelectedId(template.id)}
+                                onDoubleClick={() => {
+                                  if (photo && onApply) {
+                                    onApply(template);
+                                    onClose();
+                                  }
+                                }}
+                              >
+                                <TemplatePreview
+                                  template={template}
+                                  photo={photo}
+                                  maxSize={440}
+                                  defer={visibleTemplates.length > 12}
+                                />
+                                <div className="template-card-badges">
+                                  {isDefault && <span className="template-badge is-accent">默认</span>}
+                                  {upstream.length > 0 && <span className="template-badge is-accent">有新版</span>}
+                                  {template.builtIn && (changes.length > 0 || overrideBases[template.id]) && (
+                                    <span className="template-badge is-warning">已修改</span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="template-card-fav"
+                                  aria-pressed={isFav}
+                                  aria-label={`${isFav ? "取消收藏" : "收藏"} ${template.name}`}
+                                  title={isFav ? "取消收藏" : "收藏模板"}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handleToggleFavorite(template.id);
+                                  }}
+                                >
+                                  <Star weight={isFav ? "fill" : "regular"} aria-hidden="true" />
+                                </button>
+                              </div>
+                              <div className="template-card-footer">
+                                <div className="template-card-title-row">
+                                  {isEditing ? (
+                                    <div className="template-rename">
+                                      <input
+                                        ref={renameInput}
+                                        className="text-input"
+                                        aria-label="模板名称"
+                                        maxLength={maxTemplateNameLength}
+                                        value={editingName}
+                                        onChange={(event) => setEditingName(event.currentTarget.value)}
+                                        onKeyDown={(event) => {
+                                          if (event.nativeEvent.isComposing) return;
+                                          if (event.key === "Enter") {
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            if (!event.repeat) commitRename(template);
+                                          }
+                                          if (event.key === "Escape") {
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            setEditingId("");
+                                          }
+                                        }}
+                                      />
+                                      <button
+                                        className="icon-button"
+                                        type="button"
+                                        aria-label="保存名称"
+                                        onClick={() => commitRename(template)}
+                                      >
+                                        <FloppyDisk />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="template-card template-card-select-btn"
+                                        onClick={() => setSelectedId(template.id)}
+                                        onDoubleClick={() => {
+                                          if (photo && onApply) {
+                                            onApply(template);
+                                            onClose();
+                                          }
+                                        }}
+                                      >
+                                        {template.name}
+                                      </button>
+                                      <div className="template-card-quick-actions">
+                                        <button
+                                          className="icon-button quiet"
+                                          type="button"
+                                          aria-label={`复制 ${template.name}`}
+                                          title="复制模板"
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            copy(template.id);
+                                          }}
+                                        >
+                                          <Copy />
+                                        </button>
+                                        <button
+                                          className="icon-button quiet"
+                                          type="button"
+                                          aria-label={`重命名 ${template.name}`}
+                                          title="重命名"
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            setSelectedId(template.id);
+                                            setEditingId(template.id);
+                                            setEditingName(template.name);
+                                            setError("");
+                                          }}
+                                        >
+                                          <PencilSimple />
+                                        </button>
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                                <span className="template-card-sub">
+                                  {template.builtIn ? "官方模板" : "自定义模板"} · {categoryLabel(cat)} · {layoutBrief}
+                                </span>
+                                {!!template.tags?.length && (
+                                  <div className="template-card-tags">
+                                    {template.tags.slice(0, 3).map((tag) => (
+                                      <span key={tag} className="template-tag-chip">
+                                        {tag}
+                                      </span>
+                                    ))}
+                                    {template.tags.length > 3 && (
+                                      <span className="template-tag-chip">+{template.tags.length - 3}</span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        }
+
+                        return (
+                          <article
+                            className={`template-manager-row${isSelected ? " is-selected" : ""}`}
+                            data-template-id={template.id}
+                            key={template.id}
+                            title={template.name}
+                            onClick={() => setSelectedId(template.id)}
+                          >
+                            <div className="template-list-thumb">
+                              <TemplatePreview
+                                template={template}
+                                photo={photo}
+                                maxSize={320}
+                                defer={visibleTemplates.length > 12}
+                              />
+                            </div>
+                            <div className="template-manager-copy">
+                              {isEditing ? (
+                                <div className="template-rename" onClick={(event) => event.stopPropagation()}>
+                                  <input
+                                    ref={renameInput}
+                                    className="text-input"
+                                    aria-label="模板名称"
+                                    maxLength={maxTemplateNameLength}
+                                    value={editingName}
+                                    onChange={(event) => setEditingName(event.currentTarget.value)}
+                                    onKeyDown={(event) => {
+                                      if (event.nativeEvent.isComposing) return;
+                                      if (event.key === "Enter") {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        if (!event.repeat) commitRename(template);
+                                      }
+                                      if (event.key === "Escape") {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        setEditingId("");
+                                      }
+                                    }}
+                                  />
+                                  <button
+                                    className="icon-button"
+                                    type="button"
+                                    aria-label="保存名称"
+                                    onClick={() => commitRename(template)}
+                                  >
+                                    <FloppyDisk />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="template-list-title">
+                                  <strong>{template.name}</strong>
+                                  {isDefault && <span className="template-inline-pill">默认</span>}
+                                  {upstream.length > 0 && <span className="template-inline-pill">有新版</span>}
+                                  {template.builtIn && (changes.length > 0 || overrideBases[template.id]) && (
+                                    <span className="template-inline-pill is-warning">已修改</span>
+                                  )}
+                                </div>
+                              )}
+                              <small>{template.description || "暂无模板说明"}</small>
+                              <span>
+                                {template.builtIn ? "官方模板" : "自定义模板"} · {categoryLabel(cat)} ·{" "}
+                                {template.layouts.landscape && template.layouts.portrait
+                                  ? "横竖布局"
+                                  : template.layouts.landscape
+                                    ? "横图布局"
+                                    : "竖图布局"}
+                              </span>
+                            </div>
+                            <div className="template-manager-actions" onClick={(event) => event.stopPropagation()}>
+                              <button
+                                className={`icon-button quiet${isFav ? " is-favorited" : ""}`}
+                                type="button"
+                                aria-pressed={isFav}
+                                aria-label={`${isFav ? "取消收藏" : "收藏"} ${template.name}`}
+                                title={isFav ? "取消收藏" : "收藏模板"}
+                                onClick={() => handleToggleFavorite(template.id)}
+                              >
+                                <Star weight={isFav ? "fill" : "regular"} />
+                              </button>
+                              <button
+                                className="icon-button quiet"
+                                type="button"
+                                aria-label={`复制 ${template.name}`}
+                                title="复制模板"
+                                onClick={() => copy(template.id)}
+                              >
+                                <Copy />
+                              </button>
+                              <button
+                                className="icon-button quiet"
+                                type="button"
+                                aria-label={`重命名 ${template.name}`}
+                                title="重命名"
+                                onClick={() => {
+                                  setSelectedId(template.id);
+                                  setEditingId(template.id);
+                                  setEditingName(template.name);
+                                  setError("");
+                                }}
+                              >
+                                <PencilSimple />
+                              </button>
+                              <button
+                                className="icon-button quiet"
+                                type="button"
+                                aria-label={`${template.builtIn ? "重置" : "删除"} ${template.name}`}
+                                title={template.builtIn ? "重置内置模板" : "删除模板"}
+                                onClick={() =>
+                                  setPendingAction({ id: template.id, type: template.builtIn ? "reset" : "delete" })
+                                }
+                              >
+                                {template.builtIn ? <ArrowCounterClockwise /> : <Trash />}
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="template-empty-state" role="status">
+                      <SquaresFour aria-hidden="true" />
+                      <p>
+                        {query.trim() || categoryFilter !== "all"
+                          ? "没有符合当前筛选条件的模板。"
+                          : filter === "favorites"
+                            ? "还没有收藏模板，点击任意模板卡片右上角的星标即可收藏。"
+                            : filter === "recent"
+                              ? "暂无最近使用记录，套用模板后会自动出现在这里。"
+                              : filter === "personal"
+                                ? "还没有个人模板，可复制官方模板，或将当前样式另存为模板。"
+                                : "暂无模板。"}
+                      </p>
+                      {hasActiveFilter && (
+                        <button type="button" className="button secondary" onClick={resetFilters}>
+                          查看全部模板
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <p className="template-manager-note">
+                    支持将 .json 模板文件直接拖入窗口导入；官方更新自动保留本机修改与个人模板。
+                  </p>
+                </div>
+              </section>
+
+              <aside className="template-detail-pane" aria-label="模板详情与预览">
+                {selectedTemplate ? (
+                  <div className="template-detail-scroll">
+                    <div className="template-detail-header">
+                      <div className="template-detail-title-row">
+                        <h3>{selectedTemplate.name}</h3>
+                        <button
+                          type="button"
+                          className={`icon-button quiet${favSet.has(selectedTemplate.id) ? " is-favorited" : ""}`}
+                          aria-pressed={favSet.has(selectedTemplate.id)}
+                          aria-label={favSet.has(selectedTemplate.id) ? "取消收藏当前模板" : "收藏当前模板"}
+                          title={favSet.has(selectedTemplate.id) ? "取消收藏" : "收藏模板"}
+                          onClick={() => handleToggleFavorite(selectedTemplate.id)}
+                        >
+                          <Star weight={favSet.has(selectedTemplate.id) ? "fill" : "regular"} />
+                        </button>
+                      </div>
+                      <div className="template-detail-badges">
+                        <span className="template-tag-chip">
+                          {selectedTemplate.builtIn ? "官方模板" : "自定义模板"}
+                        </span>
+                        <span className="template-tag-chip">{categoryLabel(selectedCategory)}</span>
+                        {selectedTemplate.id === defaultTemplateId && (
+                          <span className="template-inline-pill">新照片默认</span>
+                        )}
+                        {selectedTemplate.id === activeTemplateId && (
+                          <span className="template-inline-pill">当前使用</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="template-detail-stage">
+                      <div className="template-detail-canvas">
+                        <TemplatePreview
+                          template={selectedTemplate}
+                          photo={inspectorPreviewPhoto}
+                          orientation={previewOrientation}
+                          maxSize={720}
+                        />
+                      </div>
+                      <div className="template-preview-controls">
+                        <div className="template-orient-toggle" role="group" aria-label="预览方向">
+                          <button
+                            type="button"
+                            aria-pressed={previewOrientation === "auto"}
+                            onClick={() => setPreviewOrientation("auto")}
+                          >
+                            自动
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={previewOrientation === "landscape"}
+                            disabled={!selectedTemplate.layouts.landscape}
+                            title={selectedTemplate.layouts.landscape ? "预览横图布局" : "该模板暂未配置横图布局"}
+                            onClick={() => setPreviewOrientation("landscape")}
+                          >
+                            横图
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={previewOrientation === "portrait"}
+                            disabled={!selectedTemplate.layouts.portrait}
+                            title={selectedTemplate.layouts.portrait ? "预览竖图布局" : "该模板暂未配置竖图布局"}
+                            onClick={() => setPreviewOrientation("portrait")}
+                          >
+                            竖图
+                          </button>
+                        </div>
+                        <SelectControl
+                          aria-label="预览样片"
+                          value={previewSample}
+                          onChange={(event) => setPreviewSample(event.currentTarget.value as PreviewSampleMode)}
+                        >
+                          {photo && <option value="current">当前照片</option>}
+                          <option value="standard">标准样片</option>
+                          <option value="dark">暗景样片</option>
+                          <option value="no-exif">无 EXIF</option>
+                        </SelectControl>
+                      </div>
+                    </div>
+
+                    <div className="template-detail-actions">
+                      {photo && onApply && (
+                        <div className="template-detail-apply-row">
+                          <button
+                            className="button primary"
+                            type="button"
+                            onClick={() => {
+                              onApply(selectedTemplate);
+                              onClose();
+                            }}
+                          >
+                            套用到当前照片
+                          </button>
+                          {selectedPhotoCount > 0 && onBatch && (
+                            <button
+                              className="button secondary"
+                              type="button"
+                              onClick={() => {
+                                onBatch(selectedTemplate);
+                                onClose();
+                              }}
+                            >
+                              套用到已勾选 {selectedPhotoCount} 张
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="template-detail-util-grid">
+                        {onSetDefault && (
+                          <button
+                            className="button secondary"
+                            type="button"
+                            disabled={selectedTemplate.id === defaultTemplateId}
+                            onClick={() => {
+                              onSetDefault(selectedTemplate.id);
+                              flashNotice(`已将“${selectedTemplate.name}”设为新照片默认模板`);
+                            }}
+                          >
+                            <Check aria-hidden="true" />
+                            {selectedTemplate.id === defaultTemplateId ? "已为默认" : "设为默认"}
+                          </button>
+                        )}
+                        <button
+                          className="button secondary"
+                          type="button"
+                          onClick={() => copy(selectedTemplate.id)}
+                        >
+                          <Copy aria-hidden="true" />
+                          复制副本
+                        </button>
+                        <button
+                          className="button secondary"
+                          type="button"
+                          onClick={() => void exportSingleTemplate(selectedTemplate)}
+                        >
+                          <Export aria-hidden="true" />
+                          导出模板
+                        </button>
+                        <button
+                          className={`button secondary${selectedTemplate.builtIn ? "" : " is-danger"}`}
+                          type="button"
+                          aria-label={`${selectedTemplate.builtIn ? "重置" : "删除"} ${selectedTemplate.name}`}
+                          onClick={() =>
+                            setPendingAction({
+                              id: selectedTemplate.id,
+                              type: selectedTemplate.builtIn ? "reset" : "delete",
+                            })
+                          }
+                        >
+                          {selectedTemplate.builtIn ? (
+                            <ArrowCounterClockwise aria-hidden="true" />
+                          ) : (
+                            <Trash aria-hidden="true" />
+                          )}
+                          {selectedTemplate.builtIn ? "重置原版" : "删除模板"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {selectedUpstream.length > 0 && selectedLatest && (
+                      <details className="template-upstream" open>
+                        <summary>官方新版有 {selectedUpstream.length} 项变化，本机修改已保留</summary>
+                        <TemplatePreview template={selectedLatest} photo={photo} />
+                        <TemplateChanges changes={selectedUpstream} localLabel="官方新版" />
+                        <p>点击上方“重置原版”可切换为最新官方样式。</p>
+                      </details>
+                    )}
+
+                    {selectedChanges.length > 0 && (
+                      <div className="template-detail-section">
+                        <h4>本机修改记录</h4>
+                        <TemplateChanges changes={selectedChanges} />
+                      </div>
+                    )}
+
+                    {selectedStats && (
+                      <div className="template-detail-section">
+                        <h4>排版规格</h4>
+                        <dl className="template-specs-grid">
+                          <div>
+                            <dt>方向支持</dt>
+                            <dd>{selectedStats.orientations}</dd>
+                          </div>
+                          <div>
+                            <dt>相框类型</dt>
+                            <dd>{selectedStats.frameLabel}</dd>
+                          </div>
+                          <div>
+                            <dt>可见水印</dt>
+                            <dd>{selectedStats.visibleLayers} 个图层</dd>
+                          </div>
+                          <div>
+                            <dt>画布比例</dt>
+                            <dd>{selectedStats.hasRatio ? "固定比例" : "跟随照片"}</dd>
+                          </div>
+                        </dl>
+                      </div>
+                    )}
+
+                    <div className="template-detail-section">
+                      <h4>信息与分类</h4>
+                      {onUpdateMeta ? (
+                        <>
+                          <label className="template-meta-field">
+                            <span>风格分类</span>
+                            <SelectControl
+                              aria-label="模板风格分类"
+                              value={selectedCategory}
+                              onChange={(event) =>
+                                onUpdateMeta(selectedTemplate.id, {
+                                  category: event.currentTarget.value as TemplateCategory,
+                                })
+                              }
+                            >
+                              {templateCategories.map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.label}
+                                </option>
+                              ))}
+                            </SelectControl>
+                          </label>
+                          <label className="template-meta-field">
+                            <span>模板说明</span>
+                            <textarea
+                              className="template-desc-input"
+                              aria-label="模板说明"
+                              maxLength={maxTemplateDescriptionLength}
+                              placeholder="添加适用场景或视觉特点…"
+                              value={descDraft}
+                              onChange={(event) => setDescDraft(event.currentTarget.value)}
+                              onBlur={commitDescription}
+                              onKeyDown={(event) => {
+                                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                                  event.preventDefault();
+                                  commitDescription();
+                                }
+                              }}
+                            />
+                          </label>
+                        </>
+                      ) : (
+                        <p className="template-card-sub">{selectedTemplate.description || "暂无模板说明"}</p>
+                      )}
+                    </div>
+
+                    <div className="template-detail-section">
+                      <h4>标签</h4>
+                      {!!selectedTemplate.tags?.length && (
+                        <div className="template-tags-list">
+                          {selectedTemplate.tags.map((tag) => (
+                            <span key={tag} className="template-tag-editable">
+                              <span>{tag}</span>
+                              {onUpdateMeta && (
+                                <button
+                                  type="button"
+                                  aria-label={`移除标签 ${tag}`}
+                                  onClick={() => removeTag(tag)}
+                                >
+                                  <X />
+                                </button>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {onUpdateMeta && (
+                        <>
+                          <div className="template-tag-input-row">
+                            <input
+                              type="text"
+                              className="text-input"
+                              aria-label="添加模板标签"
+                              maxLength={maxTemplateTagLength}
+                              placeholder="输入标签后回车添加"
+                              value={tagDraft}
+                              onChange={(event) => setTagDraft(event.currentTarget.value)}
+                              onKeyDown={(event) => {
+                                if (event.nativeEvent.isComposing) return;
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  addTag(tagDraft);
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="button secondary"
+                              disabled={!tagDraft.trim()}
+                              onClick={() => addTag(tagDraft)}
+                            >
+                              <Plus aria-hidden="true" />
+                              添加
+                            </button>
+                          </div>
+                          {availableTagSuggestions.length > 0 && (
+                            <div className="template-tag-suggestions" aria-label="推荐标签">
+                              {availableTagSuggestions.map((tag) => (
+                                <button key={tag} type="button" onClick={() => addTag(tag)}>
+                                  + {tag}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {selectedFonts.length > 0 && (
+                      <div className="template-detail-section">
+                        <h4>依赖字体</h4>
+                        <div className="template-font-list">
+                          {selectedFonts.map((font) => {
+                            const missing = font.startsWith("YingkuangFont") && !availableFonts.has(font);
+                            return (
+                              <span
+                                key={font}
+                                className={`template-font-pill${missing ? " is-missing" : ""}`}
+                                title={missing ? "缺少自定义字体，请在水印面板重新导入原字体文件" : font}
+                              >
+                                {missing && <WarningCircle aria-hidden="true" />}
+                                {missing ? "缺少自定义字体" : font}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="template-empty-state">
+                    <p>选择左侧模板查看大尺寸预览与详细设置。</p>
+                  </div>
+                )}
+              </aside>
+            </div>
+          )}
+
+          {draggingFile && (
+            <div className="template-drop-overlay" role="status">
+              <div>
+                <UploadSimple aria-hidden="true" />
+                <strong>松开导入模板文件</strong>
+                <span>支持映框模板备份与单模板分享 JSON</span>
+              </div>
+            </div>
+          )}
+
+          {confirmRollback && (
+            <Modal className="template-confirm" onClose={() => setConfirmRollback(false)}>
+              <div role="alertdialog" aria-modal="true" aria-labelledby="template-rollback-title">
+                <strong id="template-rollback-title">恢复上一版官方模板？</strong>
+                <p>恢复到 {updates.previousVersion}，个人模板、本机修改和已编辑照片会保留。</p>
+                <div>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    data-modal-initial
+                    onClick={() => setConfirmRollback(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    className="button primary"
+                    type="button"
+                    onClick={() => {
+                      setConfirmRollback(false);
+                      void updates.rollback();
+                    }}
+                  >
+                    确认恢复
+                  </button>
+                </div>
+              </div>
+            </Modal>
+          )}
+
+          {pendingAction && (
+            <Modal className="template-confirm" onClose={() => setPendingAction(null)}>
+              <div role="alertdialog" aria-modal="true" aria-labelledby="template-confirm-title">
+                <strong id="template-confirm-title">
+                  {pendingAction.type === "reset" ? "重置内置模板？" : "删除自定义模板？"}
+                </strong>
+                <p>
+                  {pendingAction.type === "reset"
+                    ? "模板会恢复官方原版样式；已套用到照片的单独调整不会改变。"
+                    : "模板将从模板库移除；已套用到照片的内容仍保留。"}
+                </p>
+                <div>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    data-modal-initial
+                    onClick={() => setPendingAction(null)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    className="button primary"
+                    type="button"
+                    onClick={() => {
+                      if (pendingAction.type === "reset") onReset(pendingAction.id);
+                      else onDelete(pendingAction.id);
+                      setPendingAction(null);
+                    }}
+                  >
+                    确认
+                  </button>
+                </div>
+              </div>
+            </Modal>
+          )}
+        </section>
+      </Modal>
+    </TemplatePreviewScope>
+  );
 }

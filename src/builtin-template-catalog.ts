@@ -2,6 +2,7 @@ import { isValidTextOptions } from "./text-options.ts";
 import catalogSource from "./data/builtin-templates.json" with { type: "json" };
 import { diffTemplates, type TemplateChange } from "./template-diff.ts";
 import { alignmentFractions, arrangementAxis } from "./selection-model.ts";
+import { isValidTemplateTags, templateCategorySet } from "./template-organization.ts";
 import type { AlignmentRule, EditorDocument, TemplateRecord } from "./types";
 
 const catalogFormat = "yingkuang-builtin-templates";
@@ -102,6 +103,10 @@ export function isValidTemplate(value: unknown): value is TemplateRecord {
       typeof value.builtIn !== "boolean" || !text(value.cover, 2_000_000) ||
       !(/^\/[a-zA-Z0-9/_-]+\.(?:jpg|jpeg|png|webp)$/.test(value.cover) || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value.cover)) ||
       !record(value.layouts) || !finite(value.updatedAt)) return false;
+  if (value.category !== undefined && (typeof value.category !== "string" || !templateCategorySet.has(value.category))) return false;
+  if (value.tags !== undefined && !isValidTemplateTags(value.tags)) return false;
+  if (value.author !== undefined && !text(value.author, 80)) return false;
+  if (value.sourceId !== undefined && (!text(value.sourceId, 100) || !/^[a-zA-Z0-9_-]+$/.test(value.sourceId))) return false;
   const layouts = value.layouts;
   return (layouts.landscape !== undefined || layouts.portrait !== undefined) &&
     (layouts.landscape === undefined || isValidEditorDocument(layouts.landscape)) &&

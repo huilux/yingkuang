@@ -23,6 +23,9 @@ export function prepareOfficialCatalog(templates:TemplateRecord[],defaultTemplat
   });
   const catalog={format:"yingkuang-builtin-templates",version:1,contentVersion,revision,defaultTemplateId,templates:templates.map(template=>({
     ...pick(template,["id","name","description"]),builtIn:true,cover:"/demo.jpg",updatedAt:0,
+    ...(template.category?{category:template.category}:{}),
+    ...(template.tags?.length?{tags:[...template.tags]}:{}),
+    ...(template.author?{author:template.author}:{}),
     layouts:{...(template.layouts.landscape?{landscape:document(template.layouts.landscape)}:{}),...(template.layouts.portrait?{portrait:document(template.layouts.portrait)}:{})},
   }))};
   return parseOfficialCatalog(JSON.stringify(catalog));

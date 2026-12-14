@@ -1,4 +1,5 @@
-import type { EditorDocument, FrameSettings, RegionSettings, TemplateRecord, WatermarkLayer } from "./types";
+import { categoryLabel } from "./template-organization.ts";
+import type { EditorDocument, FrameSettings, RegionSettings, TemplateCategory, TemplateRecord, WatermarkLayer } from "./types";
 
 export type TemplateChange = {
   group: string;
@@ -39,6 +40,8 @@ const layerRegions: Record<WatermarkLayer["region"], string> = {
 
 function showValue(field: string, value: unknown): string {
   if (field === "cover") return typeof value === "string" && value.startsWith("data:image/") ? "本机照片封面" : String(value);
+  if (field === "category") return typeof value === "string" && value ? categoryLabel(value as TemplateCategory) : "自动分类";
+  if (field === "tags") return Array.isArray(value) && value.length ? value.join("、") : "（无）";
   if (field === "type") return value === "blur" ? "模糊背景" : "纯色背景";
   if (field === "source") return sourceNames[value as WatermarkLayer["source"]] ?? String(value).replace(/^exif:/, "EXIF ");
   if (field === "region") return layerRegions[value as WatermarkLayer["region"]];
@@ -104,6 +107,8 @@ export function diffTemplates(builtIn: TemplateRecord, local: TemplateRecord): T
   const changes: TemplateChange[] = [];
   compareField(changes, "基本信息", "name", "模板名称", builtIn.name, local.name);
   compareField(changes, "基本信息", "description", "模板说明", builtIn.description, local.description);
+  compareField(changes, "基本信息", "category", "风格分类", builtIn.category ?? "", local.category ?? "");
+  compareField(changes, "基本信息", "tags", "标签", builtIn.tags ?? [], local.tags ?? []);
   compareField(changes, "基本信息", "cover", "预览封面", builtIn.cover, local.cover);
   compareDocument(changes, "横图", builtIn.layouts.landscape, local.layouts.landscape);
   compareDocument(changes, "竖图", builtIn.layouts.portrait, local.layouts.portrait);

@@ -1,5 +1,6 @@
 import { builtInTemplates, cloneDocument, photoOrientation } from "./editor-model.ts";
 import { bundledCatalog, parseBuiltInCatalog, builtInDefaultTemplateId, isBuiltInModified, isValidTemplate, type BuiltInTemplateCatalog } from "./builtin-template-catalog.ts";
+import { isProfileSource } from "./personal-profile.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 import {appendTemplateReferenceMigration,validTemplateReferenceMigrations,type TemplateReferenceMigration} from "./template-references.ts";
 
@@ -199,6 +200,38 @@ export function documentFromTemplate(template: TemplateRecord, photo: PhotoAsset
   const layout = template.layouts[orientation] ?? template.layouts.landscape ?? template.layouts.portrait;
   if (!layout) throw new Error(`模板“${template.name}”没有可用布局`);
   return cloneDocument(layout);
+}
+
+/** Strip personal photo covers and profile values so a single template can be shared safely. */
+export function sanitizeTemplateForShare(template: TemplateRecord): TemplateRecord {
+  const stripDocument = (doc: EditorDocument): EditorDocument => ({
+    ...cloneDocument(doc),
+    layers: doc.layers.map((layer) => ({
+      ...structuredClone(layer),
+      ...(isProfileSource(layer.source) ? { customValue: "" } : {}),
+    })),
+  });
+  const sanitized: TemplateRecord = {
+    id: template.id,
+    name: template.name,
+    description: template.description,
+    builtIn: false,
+    cover: "/demo.jpg",
+    layouts: {
+      ...(template.layouts.landscape ? { landscape: stripDocument(template.layouts.landscape) } : {}),
+      ...(template.layouts.portrait ? { portrait: stripDocument(template.layouts.portrait) } : {}),
+    },
+    updatedAt: template.updatedAt,
+    ...(template.category ? { category: template.category } : {}),
+    ...(template.tags?.length ? { tags: [...template.tags] } : {}),
+    ...(template.author ? { author: template.author } : {}),
+  };
+  return sanitized;
+}
+
+export function serializeSingleTemplateExport(template: TemplateRecord): string {
+  const sanitized = sanitizeTemplateForShare(template);
+  return serializeTemplateBackup([sanitized], sanitized.id);
 }
 
 export function serializeTemplateBackup(templates: TemplateRecord[], defaultTemplateId: string): string {

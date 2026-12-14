@@ -119,6 +119,14 @@ export type AlignmentRule = {
   layerIds: string[];
 };
 
+export type TemplateCategory =
+  | "minimal"
+  | "blur"
+  | "film"
+  | "editorial"
+  | "dark"
+  | "custom";
+
 export interface TemplateRecord {
   id: string;
   name: string;
@@ -130,6 +138,10 @@ export interface TemplateRecord {
     portrait?: EditorDocument;
   };
   updatedAt: number;
+  category?: TemplateCategory;
+  tags?: string[];
+  author?: string;
+  sourceId?: string;
 }
 
 export interface Rect {

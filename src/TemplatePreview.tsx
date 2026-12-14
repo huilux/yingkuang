@@ -1,4 +1,4 @@
-import { ensureFontsLoaded, fontsChangedEvent } from "./font-library";
+import { ensureFontsLoaded, fontMetricsRevision, fontsChangedEvent } from "./font-library";
 import {
   createContext,
   useCallback,
@@ -20,7 +20,116 @@ import { loadSignatureImage } from "./signature-image";
 import { signatureDimensions } from "./personal-profile";
 
 export const templatePreviewRetryEvent = "yingkuang-template-preview-retry";
-export const retryTemplatePreviews = () => window.dispatchEvent(new Event(templatePreviewRetryEvent));
+
+const MAX_PREVIEW_CACHE = 72;
+const MAX_CONCURRENT_PREVIEWS = 3;
+const previewCache = new Map<string, string>();
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 1;
+
+function objectToken(value: object | undefined): number {
+  if (!value) return 0;
+  let id = objectIds.get(value);
+  if (!id) {
+    id = nextObjectId++;
+    objectIds.set(value, id);
+  }
+  return id;
+}
+
+export function clearTemplatePreviewCache(): void {
+  previewCache.clear();
+}
+
+export const retryTemplatePreviews = () => {
+  clearTemplatePreviewCache();
+  window.dispatchEvent(new Event(templatePreviewRetryEvent));
+};
+
+if (typeof window !== "undefined") {
+  window.addEventListener(fontsChangedEvent, clearTemplatePreviewCache);
+}
+
+type QueuedTask = {
+  signal: AbortSignal;
+  run: () => void;
+};
+let activePreviewTasks = 0;
+const previewQueue: QueuedTask[] = [];
+
+function drainPreviewQueue(): void {
+  while (activePreviewTasks < MAX_CONCURRENT_PREVIEWS && previewQueue.length > 0) {
+    const next = previewQueue.shift()!;
+    if (next.signal.aborted) continue;
+    activePreviewTasks++;
+    next.run();
+  }
+}
+
+function enqueuePreview<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const task: QueuedTask = {
+      signal,
+      run() {
+        work()
+          .then(resolve, reject)
+          .finally(() => {
+            activePreviewTasks = Math.max(0, activePreviewTasks - 1);
+            drainPreviewQueue();
+          });
+      },
+    };
+    const onAbort = () => {
+      const idx = previewQueue.indexOf(task);
+      if (idx >= 0) previewQueue.splice(idx, 1);
+      resolve(null);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    previewQueue.push(task);
+    drainPreviewQueue();
+  });
+}
+
+function readPreviewCache(key: string): string | undefined {
+  const hit = previewCache.get(key);
+  if (hit !== undefined) {
+    previewCache.delete(key);
+    previewCache.set(key, hit);
+  }
+  return hit;
+}
+
+function writePreviewCache(key: string, value: string): void {
+  previewCache.delete(key);
+  if (previewCache.size >= MAX_PREVIEW_CACHE) {
+    const oldest = previewCache.keys().next().value;
+    if (oldest !== undefined) previewCache.delete(oldest);
+  }
+  previewCache.set(key, value);
+}
+
+function previewCacheKey(
+  template: TemplateRecord,
+  photo: PhotoAsset | undefined,
+  profile: PhotoAsset["profile"] | undefined,
+  maxSize: number,
+  orientation: "auto" | "landscape" | "portrait",
+): string {
+  return [
+    template.id,
+    template.updatedAt,
+    template.cover.length > 96 ? `${template.cover.length}:${template.cover.slice(-24)}` : template.cover,
+    objectToken(template.layouts.landscape),
+    objectToken(template.layouts.portrait),
+    objectToken(photo),
+    photo ? `${photo.width}x${photo.height}:${photo.thumbnailDataUrl.slice(-16)}` : "cover",
+    objectToken(profile),
+    maxSize,
+    orientation,
+    fontMetricsRevision(),
+  ].join("|");
+}
 
 const PreviewFailures = createContext<{
   failed: boolean;
@@ -73,6 +182,7 @@ async function previewImage(
   signal: AbortSignal,
   profile?: PhotoAsset["profile"],
   maxSize = 560,
+  orientation: "auto" | "landscape" | "portrait" = "auto",
 ) {
   // The active photo already has dimensions. Only a cover needs inspection.
   let photo = activePhoto;
@@ -81,9 +191,10 @@ async function previewImage(
     cover.src = template.cover;
     await cover.decode();
     if (signal.aborted) return null;
-    const portraitOnly = !template.layouts.landscape && !!template.layouts.portrait;
-    const width = portraitOnly ? 1000 : cover.naturalWidth;
-    const height = portraitOnly ? 1500 : cover.naturalHeight;
+    const portraitOnly = orientation === "portrait" || (orientation === "auto" && !template.layouts.landscape && !!template.layouts.portrait);
+    const landscapeForced = orientation === "landscape";
+    const width = portraitOnly ? 1000 : landscapeForced ? 1500 : cover.naturalWidth;
+    const height = portraitOnly ? 1500 : landscapeForced ? 1000 : cover.naturalHeight;
     photo = {
       id: "template-preview",
       path: "",
@@ -96,8 +207,9 @@ async function previewImage(
       profile,
     };
   }
+  const preferred = orientation === "auto" ? photoOrientation(photo) : orientation;
   const sourceDocument =
-    template.layouts[photoOrientation(photo)] ?? template.layouts.landscape ?? template.layouts.portrait;
+    template.layouts[preferred] ?? template.layouts.landscape ?? template.layouts.portrait;
   if (!sourceDocument) return null;
   return documentPreviewImage(sourceDocument, photo, signal, maxSize, true);
 }
@@ -201,6 +313,7 @@ export function TemplatePreview({
   photo,
   className = "",
   maxSize = 560,
+  orientation = "auto",
   fallback,
   defer = false,
   loading,
@@ -208,6 +321,7 @@ export function TemplatePreview({
   fallback?: ReactNode;
   loading?: ReactNode;
   maxSize?: number;
+  orientation?: "auto" | "landscape" | "portrait";
   template: TemplateRecord;
   photo?: PhotoAsset;
   className?: string;
@@ -235,22 +349,37 @@ export function TemplatePreview({
     };
   }, [visible]);
   useEffect(() => {
-    setImage("");
     setError("");
-    if (!visible) return;
+    if (!visible) {
+      setImage("");
+      return;
+    }
+    const cacheKey = previewCacheKey(template, photo, profile, maxSize, orientation);
+    const cached = readPreviewCache(cacheKey);
+    if (cached) {
+      setImage(cached);
+      return;
+    }
+    setImage("");
     const controller = new AbortController();
-    void previewImage(template, photo, controller.signal, profile, maxSize)
+    void enqueuePreview(controller.signal, () =>
+      previewImage(template, photo, controller.signal, profile, maxSize, orientation),
+    )
       .then((result) => {
         if (!controller.signal.aborted) {
-          if (result) setImage(result);
-          else setError("无法生成模板预览，请重试");
+          if (result) {
+            writePreviewCache(cacheKey, result);
+            setImage(result);
+          } else {
+            setError("无法生成模板预览，请重试");
+          }
         }
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
       });
     return () => controller.abort();
-  }, [template, photo, fontRevision, profile, maxSize, visible]);
+  }, [template, photo, fontRevision, profile, maxSize, orientation, visible]);
   if (error && fallback) return fallback;
   return (
     <span ref={ref} className={`template-preview ${className}`}>

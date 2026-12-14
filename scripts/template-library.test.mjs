@@ -5,8 +5,14 @@ import { builtInTemplates, createDefaultDocument } from '../src/editor-model.ts'
 import { builtInDefaultTemplateId, builtInTemplateChanges, isBuiltInModified, parseBuiltInCatalog, serializeBuiltInCatalog } from '../src/builtin-template-catalog.ts';
 import {
   documentFromTemplate, findTemplateConflict, importTemplates,
-  parseTemplateBackup, readTemplates, readTemplateLibrary, serializeTemplateBackup, serializeUserTemplates, templatesKey,
+  parseTemplateBackup, readTemplates, readTemplateLibrary, sanitizeTemplateForShare,
+  serializeSingleTemplateExport, serializeTemplateBackup, serializeUserTemplates, templatesKey,
 } from '../src/template-library.ts';
+import {
+  effectiveTemplateCategory, filterAndSortTemplates, isValidTemplateTags,
+  normalizeTemplateTags, recordRecentTemplate, templateUsedFonts, toggleFavoriteTemplate,
+  defaultTemplatePreferences,
+} from '../src/template-organization.ts';
 
 const builtIns = builtInTemplates();
 const custom = {
@@ -226,4 +232,101 @@ test('supported native boundary values remain importable', () => {
   assert.doesNotThrow(() => parseTemplateBackup(serializeTemplateBackup([template], template.id)));
   document.layers[0].fontSize = 1; document.layers[0].opacity = 0;
   assert.doesNotThrow(() => parseTemplateBackup(serializeTemplateBackup([template], template.id)));
+});
+
+test('optional template category, tags, author and sourceId validate and survive backup round trips', () => {
+  const tagged = {
+    ...structuredClone(custom),
+    category: 'editorial',
+    tags: normalizeTemplateTags([' 极简 ', '白框', '极简', '展览']),
+    author: '映框工作室',
+    sourceId: 'cdn-main',
+  };
+  assert.deepEqual(tagged.tags, ['极简', '白框', '展览']);
+  const parsed = parseTemplateBackup(serializeTemplateBackup([tagged], tagged.id));
+  assert.equal(parsed.templates[0].category, 'editorial');
+  assert.deepEqual(parsed.templates[0].tags, ['极简', '白框', '展览']);
+  assert.equal(parsed.templates[0].author, '映框工作室');
+  assert.equal(parsed.templates[0].sourceId, 'cdn-main');
+
+  const badCategory = { ...structuredClone(tagged), category: 'unknown-style' };
+  assert.throws(() => parseTemplateBackup(serializeTemplateBackup([badCategory], badCategory.id)), /字段/);
+  const dupTags = { ...structuredClone(tagged), tags: ['白框', '白框'] };
+  assert.equal(isValidTemplateTags(dupTags.tags), false);
+  assert.throws(() => parseTemplateBackup(serializeTemplateBackup([dupTags], dupTags.id)), /字段/);
+  const tooManyTags = { ...structuredClone(tagged), tags: Array.from({ length: 13 }, (_, i) => `t${i}`) };
+  assert.throws(() => parseTemplateBackup(serializeTemplateBackup([tooManyTags], tooManyTags.id)), /字段/);
+});
+
+test('single template share export strips local photo covers and personal profile data', () => {
+  const personal = structuredClone(custom);
+  personal.cover = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  personal.category = 'minimal';
+  personal.tags = ['白框', '签名'];
+  personal.layouts.landscape.layers.push({
+    ...personal.layouts.landscape.layers[0],
+    id: 'profile-layer',
+    name: '个人姓名',
+    source: 'profileName',
+    customValue: '我的真实姓名',
+  });
+  const sanitized = sanitizeTemplateForShare(personal);
+  assert.equal(sanitized.cover, '/demo.jpg');
+  assert.equal(sanitized.builtIn, false);
+  assert.equal(sanitized.layouts.landscape.layers.at(-1).customValue, '');
+  const exported = parseTemplateBackup(serializeSingleTemplateExport(personal));
+  assert.equal(exported.templates.length, 1);
+  assert.equal(exported.templates[0].cover, '/demo.jpg');
+  assert.deepEqual(exported.templates[0].tags, ['白框', '签名']);
+});
+
+test('template organization infers categories, filters by scope/query/tags/fonts, and tracks favorites & recents', () => {
+  const blurTemplate = builtIns.find((t) => t.id === 'blur-bottom');
+  const whiteTemplate = builtIns.find((t) => t.id === 'solid-white');
+  assert.equal(effectiveTemplateCategory(blurTemplate), 'blur');
+  assert.equal(effectiveTemplateCategory(whiteTemplate), 'minimal');
+  assert.ok(templateUsedFonts(blurTemplate).length > 0);
+
+  const customDark = {
+    ...structuredClone(custom),
+    id: 'dark-gallery',
+    name: '暗调展览框',
+    description: '深灰背景，极简排版',
+    tags: ['暗色', '展览'],
+  };
+  customDark.layouts.landscape.frame.type = 'solid';
+  customDark.layouts.landscape.frame.color = '#181818';
+  assert.equal(effectiveTemplateCategory(customDark), 'dark');
+
+  let prefs = defaultTemplatePreferences();
+  prefs = toggleFavoriteTemplate(prefs, customDark.id);
+  prefs = recordRecentTemplate(prefs, whiteTemplate.id);
+  prefs = recordRecentTemplate(prefs, blurTemplate.id);
+
+  const list = [...builtIns, customDark];
+  assert.deepEqual(
+    filterAndSortTemplates(list, { scope: 'favorites', favorites: prefs.favorites }).map((t) => t.id),
+    [customDark.id],
+  );
+  assert.deepEqual(
+    filterAndSortTemplates(list, { scope: 'recent', recent: prefs.recent }).map((t) => t.id),
+    [blurTemplate.id, whiteTemplate.id],
+  );
+  assert.deepEqual(
+    filterAndSortTemplates(list, { query: '展览 暗色' }).map((t) => t.id),
+    [customDark.id],
+  );
+  assert.deepEqual(
+    filterAndSortTemplates(list, { category: 'dark' }).map((t) => t.id),
+    [customDark.id],
+  );
+});
+
+test('template diff detects category and tag updates on built-in templates', () => {
+  const edited = structuredClone(builtIns[0]);
+  edited.category = 'editorial';
+  edited.tags = ['模糊', '测试'];
+  const changes = builtInTemplateChanges(edited);
+  assert.ok(changes.some((c) => c.group === '基本信息' && c.field === '风格分类' && c.localValue === '杂志展览'));
+  assert.ok(changes.some((c) => c.group === '基本信息' && c.field === '标签' && c.localValue === '模糊、测试'));
 });
