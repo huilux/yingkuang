@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 
@@ -57,15 +58,29 @@ def get_json(url):
         return json.load(response)
 
 
+def fetch_apt(directory, name, version):
+    # Never mix a partial APT download with files from the fallback publication.
+    with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
+        try:
+            subprocess.run(['apt-get', '-o', 'Acquire::Retries=2', '-o', 'Acquire::http::Timeout=30',
+                            'source', '--download-only', '--only-source', f'{name}={version}'],
+                           cwd=Path(temp), capture_output=True, text=True, timeout=600, check=True)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+            reason = str(exc) if isinstance(exc, subprocess.TimeoutExpired) else exc.stderr
+            print(f'APT unavailable for {name}={version}, trying Launchpad: {reason}', flush=True)
+            return False
+        Path(temp).rename(directory)
+        return True
+
+
 def download_source(destination, item):
     name, version = item
     if not re.fullmatch(r'[a-z0-9][a-z0-9+.-]+', name) or not re.fullmatch(r'[0-9A-Za-z.+:~_-]+', version):
         raise ValueError('Unexpected Ubuntu source identifier')
     directory = destination / (name + '_' + urllib.parse.quote(version, safe=''))
-    directory.mkdir()
-    result = subprocess.run(['apt-get', 'source', '--download-only', '--only-source', f'{name}={version}'], cwd=directory, capture_output=True, text=True, timeout=600)
     method = 'Ubuntu APT source indexes'
-    if result.returncode:
+    if not fetch_apt(directory, name, version):
+        directory.mkdir()
         # Hosted runners can have a superseded binary installed. Launchpad keeps
         # its exact original source, even when current APT indexes have advanced.
         entries = []
@@ -75,7 +90,7 @@ def download_source(destination, item):
             if entries:
                 break
         if not entries:
-            raise RuntimeError(f'Exact source unavailable: {name}={version}\n{result.stderr}')
+            raise RuntimeError(f'Exact source unavailable: {name}={version}')
         urls = get_json(entries[0]['self_link'] + '?ws.op=sourceFileUrls')
         for url in urls:
             filename = urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit('/', 1)[-1])

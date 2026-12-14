@@ -1,13 +1,39 @@
 """Archive exact Alpine recipes and upstream sources for linked runtime inputs."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
-import urllib.request
+
+
+def alpine_mirror(release):
+    # Follow the actual builder image, not a particular musl version or release.
+    version = re.fullmatch(r'(\d+\.\d+)(?:\.\d+)?', release.strip())
+    if not version:
+        raise ValueError(f'Expected a stable Alpine release, got {release!r}')
+    return f'https://distfiles.alpinelinux.org/distfiles/v{version[1]}'
+
+
+def fetch_sources(recipe, cache, mirror):
+    # abuild resolves source aliases and falls back to APKBUILD's original URI
+    # on transport errors. Keep its checksum checks mandatory for both paths.
+    cache.mkdir()
+    env = dict(os.environ, SRCDEST=str(cache), DISTFILES_MIRROR=mirror)
+    try:
+        subprocess.run(['abuild', '-F', 'fetch', 'verify'], cwd=recipe,
+                       env=env, check=True, timeout=600)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f'{recipe.name}: source fetch or verification failed '
+                           f'(mirror {mirror}, then APKBUILD upstream)') from exc
+    for file in cache.iterdir():
+        if file.is_file() and not file.name.endswith(('.part', '.lock')):
+            shutil.copy2(file, recipe / file.name)
+    remove_transient_links(recipe)
+
 
 def pinned_origin(path):
     path = Path(path)
@@ -28,6 +54,7 @@ def remove_transient_links(directory):
 
 
 def collect(out):
+    mirror = alpine_mirror(Path('/etc/alpine-release').read_text())
     packages = {}
     for block in (out / 'apk-installed.txt').read_text().split('\n\n'):
         values = dict(line.split(':', 1) for line in block.splitlines() if ':' in line)
@@ -54,8 +81,9 @@ def collect(out):
         destination.mkdir()
         archive = Path('/tmp') / f'aports-{commit}.tar.gz'
         if not archive.exists():
-            with urllib.request.urlopen(f'https://codeload.github.com/alpinelinux/aports/tar.gz/{commit}', timeout=180) as response, archive.open('wb') as stream:
-                shutil.copyfileobj(response, stream)
+            subprocess.run(['curl', '-fsSL', '--remove-on-error', '-o', str(archive),
+                            f'https://codeload.github.com/alpinelinux/aports/tar.gz/{commit}'],
+                           check=True, timeout=360)
         with tarfile.open(archive) as bundle:
             members = [m for m in bundle if '/'.join(m.name.split('/')[1:3]) in (f'main/{origin}', f'community/{origin}', f'testing/{origin}')]
             if not members:
@@ -68,15 +96,7 @@ def collect(out):
                     target = destination / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(bundle.extractfile(member).read())
-        cache = Path('/tmp') / f'fetch-{origin}'
-        cache.mkdir()
-        environment = dict(__import__('os').environ, SRCDEST=str(cache))
-        subprocess.run(['abuild', '-F', 'fetch'], cwd=destination, env=environment, check=True)
-        subprocess.run(['abuild', '-F', 'verify'], cwd=destination, env=environment, check=True)
-        for file in cache.iterdir():
-            if file.is_file():
-                shutil.copy2(file, destination / file.name)
-        remove_transient_links(destination)
+        fetch_sources(destination, Path('/tmp') / f'fetch-{origin}', mirror)
         records.append({'origin': origin, 'version': owner['V'], 'aportsCommit': commit, 'license': owner.get('L'), 'directory': destination.relative_to(out).as_posix()})
     # Keep original notices verbatim. Sources remain intact alongside the recipes.
     for archive in sorted((out / 'sources').rglob('*')):
