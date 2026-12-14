@@ -103,7 +103,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: Check AppImage sources with the musl origin offline
+        if: runner.os == 'Linux' && (github.event_name == 'pull_request' || inputs.build_packages)
+        timeout-minutes: 15
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             git diff --quiet HEAD^1 HEAD -- scripts/appimage/ scripts/test_appimage_sources.py .github/workflows/{beta-draft,desktop}.yml; then
+            exit 0
+          fi
+          bash scripts/appimage/build-runtime.sh --check
       - uses: ./.github/actions/prepare-desktop
         with:
           profile: desktop

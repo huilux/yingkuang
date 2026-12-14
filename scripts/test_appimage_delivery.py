@@ -1,5 +1,6 @@
 """Guard source identity and ELF transformations, beyond matching build IDs."""
 import hashlib
+import io
 import importlib.util
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 def module(name, filename):
@@ -22,6 +24,37 @@ renderer = module('renderer_observer', 'renderer.py')
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_apt_timeout_uses_only_exact_verified_launchpad_files(self):
+        def timeout(command, *, cwd, **kwargs):
+            self.assertIn('sample=1:2', command)
+            (cwd / 'partial.dsc').write_bytes(b'truncated')
+            raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+
+        body = b'original'
+        descriptor = ('Source: sample\nVersion: 1:2\nChecksums-Sha256:\n '
+                      f'{hashlib.sha256(body).hexdigest()} {len(body)} archive.tar.gz\n').encode()
+        publication = {'entries': [{'self_link': 'https://example.invalid/source'}]}
+        urls = ['https://example.invalid/sample.dsc', 'https://example.invalid/archive.tar.gz']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, 'run', side_effect=timeout), \
+                patch.object(sources, 'get_json', side_effect=[publication, urls]), \
+                patch.object(sources.urllib.request, 'urlopen', side_effect=[io.BytesIO(descriptor), io.BytesIO(body)]):
+            record = sources.download_source(Path(tmp), ('sample', '1:2'))
+            self.assertIn('Launchpad', record['method'])
+            self.assertEqual(set(record['sha256']), {'sample.dsc', 'archive.tar.gz'})
+            self.assertFalse(list(Path(tmp).rglob('partial.dsc')))
+
+    def test_bad_apt_checksum_does_not_trigger_fallback(self):
+        def corrupt(command, *, cwd, **kwargs):
+            (cwd / 'sample.dsc').write_text('Source: sample\nVersion: 1\nChecksums-Sha256:\n '
+                                            + '0' * 64 + ' 3 archive.tar.gz\n')
+            (cwd / 'archive.tar.gz').write_bytes(b'bad')
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, 'run', side_effect=corrupt), \
+                patch.object(sources, 'get_json') as fallback:
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                sources.download_source(Path(tmp), ('sample', '1'))
+            fallback.assert_not_called()
+
     @unittest.skipUnless(shutil.which('cc') and shutil.which('patchelf'), 'Requires ELF tools')
     def test_rpath_change_allowed_but_changed_code_with_same_build_id_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

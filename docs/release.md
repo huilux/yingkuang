@@ -36,6 +36,14 @@ APPLE_SIGNING_IDENTITY=- npm run tauri build -- --bundles dmg --ci
 
 `npm run build:appimage` 只生成预备包。公开 AppImage 还需完成运行时封装、系统库来源与对应源码核对，以及原生验收，应通过发布工作流生成。
 
+### AppImage 源码下载与故障复现
+
+Linux 发布任务先构建静态运行时并核验源码，再编译应用。运行时容器从 `/etc/alpine-release` 读取主次版本。每份 Alpine 配方先通过 `DISTFILES_MIRROR` 请求对应版本的官方镜像，下载失败时由 `abuild` 回退到配方中的上游地址。两条路径都执行原配方的摘要校验。校验失败时停止归档。
+
+在安装 Docker 和 binutils 的 Linux x64 环境中运行 `bash scripts/appimage/build-runtime.sh --check`。它在无外网的容器内演练超时、重试、回退和损坏文件，再仅对构建容器屏蔽 musl 原站，从头构建运行时。命令会打印独立的检查目录。涉及运行时、下载测试或桌面发布工作流的 PR 会触发此检查，手动执行 Desktop 并开启 `build_packages` 也会触发。检查产物不会进入发布包。
+
+排查时先看日志中的 `Fetching` 地址与报错。运行时下载的连接上限为 8 秒，瞬时错误最多重试两次，单次传输上限为 240 秒。Ubuntu 源码收集遇到 APT 失败或超时时，改在干净目录中从 Launchpad 查找相同版本，并核对描述文件及 SHA-256。若全部来源均不可用，应在恢复后重跑失败任务。若摘要不符，应先核实配方、版本与下载内容，保留原始校验要求。
+
 ## 发布软件测试版
 
 1. 使用 `npm run version:set -- <版本>` 同步版本，完成贡献指南中的相关检查，更新 [CHANGELOG](../CHANGELOG.md)，提交 PR 并合入 main。

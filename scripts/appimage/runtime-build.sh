@@ -6,8 +6,8 @@ mkdir upstream
  tar -xf /tmp/upstream.tar.gz -C upstream --strip-components=1
 cd upstream
 cp LICENSE /out/notices/type2-runtime-LICENSE.txt
-curl -fLsS --retry 3 https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz -o /out/sources/fuse-3.15.0.tar.xz
-curl -fLsS --retry 3 https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz -o /out/sources/squashfuse-0.5.2.tar.gz
+curl -fLsS https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz -o /out/sources/fuse-3.15.0.tar.xz
+curl -fLsS https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz -o /out/sources/squashfuse-0.5.2.tar.gz
 sha256sum -c <<'SUMS'
 70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0  /out/sources/fuse-3.15.0.tar.xz
 db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3  /out/sources/squashfuse-0.5.2.tar.gz

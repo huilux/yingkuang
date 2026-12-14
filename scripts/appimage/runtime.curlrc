@@ -1,0 +1,10 @@
+# A single attempt must not wait for the operating system's TCP timeout.
+connect-timeout = 8
+speed-limit = 1024
+speed-time = 30
+max-time = 240
+retry = 2
+retry-delay = 1
+retry-max-time = 45
+retry-connrefused
+no-progress-meter
