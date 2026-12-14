@@ -7,7 +7,9 @@ import { isValidEditorDocument, parseBuiltInCatalog } from '../src/builtin-templ
 import { applyTemplateMode, deriveOppositeOrientationLayout } from '../src/template-layout.ts';
 import { adaptiveFrameSwatches } from '../src/photo-colors.ts';
 import { prepareOfficialCatalog } from '../src/official-templates.ts';
-import { builtInTemplates } from '../src/editor-model.ts';
+import { builtInTemplates, calculateGeometry, layerPosition, resolveLayerText } from '../src/editor-model.ts';
+import { isDistributionSeparator, resolveDocumentLayout } from '../src/document-layout.ts';
+import { graphicLayerDimensions, isGraphicSource } from '../src/layer-graphics.ts';
 import { filterAndSortTemplates } from '../src/template-organization.ts';
 import { contactSheetDocument } from '../src/contact-sheet.ts';
 import { originalPreviewDocument } from '../src/result-preview-model.ts';
@@ -174,4 +176,111 @@ test('prepareOfficialCatalog preserves Phase 3 frame borders, typography, and gr
   assert.equal(out.frame.photoBorderColor, '#EAE7E1');
   assert.equal(out.layers.find((l) => l.source === 'paletteStrip')?.paletteOptions?.count, 5);
   assert.equal(out.layers.find((l) => l.id === 'camera')?.letterSpacing, 0.14);
+});
+
+test('resolveDocumentLayout prunes redundant distribution separators on partial or empty EXIF and stays idempotent', () => {
+  const classic = curatedTemplates().find((t) => t.id === 'curated-minimal-classic-bar').layouts.landscape;
+  const measure = (layer, text) =>
+    isGraphicSource(layer.source)
+      ? graphicLayerDimensions(layer)
+      : { width: Math.max(0, text.length * layer.fontSize * 0.6), height: layer.fontSize };
+
+  const visibleRowTexts = (metadata) => {
+    const ph = { ...samplePhoto, metadata };
+    const resolved = resolveDocumentLayout(classic, ph, measure);
+    // Idempotency check
+    const twice = resolveDocumentLayout(resolved, ph, measure);
+    assert.deepEqual(
+      twice.layers.map((l) => ({ id: l.id, visible: l.visible, x: Number(l.x.toFixed(6)) })),
+      resolved.layers.map((l) => ({ id: l.id, visible: l.visible, x: Number(l.x.toFixed(6)) })),
+    );
+    return resolved.layers
+      .filter((l) => l.groupId === 'exif-group' && l.visible)
+      .map((l) => resolveLayerText(l, ph))
+      .filter((t) => t.trim());
+  };
+
+  assert.deepEqual(visibleRowTexts(samplePhoto.metadata), ['55mm', '·', 'f/1.7', '·', '1/500s', '·', 'ISO100']);
+  // Missing middle field (shutter): collapses duplicate dot cleanly
+  assert.deepEqual(
+    visibleRowTexts({ focalLength: '55mm', aperture: 'f/1.7', iso: 'ISO100' }),
+    ['55mm', '·', 'f/1.7', '·', 'ISO100'],
+  );
+  // Missing leading + trailing fields: drops leading/trailing dots
+  assert.deepEqual(visibleRowTexts({ aperture: 'f/1.7', shutter: '1/500s' }), ['f/1.7', '·', '1/500s']);
+  // Single remaining EXIF field: drops all dots
+  assert.deepEqual(visibleRowTexts({ focalLength: '55mm' }), ['55mm']);
+  // Empty EXIF: drops all dots (zero orphan dots)
+  assert.deepEqual(visibleRowTexts({}), []);
+});
+
+test('curated templates restore dot separators cleanly and maintain strict multi-aspect alignment', () => {
+  const measure = (layer, text) =>
+    isGraphicSource(layer.source)
+      ? graphicLayerDimensions(layer)
+      : { width: Math.max(0, text.length * layer.fontSize * 0.6), height: layer.fontSize };
+  const boxOf = (doc, ph, id) => {
+    const geom = calculateGeometry(ph, doc);
+    const layer = doc.layers.find((l) => l.id === id);
+    const pos = layerPosition(layer, geom);
+    const dims = measure(layer, resolveLayerText(layer, ph));
+    return { left: pos.x - dims.width / 2, right: pos.x + dims.width / 2, cx: pos.x };
+  };
+
+  const list = curatedTemplates();
+  // At least 22 of 24 curated templates have inline dot separator layers inside EXIF groups
+  const withDots = list.filter((t) =>
+    t.layouts.landscape.layers.some((l) => isDistributionSeparator(l) && l.customValue === '·'),
+  );
+  assert.equal(withDots.length, 22);
+
+  // Zero leaked separator dots on empty EXIF across all 24 templates (landscape & portrait)
+  const emptyPhoto = { ...samplePhoto, metadata: {} };
+  for (const tpl of list) {
+    for (const orient of ['landscape', 'portrait']) {
+      const resolved = resolveDocumentLayout(tpl.layouts[orient], emptyPhoto, measure);
+      const leaked = resolved.layers.filter((l) => l.visible && isDistributionSeparator(l));
+      assert.equal(leaked.length, 0, `${tpl.id} (${orient}) leaked separator dot on empty EXIF`);
+    }
+  }
+
+  // Verify dark-studio-spec 2x2 grid & left column alignment across 4:3, 3:2, 16:9, and 2:3 photos
+  const studio = list.find((t) => t.id === 'curated-dark-studio-spec');
+  const pillTpl = list.find((t) => t.id === 'curated-blur-dual-pill');
+  const lumixMeta = {
+    make: 'Panasonic',
+    model: 'DC-S5M2',
+    camera: 'Panasonic DC-S5M2',
+    lens: 'LUMIX S 20-60/F3.5-5.6',
+    focalLength: '60mm',
+    aperture: 'f/2.8',
+    shutter: '1/60s',
+    iso: 'ISO160',
+    capturedAt: '2026:12:14 10:18:00',
+  };
+  for (const [orient, width, height] of [
+    ['landscape', 1600, 1200],
+    ['landscape', 1800, 1200],
+    ['landscape', 1920, 1080],
+    ['portrait', 1200, 1800],
+  ]) {
+    const ph = { ...samplePhoto, width, height, metadata: lumixMeta };
+    const resolvedStudio = resolveDocumentLayout(studio.layouts[orient], ph, measure);
+    const cam = boxOf(resolvedStudio, ph, 'camera');
+    const lens = boxOf(resolvedStudio, ph, 'lens');
+    const focal = boxOf(resolvedStudio, ph, 'focal');
+    const ap = boxOf(resolvedStudio, ph, 'aperture');
+    const shutter = boxOf(resolvedStudio, ph, 'shutter');
+    const iso = boxOf(resolvedStudio, ph, 'iso');
+    assert.ok(Math.abs(cam.left - lens.left) < 1e-6, `${orient} ${width}x${height}: camera/lens left misaligned`);
+    assert.ok(Math.abs(focal.left - shutter.left) < 1e-6, `${orient} ${width}x${height}: col1 left misaligned`);
+    assert.ok(Math.abs(ap.right - iso.right) < 1e-6, `${orient} ${width}x${height}: col2 right misaligned`);
+
+    const resolvedPill = resolveDocumentLayout(pillTpl.layouts[orient], ph, measure);
+    const pill = boxOf(resolvedPill, ph, 'pill');
+    const pFocal = boxOf(resolvedPill, ph, 'focal');
+    const pIso = boxOf(resolvedPill, ph, 'iso');
+    const textCx = (pFocal.left + pIso.right) / 2;
+    assert.ok(Math.abs(textCx - pill.cx) < 1e-6, `${orient} ${width}x${height}: pill text not centered`);
+  }
 });

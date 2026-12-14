@@ -8,6 +8,50 @@ export type TextSize = (layer: WatermarkLayer, text: string) => { width: number;
 
 export const hasLayoutRules = (document: EditorDocument) => !!(document.distributions?.length || document.alignments?.length);
 
+const SEPARATOR_TOKEN = /^[·•⋅‧∙/\\|—–\-]+$/u;
+
+export function isDistributionSeparator(layer: WatermarkLayer): boolean {
+  if (layer.source !== "custom" || layer.textOptions?.variables) return false;
+  const text = layer.customValue.trim();
+  return text.length > 0 && text.length <= 2 && SEPARATOR_TOKEN.test(text);
+}
+
+function pruneDistributionSeparators(document: EditorDocument, photo: PhotoAsset) {
+  for (const rule of document.distributions ?? []) {
+    const entries = rule.layerIds
+      .map(id => document.layers.find(layer => layer.id === id))
+      .filter((layer): layer is WatermarkLayer => !!layer);
+    if (!entries.some(layer => !isDistributionSeparator(layer))) continue;
+    const active = entries.map(layer => {
+      const separator = isDistributionSeparator(layer);
+      const visible = isVisible(layer, document.regions);
+      return {
+        layer,
+        separator,
+        active: visible && (separator || isGraphicSource(layer.source) || !!resolveLayerText(layer, photo).trim()),
+      };
+    });
+    const hasContentAfter = new Array<boolean>(active.length).fill(false);
+    let seenAfter = false;
+    for (let i = active.length - 1; i >= 0; i--) {
+      hasContentAfter[i] = seenAfter;
+      if (!active[i].separator && active[i].active) seenAfter = true;
+    }
+    let lastWasContent = false;
+    for (let i = 0; i < active.length; i++) {
+      const item = active[i];
+      if (!item.active) continue;
+      if (!item.separator) {
+        lastWasContent = true;
+      } else if (lastWasContent && hasContentAfter[i]) {
+        lastWasContent = false;
+      } else {
+        item.layer.visible = false;
+      }
+    }
+  }
+}
+
 export function measureDocumentLayers(document: EditorDocument, photo: PhotoAsset, measure: TextSize, layerIds: string[], geometry = calculateGeometry(photo, document)) {
   return document.layers.filter(layer => layerIds.includes(layer.id) && isVisible(layer, document.regions) && (isGraphicSource(layer.source) || !!resolveLayerText(layer, photo).trim())).map(layer => {
     const size = measure(layer, resolveLayerText(layer, photo));
@@ -20,6 +64,7 @@ export function measureDocumentLayers(document: EditorDocument, photo: PhotoAsse
 export function resolveDocumentLayout(source: EditorDocument, photo: PhotoAsset, measure: TextSize): EditorDocument {
   if (!hasLayoutRules(source)) return source;
   const result = structuredClone(source);
+  pruneDistributionSeparators(result, photo);
   const geometry = calculateGeometry(photo, result);
   const apply = (layerIds: string[], action: ArrangeAction, reference: AlignReference, distribution?: DistributionRule) => {
     const layers = result.layers.filter(layer => layerIds.includes(layer.id) && isVisible(layer, result.regions));
