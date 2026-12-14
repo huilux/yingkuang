@@ -133,10 +133,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib --locked \
 
 文档截图放入 `docs/images/`，记录拍摄素材的来源，注明演示参数。截取实际应用窗口，检查文件名、本机路径、作者、位置和最近项目，再核对图片附加元数据。README 中用相对路径和有意义的替代文字链接到原尺寸截图。
 
-更新项目图标时，从[源图](assets/branding/app-icon.png)生成桌面派生文件。
+应用图标以[矢量源文件](assets/branding/app-icon.svg)为准。修改后，在仓库根目录用项目锁定的 Tauri CLI 生成桌面图标和 1024 px 的 PNG 预览。
 
 ```sh
-npm run tauri icon -- assets/branding/app-icon.png --output test-output/generated-icons
+npm run tauri icon -- assets/branding/app-icon.svg --output test-output/generated-icons
+npm run tauri icon -- assets/branding/app-icon.svg --output test-output/icon-preview --png 1024
 ```
 
-将桌面 PNG、ICO、ICNS 同步到 `src-tauri/icons/`，不提交 Android/iOS 派生目录。
+将 `generated-icons` 顶层的 PNG、ICO、ICNS 同步到 `src-tauri/icons/`，不提交 Android/iOS 派生目录。将 `icon-preview/1024x1024.png` 复制到 `assets/branding/app-icon.png`。检查深浅主题的标题栏和小尺寸图标，确认预览后更新 `scripts/app-icon.test.mjs` 中的摘要并运行 `node --test scripts/app-icon.test.mjs`。
