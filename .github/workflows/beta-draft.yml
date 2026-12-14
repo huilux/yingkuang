@@ -19,7 +19,7 @@ on:
         default: false
         type: boolean
       build_commit:
-        description: Exact binary source SHA (required for assembly-only resume)
+        description: Exact source SHA for assembly or beta.2 AppImage recovery
         required: false
         type: string
 
@@ -31,8 +31,75 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  recover-appimage:
+    # This maintenance branch only repackages the exact, already tested beta.2
+    # executable. The default branch handles final assembly separately.
+    if: ${{ inputs.build_commit && !inputs.assemble_only }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 55
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      YINGKUANG_BINARY_COMMIT: ${{ inputs.build_commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the original beta.2 tag and identical application source
+        run: |
+          test "$RELEASE_TAG" = v0.6.0-beta.2
+          test "$YINGKUANG_BINARY_COMMIT" = 590a75f40e836270667dc0adfc1dfa6bed44b961
+          test "$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")" = "$YINGKUANG_BINARY_COMMIT"
+          git diff --exit-code "$YINGKUANG_BINARY_COMMIT" HEAD -- . ':(exclude).github/workflows/beta-draft.yml' ':(exclude)scripts/appimage/runtime-sources.py' ':(exclude)scripts/appimage/finalize.py'
+          git switch --detach "$YINGKUANG_BINARY_COMMIT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/prepare-desktop
+        with:
+          profile: desktop
+      - name: Verify the unpublished draft and its tested Linux package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/beta-release.mjs validate "$RELEASE_TAG" "$YINGKUANG_BINARY_COMMIT"
+          deb=yingkuang_0.6.0-beta.2_linux-x64.deb
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$deb" --dir "$RUNNER_TEMP"
+          echo "cf673ae985c83f82a111901781211de7ae06b7265ae553ad5f1569c3273d4c0a  $RUNNER_TEMP/$deb" | sha256sum --check
+          node scripts/check-deb.mjs "$RUNNER_TEMP/$deb"
+          dpkg-deb -x "$RUNNER_TEMP/$deb" "$RUNNER_TEMP/deb"
+          install -Dm755 "$RUNNER_TEMP/deb/usr/bin/yingkuang" src-tauri/target/release/yingkuang
+          echo 'b35e8211ed35385290d4e97f8dc363d1e3aecc98a43558fc90db5f3ad7786645  src-tauri/target/release/yingkuang' | sha256sum --check
+      - name: Prepare Ubuntu source archives and native test tools
+        run: |
+          for pocket in jammy jammy-updates jammy-security; do
+            echo "deb-src http://archive.ubuntu.com/ubuntu $pocket main restricted universe multiverse"
+          done | sudo tee /etc/apt/sources.list.d/yingkuang-source.list
+          sudo apt-get update
+          sudo apt-get install -y xdotool squashfs-tools webkit2gtk-driver weston
+          npm run build
+          git restore --source="$GITHUB_SHA" --worktree -- scripts/appimage/runtime-sources.py scripts/appimage/finalize.py
+          git diff --exit-code HEAD -- . ':(exclude)scripts/appimage/runtime-sources.py' ':(exclude)scripts/appimage/finalize.py'
+          python -m unittest discover -s scripts -p 'test_appimage*.py'
+      - name: Package the checked binary using verified Alpine distfiles
+        run: |
+          bash scripts/appimage/build-runtime.sh
+          npm run build:appimage -- --bundle-only
+      - name: Complete provenance and verify X11 and Wayland
+        run: |
+          python scripts/appimage/finalize.py src-tauri/target/release/bundle/appimage/yingkuang.AppDir test-output/yingkuang.AppImage test-output/appimage-materials test-output/appimage-runtime
+          xvfb-run -a -s "-screen 0 1920x1080x24" python scripts/appimage/native-check.py test-output/yingkuang.AppImage test-output/appimage-materials/native-checks.json
+          python scripts/appimage/native-check.py test-output/yingkuang.AppImage test-output/appimage-materials/native-wayland-checks.json --wayland
+          xvfb-run -a -s "-screen 0 1920x1080x24" python scripts/appimage/stage.py test-output/yingkuang.AppImage test-output/appimage-materials
+      - name: Stage only the verified AppImage and supporting materials in the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/beta-release.mjs upload-appimage "$RELEASE_TAG" "$YINGKUANG_BINARY_COMMIT"
+
   beta:
-    if: ${{ !inputs.assemble_only }}
+    if: ${{ !inputs.assemble_only && !inputs.build_commit }}
     permissions:
       contents: write
       actions: read
@@ -140,7 +207,7 @@ jobs:
         run: node scripts/beta-release.mjs upload-platform windows-x64 "$env:RELEASE_TAG" "$env:GITHUB_SHA"
 
   macos:
-    if: ${{ inputs.include_macos && !inputs.assemble_only }}
+    if: ${{ inputs.include_macos && !inputs.assemble_only && !inputs.build_commit }}
     permissions:
       contents: write
       actions: read
@@ -150,7 +217,7 @@ jobs:
 
   assemble:
     needs: [beta, macos]
-    if: ${{ always() && (inputs.assemble_only || (needs.beta.result == 'success' && (!inputs.include_macos || needs.macos.result == 'success'))) }}
+    if: ${{ always() && (inputs.assemble_only || (!inputs.build_commit && needs.beta.result == 'success' && (!inputs.include_macos || needs.macos.result == 'success'))) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     permissions:

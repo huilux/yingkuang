@@ -27,6 +27,28 @@ def remove_transient_links(directory):
         if file.is_symlink(): file.unlink()
 
 
+def seed_musl_cache(recipe, cache):
+    # Use only a filename and digest from the exact aports recipe. abuild still
+    # performs its normal fetch and verify checks on every source and patch.
+    entry = re.search(r'^([0-9a-f]{128})\s+(musl-[0-9.]+\.tar\.gz)$',
+                      recipe.read_text(), re.MULTILINE)
+    if entry is None:
+        return
+    checksum, name = entry.groups()
+    url = f'https://distfiles.alpinelinux.org/distfiles/v3.21/{name}'
+    try:
+        payload = subprocess.check_output(['curl', '--fail', '--silent', '--show-error',
+                                           '--retry', '2', '--connect-timeout', '10',
+                                           '--max-time', '60', url])
+    except subprocess.CalledProcessError:
+        print('Alpine mirror unavailable; using the original abuild sources', flush=True)
+        return
+    if hashlib.sha512(payload).hexdigest() != checksum:
+        raise ValueError(f'Mirror SHA512 differs from the aports recipe for {name}')
+    (cache / name).write_bytes(payload)
+    print(f'Verified {url} against aports SHA512 {checksum}', flush=True)
+
+
 def collect(out):
     packages = {}
     for block in (out / 'apk-installed.txt').read_text().split('\n\n'):
@@ -70,6 +92,8 @@ def collect(out):
                     target.write_bytes(bundle.extractfile(member).read())
         cache = Path('/tmp') / f'fetch-{origin}'
         cache.mkdir()
+        if origin == 'musl':
+            seed_musl_cache(destination / 'APKBUILD', cache)
         environment = dict(__import__('os').environ, SRCDEST=str(cache))
         subprocess.run(['abuild', '-F', 'fetch'], cwd=destination, env=environment, check=True)
         subprocess.run(['abuild', '-F', 'verify'], cwd=destination, env=environment, check=True)

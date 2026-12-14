@@ -188,7 +188,10 @@ def finalize(appdir, output, materials, runtime):
         raise ValueError('Packed AppImage runtime offset mismatch')
     report['appImageSha256'] = audit.digest(output)
     report['filesystemCompression'] = {'algorithm': 'zstd', 'level': 19}
-    report['projectCommit'] = os.environ['GITHUB_SHA']
+    report['projectCommit'] = run('git', 'rev-parse', 'HEAD', cwd=ROOT).decode().strip()
+    if report['projectCommit'] != os.environ.get('YINGKUANG_BINARY_COMMIT', os.environ['GITHUB_SHA']):
+        raise ValueError('Checked-out application source differs from the binary commit')
+    report['packagingCommit'] = os.environ['GITHUB_SHA']
     inventory_file.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(f'AppImage packed: {len(report["packages"])} binary packages, {len(source_records)} exact system source packages; no unresolved payload files')
 
