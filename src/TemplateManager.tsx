@@ -31,6 +31,7 @@ import {
   Plus,
   Rows,
   SealCheck,
+  Sparkle,
   SquaresFour,
   Star,
   Tag,
@@ -79,7 +80,7 @@ import {
   type TemplateSort,
 } from "./template-organization";
 import { builtinFonts, fontSnapshot, subscribeFonts } from "./font-library";
-import { sourceDisplayName } from "./template-sources";
+import { CURATED_SOURCE_ID, sourceDisplayName } from "./template-sources";
 import type { TemplateSourcesController } from "./use-template-sources";
 import { TemplateSourcesPanel } from "./TemplateSourcesPanel";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
@@ -106,9 +107,11 @@ type Props = {
   onPreferencesChange?: (next: TemplatePreferences) => void;
   onToggleFavorite?: (id: string) => void;
   onApply?: (template: TemplateRecord) => void;
+  onApplyPartial?: (template: TemplateRecord, mode: "frame" | "layers") => void;
   onBatch?: (template: TemplateRecord) => void;
   onSetDefault?: (id: string) => void;
   onUpdateMeta?: (id: string, patch: TemplateMetaPatch) => void;
+  onDeriveOrientation?: (id: string, target: "landscape" | "portrait") => void;
   onClose: () => void;
   onRename: (id: string, name: string) => void;
   onDuplicate: (id: string) => { id: string; name: string } | void;
@@ -221,9 +224,11 @@ export function TemplateManager({
   onPreferencesChange,
   onToggleFavorite,
   onApply,
+  onApplyPartial,
   onBatch,
   onSetDefault,
   onUpdateMeta,
+  onDeriveOrientation,
   onClose,
   onRename,
   onDuplicate,
@@ -344,6 +349,7 @@ export function TemplateManager({
 
   const scopeCounts = useMemo(() => {
     let official = 0;
+    let curated = 0;
     let personal = 0;
     let favorites = 0;
     let recent = 0;
@@ -351,6 +357,7 @@ export function TemplateManager({
     const favBySource: Record<string, number> = {};
     for (const template of templates) {
       if (template.builtIn) official++;
+      else if (template.sourceId === CURATED_SOURCE_ID) curated++;
       else if (template.sourceId) {
         bySource[template.sourceId] = (bySource[template.sourceId] ?? 0) + 1;
         if (favSet.has(template.id)) favBySource[template.sourceId] = (favBySource[template.sourceId] ?? 0) + 1;
@@ -358,7 +365,7 @@ export function TemplateManager({
       if (favSet.has(template.id)) favorites++;
       if (recentSet.has(template.id)) recent++;
     }
-    return { all: templates.length, official, personal, favorites, recent, bySource, favBySource };
+    return { all: templates.length, official, curated, personal, favorites, recent, bySource, favBySource };
   }, [templates, favSet, recentSet]);
 
   const categoryCounts = useMemo(() => {
@@ -780,6 +787,7 @@ export function TemplateManager({
   const scopeItems: ReadonlyArray<{ id: TemplateScopeFilter; label: string; count: number; icon: typeof SquaresFour }> = [
     { id: "all", label: "全部", count: scopeCounts.all, icon: SquaresFour },
     { id: "official", label: "官方模板", count: scopeCounts.official, icon: SealCheck },
+    ...(scopeCounts.curated > 0 ? [{ id: "curated" as const, label: "精选扩展库", count: scopeCounts.curated, icon: Sparkle }] : []),
     { id: "personal", label: "我的模板", count: scopeCounts.personal, icon: User },
     { id: "favorites", label: "我的收藏", count: scopeCounts.favorites, icon: Star },
     { id: "recent", label: "最近使用", count: scopeCounts.recent, icon: ClockCounterClockwise },
@@ -1648,6 +1656,32 @@ export function TemplateManager({
                           >
                             套用到当前照片
                           </button>
+                          {onApplyPartial && (
+                            <div className="template-detail-partial-row" role="group" aria-label="局部套用模板">
+                              <button
+                                className="button secondary"
+                                type="button"
+                                title="仅应用该模板的相框外观、留白和内细边，保留当前照片的水印文字"
+                                onClick={() => {
+                                  onApplyPartial(selectedTemplate, "frame");
+                                  onClose();
+                                }}
+                              >
+                                仅套用相框
+                              </button>
+                              <button
+                                className="button secondary"
+                                type="button"
+                                title="仅应用该模板的水印文字与装饰图形，保留当前照片的相框外观"
+                                onClick={() => {
+                                  onApplyPartial(selectedTemplate, "layers");
+                                  onClose();
+                                }}
+                              >
+                                仅套用水印
+                              </button>
+                            </div>
+                          )}
                           {selectedPhotoCount > 0 && onBatch && (
                             <button
                               className="button secondary"
@@ -1712,7 +1746,7 @@ export function TemplateManager({
                             )}
                             {selectedTemplate.builtIn ? "重置原版" : "删除模板"}
                           </button>
-                        ) : sources ? (
+                        ) : sources && selectedTemplate.sourceId !== CURATED_SOURCE_ID ? (
                           <button
                             className="button secondary"
                             type="button"
@@ -1762,6 +1796,26 @@ export function TemplateManager({
                             <dd>{selectedStats.hasRatio ? "固定比例" : "跟随照片"}</dd>
                           </div>
                         </dl>
+                        {!selectedTemplate.sourceId && onDeriveOrientation && (() => {
+                          const missingPortrait = !!selectedTemplate.layouts.landscape && !selectedTemplate.layouts.portrait;
+                          const missingLandscape = !selectedTemplate.layouts.landscape && !!selectedTemplate.layouts.portrait;
+                          if (!missingPortrait && !missingLandscape) return null;
+                          const target: "landscape" | "portrait" = missingPortrait ? "portrait" : "landscape";
+                          return (
+                            <div className="template-derive-row">
+                              <button
+                                className="button secondary"
+                                type="button"
+                                onClick={() => {
+                                  onDeriveOrientation(selectedTemplate.id, target);
+                                  flashNotice(`已根据现有方向自动派生${target === "portrait" ? "竖图" : "横图"}布局`);
+                                }}
+                              >
+                                自动派生{target === "portrait" ? "竖图" : "横图"}布局
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -1769,7 +1823,9 @@ export function TemplateManager({
                       <h4>信息与分类</h4>
                       {selectedTemplate.sourceId && (
                         <p className="template-source-readonly-hint">
-                          来自外部模板源「{sourceDisplayName(selectedTemplate, sourceList)}」，同步时自动更新；点击上方「复制副本」可转为我的模板自由编辑。
+                          {selectedTemplate.sourceId === CURATED_SOURCE_ID
+                            ? "内置精选扩展模板，点击上方「复制副本」可转为我的模板自由编辑。"
+                            : `来自外部模板源「${sourceDisplayName(selectedTemplate, sourceList)}」，同步时自动更新；点击上方「复制副本」可转为我的模板自由编辑。`}
                         </p>
                       )}
                       {onUpdateMeta && !selectedTemplate.sourceId ? (

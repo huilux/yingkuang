@@ -1,4 +1,5 @@
 import { isNonTextSource } from "./layer-graphics.ts";
+import { CURATED_SOURCE_ID } from "./template-sources.ts";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
 
 export const templatePrefsKey = "yingkuang-template-prefs-v2";
@@ -13,6 +14,7 @@ export const templateCategories: ReadonlyArray<{ id: TemplateCategory; label: st
   { id: "film", label: "胶片画幅" },
   { id: "editorial", label: "杂志展览" },
   { id: "dark", label: "暗调画廊" },
+  { id: "social", label: "社交画幅" },
   { id: "custom", label: "其他风格" },
 ];
 
@@ -22,18 +24,20 @@ export const suggestedTemplateTags: readonly string[] = [
   "白框",
   "模糊",
   "暗色",
+  "色卡",
+  "胶片",
+  "拍立得",
+  "细边",
+  "社交",
   "双行参数",
   "居中",
   "极简",
-  "宽留白",
-  "无相机标识",
-  "适配竖图",
   "签名",
 ];
 
 export type TemplateSort = "default" | "recent" | "updated" | "name";
 export type TemplateManagerView = "grid" | "list";
-export type TemplateScopeFilter = "all" | "official" | "personal" | "favorites" | "recent" | `source:${string}`;
+export type TemplateScopeFilter = "all" | "official" | "curated" | "personal" | "favorites" | "recent" | `source:${string}`;
 
 export type TemplatePreferences = {
   favorites: string[];
@@ -68,7 +72,10 @@ export function effectiveTemplateCategory(template: TemplateRecord): TemplateCat
   if (!doc) return "custom";
   if (doc.frame.type === "blur") return "blur";
   if (hexLuminance(doc.frame.color) < 0.32) return "dark";
-  if (doc.frame.canvasRatio !== undefined) return "film";
+  if (doc.frame.canvasRatio !== undefined) {
+    const text = `${template.name} ${template.description}`.toLocaleLowerCase();
+    return /胶片|拍立得|film|polaroid/.test(text) ? "film" : "social";
+  }
   const text = `${template.name} ${template.description}`.toLocaleLowerCase();
   if (/胶片|拍立得|film|polaroid/.test(text)) return "film";
   if (/杂志|画册|展览|editorial|magazine|gallery/.test(text)) return "editorial";
@@ -216,6 +223,7 @@ export function filterAndSortTemplates(
 
   const filtered = templates.filter((template) => {
     if (scope === "official" && !template.builtIn) return false;
+    if (scope === "curated" && template.sourceId !== CURATED_SOURCE_ID) return false;
     if (scope === "personal" && (template.builtIn || !!template.sourceId)) return false;
     if (scope === "favorites" && !favSet.has(template.id)) return false;
     if (scope === "recent" && !recentIndex.has(template.id)) return false;
@@ -228,9 +236,11 @@ export function filterAndSortTemplates(
       const tokens = query.split(/\s+/).filter(Boolean);
       const sourceLabel = template.builtIn
         ? "官方模板 内置"
-        : template.sourceId
-          ? `外部源 ${template.sourceId} ${options.sourceNames?.[template.sourceId] ?? ""}`
-          : "自定义模板 我的模板";
+        : template.sourceId === CURATED_SOURCE_ID
+          ? "精选扩展库 精选 内置"
+          : template.sourceId
+            ? `外部源 ${template.sourceId} ${options.sourceNames?.[template.sourceId] ?? ""}`
+            : "自定义模板 我的模板";
       const haystack = [
         template.name,
         template.description,

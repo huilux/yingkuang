@@ -6164,4 +6164,77 @@ mod tests {
         bad_mark.layers[3].mark_options.as_mut().unwrap().preset = Some("unknown-logo".into());
         assert!(validate_document(&bad_mark).is_err());
     }
+
+    #[test]
+    fn all_curated_templates_validate_and_render_in_native_export() {
+        let raw = include_str!("../../src/data/curated-templates.json");
+        let parsed: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let templates = parsed["templates"].as_array().unwrap();
+        assert_eq!(templates.len(), 24);
+
+        let root = tempfile::tempdir().unwrap();
+        let photo_path = root.path().join("demo.png");
+        let source = RgbaImage::from_fn(240, 160, |x, y| {
+            if x < 120 {
+                Rgba([28, 56, 104, 255])
+            } else if y < 80 {
+                Rgba([220, 185, 130, 255])
+            } else {
+                Rgba([62, 128, 92, 255])
+            }
+        });
+        source.save(&photo_path).unwrap();
+
+        let overrides = HashMap::from([
+            ("make".to_owned(), "FUJIFILM".to_owned()),
+            ("model".to_owned(), "GFX100 II".to_owned()),
+            ("camera".to_owned(), "FUJIFILM GFX100 II".to_owned()),
+            ("lens".to_owned(), "GF55mmF1.7 R WR".to_owned()),
+            ("focalLength".to_owned(), "55mm".to_owned()),
+            ("aperture".to_owned(), "f/1.7".to_owned()),
+            ("shutter".to_owned(), "1/500s".to_owned()),
+            ("iso".to_owned(), "ISO100".to_owned()),
+            ("capturedAt".to_owned(), "2026:08:22 18:42:10".to_owned()),
+        ]);
+        let settings = ExportSettings {
+            size: "long-edge".into(),
+            long_edge: 800,
+            ..test_settings(root.path())
+        };
+
+        let render_ids = [
+            "curated-minimal-leica-bar",
+            "curated-film-35mm-contact",
+            "curated-editorial-jp-vertical",
+            "curated-editorial-pantone-card",
+            "curated-blur-cinema-palette",
+            "curated-dark-studio-spec",
+            "curated-social-4x5-palette",
+        ];
+
+        for entry in templates {
+            crate::templates::validate_optional_metadata(entry).unwrap();
+            let id = entry["id"].as_str().unwrap();
+            for orient in ["landscape", "portrait"] {
+                let doc: EditorDocument =
+                    serde_json::from_value(entry["layouts"][orient].clone()).unwrap();
+                validate_document(&doc)
+                    .unwrap_or_else(|e| panic!("Curated template {id}/{orient} failed: {e}"));
+                if orient == "landscape" && render_ids.contains(&id) {
+                    let item = ExportItem {
+                        source_revision: None,
+                        contact_sheet: None,
+                        path: photo_path.to_string_lossy().into_owned(),
+                        document: doc,
+                        overrides: overrides.clone(),
+                        output_suffix: None,
+                        crop: None,
+                    };
+                    let (_, w, h) = render_item(&item, &settings)
+                        .unwrap_or_else(|e| panic!("Render failed for {id}: {e}"));
+                    assert!(w > 200 && h > 200);
+                }
+            }
+        }
+    }
 }

@@ -402,3 +402,12 @@
   border-radius: 2px; padding: 0 4px; font-size: var(--label); font-weight: 560;
   line-height: 1.4; border: 1px solid var(--line-strong);
 }
+.frame-adaptive-swatches {
+  display: grid; gap: 5px; margin-top: 2px;
+}
+.frame-adaptive-label {
+  font-size: var(--caption); color: var(--text-tertiary);
+}
+.frame-adaptive-swatches .frame-swatches {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}

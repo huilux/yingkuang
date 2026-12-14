@@ -52,8 +52,11 @@ export type SourceTestResult = {
   message: string;
 };
 
+export const CURATED_SOURCE_ID = "curated";
+
 const reservedSourceIds = new Set([
   "official",
+  CURATED_SOURCE_ID,
   "personal",
   "all",
   "favorites",
@@ -135,6 +138,7 @@ export function sourceDisplayName(
 ): string {
   if (template.builtIn) return "官方模板";
   if (!template.sourceId) return "自定义模板";
+  if (template.sourceId === CURATED_SOURCE_ID) return "精选扩展库";
   const match = sources.find((item) => item.config.id === template.sourceId);
   return match ? match.config.name : `外部源 · ${template.sourceId}`;
 }

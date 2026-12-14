@@ -8,7 +8,8 @@
     default: { createRoot },
   } = await import(moduleUrl("react-dom_client"));
   const { readTemplates } = await import("/src/template-library.ts");
-  const initialCount = readTemplates().filter((template) => template.builtIn).length;
+  const { curatedTemplates } = await import("/src/curated-templates.ts");
+  const initialCount = readTemplates().filter((template) => template.builtIn).length + curatedTemplates().length;
   const keys = [
     "yingkuang-session-v2",
     "yingkuang-templates-v3",

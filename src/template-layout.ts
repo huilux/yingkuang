@@ -3,6 +3,97 @@ import { pruneLayerGroups } from "./layer-groups.ts";
 import { pruneLayoutRules, resolveDocumentLayout, type TextSize } from "./document-layout.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 
+export type TemplateOrientation = "landscape" | "portrait";
+export type TemplateApplyMode = "full" | "frame" | "layers";
+
+/** Apply a template in full, frame-only (preserving current layers), or layers-only (preserving current frame). */
+export function applyTemplateMode(
+  current: EditorDocument,
+  template: TemplateRecord,
+  photo: PhotoAsset,
+  mode: TemplateApplyMode,
+): EditorDocument {
+  const orientation = photoOrientation(photo);
+  const rawIncoming = template.layouts[orientation] ?? template.layouts.landscape ?? template.layouts.portrait;
+  if (!rawIncoming) throw new Error(`模板“${template.name}”没有可用布局`);
+  const incoming = cloneDocument(rawIncoming);
+  if (mode === "full") return incoming;
+  const base = cloneDocument(current);
+  if (mode === "frame") {
+    base.frame = incoming.frame;
+    base.regions = incoming.regions;
+    return base;
+  }
+  // mode === "layers": keep user's frame aesthetics, replace layers & rules,
+  // and enable any margin region required by visible incoming layers.
+  base.layers = incoming.layers;
+  if (incoming.distributions) base.distributions = incoming.distributions;
+  else delete base.distributions;
+  if (incoming.alignments) base.alignments = incoming.alignments;
+  else delete base.alignments;
+  for (const regionId of ["top", "bottom", "left", "right"] as const) {
+    const needed = incoming.layers.some((layer) => layer.visible && layer.region === regionId);
+    if (needed && !base.regions[regionId].enabled && incoming.regions[regionId].enabled) {
+      base.regions[regionId] = structuredClone(incoming.regions[regionId]);
+    }
+  }
+  pruneLayoutRules(base);
+  pruneLayerGroups(base);
+  return base;
+}
+
+/** Deterministically derive a harmonious opposite-orientation layout (landscape <-> portrait). */
+export function deriveOppositeOrientationLayout(
+  source: EditorDocument,
+  targetOrientation: TemplateOrientation,
+): EditorDocument {
+  const derived = cloneDocument(source);
+  const toPortrait = targetOrientation === "portrait";
+  const widthRatio = toPortrait ? 1000 / 1500 : 1500 / 1000;
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+
+  if (toPortrait) {
+    if (derived.regions.bottom.enabled && derived.regions.bottom.extra > 18) {
+      derived.regions.bottom.extra = round2(clamp(derived.regions.bottom.extra * 0.88, 6, 40));
+    }
+    if (derived.regions.top.enabled && derived.regions.top.extra > 14) {
+      derived.regions.top.extra = round2(clamp(derived.regions.top.extra * 0.88, 4, 30));
+    }
+  }
+
+  for (const layer of derived.layers) {
+    if (layer.source === "shape" && layer.shapeOptions) {
+      if (layer.shapeOptions.width > 320 && layer.shapeOptions.width > layer.shapeOptions.height * 2) {
+        layer.shapeOptions.width = Math.round(clamp(layer.shapeOptions.width * widthRatio, 80, 1600));
+      }
+      if (layer.shapeOptions.height > 320 && layer.shapeOptions.height > layer.shapeOptions.width * 2) {
+        layer.shapeOptions.height = Math.round(clamp(layer.shapeOptions.height / widthRatio, 80, 1600));
+      }
+    }
+    if (layer.source === "paletteStrip" && layer.paletteOptions) {
+      const p = layer.paletteOptions;
+      const total = p.count * p.swatchWidth + Math.max(0, p.count - 1) * p.gap;
+      if (toPortrait && total > 820) {
+        const scale = 820 / total;
+        p.swatchWidth = Math.round(clamp(p.swatchWidth * scale, 12, 200));
+        p.gap = Math.round(clamp(p.gap * scale, 0, 60));
+      }
+    }
+    if (layer.textOptions?.maxWidth !== undefined) {
+      if (toPortrait && layer.textOptions.maxWidth > 76) {
+        layer.textOptions.maxWidth = round2(clamp(layer.textOptions.maxWidth * 0.85, 20, 92));
+      } else if (!toPortrait && layer.textOptions.maxWidth < 75) {
+        layer.textOptions.maxWidth = round2(clamp(layer.textOptions.maxWidth / 0.85, 20, 95));
+      }
+    }
+  }
+
+  pruneLayoutRules(derived);
+  pruneLayerGroups(derived);
+  return derived;
+}
+
 // Carry photo-specific edits across orientation changes instead of replacing
 // the entire current composition with the other template layout.
 export function reorientTemplateDocument(template: TemplateRecord | undefined, before: PhotoAsset, after: PhotoAsset, current: EditorDocument, measure: TextSize): EditorDocument {

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useMemo, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useMemo, useState, type RefObject } from "react";
 import { LinkSimple, LinkSimpleBreak } from "@phosphor-icons/react";
 import { suggestWatermarkInk } from "../watermark-contrast";
 import { layoutWatermarkText } from "../watermark-text";
+import { adaptiveFrameSwatches, extractPhotoPalette } from "../photo-colors";
 import { ColorControl } from "../ColorControl";
 import { Segmented, SliderRow } from "../EditorControls";
 import { SelectControl } from "../SelectControl";
@@ -59,6 +60,21 @@ export function FrameInspector({
   const ink = useMemo(
     () => suggestWatermarkInk(stable, photo, layoutWatermarkText),
     [stable, photo, fontRevision],
+  );
+  const [photoPalette, setPhotoPalette] = useState<string[]>([]);
+  useEffect(() => {
+    if (frame.type !== "solid" || !photo.thumbnailDataUrl) return;
+    let active = true;
+    void extractPhotoPalette(photo, 4).then((colors) => {
+      if (active) setPhotoPalette(colors);
+    });
+    return () => {
+      active = false;
+    };
+  }, [frame.type, photo.id, photo.thumbnailDataUrl, photo.crop]);
+  const adaptiveSwatches = useMemo(
+    () => (frame.type === "solid" ? adaptiveFrameSwatches(photoPalette) : []),
+    [frame.type, photoPalette],
   );
   const colors = [
     ["亮白", "#FFFFFF"],
@@ -167,6 +183,25 @@ export function FrameInspector({
                 </button>
               ))}
             </div>
+            {adaptiveSwatches.length > 0 && (
+              <div className="frame-adaptive-swatches">
+                <span className="frame-adaptive-label">照片自适应底色</span>
+                <div className="frame-swatches" role="group" aria-label="照片自适应底色">
+                  {adaptiveSwatches.map((swatch) => (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      title={`${swatch.label} · ${swatch.color}`}
+                      aria-label={`使用${swatch.label}相框`}
+                      aria-pressed={frame.color.toUpperCase() === swatch.color}
+                      onClick={() => updateColor(swatch.color)}
+                    >
+                      <span style={{ backgroundColor: swatch.color }} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <ColorControl label="相框颜色" value={frame.color} photo={photo} onChange={updateColor} />
             {ink && (
               <div className="frame-ink" role="group" aria-label="水印可读性建议">

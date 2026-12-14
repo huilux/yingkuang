@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                       innerWidth <= initialWidth && innerHeight <= initialHeight, 'Native restore did not resize the viewport');
                   }
                   return {passed:true,templatePhotoPreviews:'passed',editorBitmapWidth:stage().findOne('.preview-photo').image().naturalWidth,devicePixelRatio,cssWidth,backingWidth,samples};
-                })().then(done,error=>done({passed:false,reason:String(error)}));''', [str(display_photo), wayland, len(json.loads((root / 'src/data/builtin-templates.json').read_text())['templates'])])
+                })().then(done,error=>done({passed:false,reason:String(error)}));''', [str(display_photo), wayland, len(json.loads((root / 'src/data/builtin-templates.json').read_text())['templates']) + len(json.loads((root / 'src/data/curated-templates.json').read_text())['templates'])])
             if not display_checks.get('passed'): raise RuntimeError(display_checks)
             resized = request('POST', f'/session/{session}/window/rect', {'width':1200,'height':800})
             if (resized['width'], resized['height']) != (1200, 800): raise RuntimeError('Native window size did not change')

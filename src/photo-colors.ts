@@ -33,6 +33,77 @@ export function photoPalette(pixels:Uint8ClampedArray, count = 5):string[] {
   return colors.map(color=>`#${color.map(value=>value.toString(16).padStart(2,"0")).join("").toUpperCase()}`);
 }
 
+export type AdaptiveFrameSwatch = {
+  id: string;
+  label: string;
+  color: string;
+};
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255, gn = g / 255, bn = b / 255;
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === rn ? (gn - bn) / d + (gn < bn ? 6 : 0)
+    : max === gn ? (bn - rn) / d + 2
+    : (rn - gn) / d + 4;
+  return [h / 6, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue2rgb = (p: number, q: number, t: number) => {
+    const tt = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  let r: number, g: number, b: number;
+  if (s <= 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1 / 3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1 / 3);
+  }
+  return `#${[r, g, b].map((c) => Math.round(Math.max(0, Math.min(255, c * 255))).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
+
+function parseHexHsl(hex: string): [number, number, number] | null {
+  const clean = hexColor(hex);
+  if (!clean) return null;
+  return rgbToHsl(
+    parseInt(clean.slice(1, 3), 16),
+    parseInt(clean.slice(3, 5), 16),
+    parseInt(clean.slice(5, 7), 16),
+  );
+}
+
+/** Generate 4 photo-harmonized low-saturation museum/Morandi matte frame colors. */
+export function adaptiveFrameSwatches(palette: readonly string[]): AdaptiveFrameSwatch[] {
+  const parsed = palette.map(parseHexHsl).filter((item): item is [number, number, number] => !!item);
+  if (!parsed.length) return [];
+  const primary = parsed[0];
+  const secondary = parsed.find((item) => item[1] > 0.14) ?? parsed[1] ?? primary;
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+  const candidates: AdaptiveFrameSwatch[] = [
+    { id: "paper", label: "纸白映色", color: hslToHex(primary[0], clamp(primary[1] * 0.22, 0.03, 0.13), 0.955) },
+    { id: "morandi", label: "莫兰迪灰", color: hslToHex(secondary[0], clamp(secondary[1] * 0.28, 0.05, 0.20), 0.81) },
+    { id: "slate", label: "雾影深灰", color: hslToHex(primary[0], clamp(primary[1] * 0.30, 0.05, 0.22), 0.21) },
+    { id: "obsidian", label: "夜幕深底", color: hslToHex(primary[0], clamp(primary[1] * 0.32, 0.06, 0.25), 0.095) },
+  ];
+  const seen = new Set<string>();
+  return candidates.filter((item) => {
+    if (seen.has(item.color)) return false;
+    seen.add(item.color);
+    return true;
+  });
+}
+
 const photoPaletteCache = new Map<string, string[]>();
 
 export function extractPhotoPaletteFromCanvas(

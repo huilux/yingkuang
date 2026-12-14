@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { isValidTemplate, parseBuiltInCatalog } from '../src/builtin-template-catalog.ts';
 import { parseTemplateBackup } from '../src/template-library.ts';
 import { calculateGeometry, layerPosition, resolveLayerContent } from '../src/editor-model.ts';
+import { resolveDocumentLayout } from '../src/document-layout.ts';
 import { isVisible } from '../src/canvas-camera.ts';
 import { graphicLayerDimensions, isGraphicSource, isNonTextSource } from '../src/layer-graphics.ts';
 import { suggestWatermarkInk } from '../src/watermark-contrast.ts';
@@ -177,10 +178,11 @@ export function auditTemplate(template, file = '') {
       warnings.push(`${orientation} 留白对比度偏低：${names}（建议改用${ink.label}）`);
     }
 
-    // Bounds & long-EXIF overflow audit
+    // Bounds & long-EXIF overflow audit (after resolving alignment/distribution rules)
+    const resolvedLong = resolveDocumentLayout(doc, longP, estimateLayerSize);
     let visibleOnNoExif = 0;
-    for (const layer of doc.layers) {
-      if (!isVisible(layer, doc.regions)) continue;
+    for (const layer of resolvedLong.layers) {
+      if (!isVisible(layer, resolvedLong.regions)) continue;
       const pos = layerPosition(layer, geom);
 
       const longContent = resolveLayerContent(layer, longP);

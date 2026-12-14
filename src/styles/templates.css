@@ -1220,6 +1220,30 @@
   font-size: var(--label);
 }
 
+.template-detail-partial-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.template-detail-partial-row .button {
+  min-height: 29px;
+  padding: 0 8px;
+  font-size: var(--caption);
+  white-space: nowrap;
+}
+
+.template-derive-row {
+  margin-top: 8px;
+}
+
+.template-derive-row .button {
+  width: 100%;
+  min-height: 29px;
+  padding: 0 8px;
+  font-size: var(--caption);
+}
+
 .template-detail-util-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

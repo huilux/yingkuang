@@ -174,6 +174,7 @@ fn validate_source_id(id: &str) -> Result<(), String> {
         || matches!(
             id,
             "official"
+                | "curated"
                 | "personal"
                 | "all"
                 | "favorites"

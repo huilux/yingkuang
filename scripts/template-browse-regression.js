@@ -66,11 +66,14 @@
     navButton('官方模板').click(); await t.frame();
     const officialCount = rows().length;
     t.assert(officialCount > 0 && rows().every(row => row.textContent.includes('官方模板')), 'Official source filter failed');
+    navButton('精选扩展库').click(); await t.frame();
+    const curatedCount = rows().length;
+    t.assert(curatedCount === 24 && rows().every(row => row.textContent.includes('精选扩展库')), 'Curated source filter failed');
     navButton('我的模板').click(); await t.frame();
     const personalCount = rows().length;
     t.assert(rows().every(row => row.textContent.includes('自定义模板')), 'Personal source filter failed');
     if (!personalCount) t.assert(manager().textContent.includes('还没有个人模板'), 'Personal empty state has no next step');
-    t.assert(officialCount + personalCount === count, 'Source filters lost templates');
+    t.assert(officialCount + curatedCount + personalCount === count, 'Source filters lost templates');
     navButton('全部').click(); await t.frame();
     t.assert(rows().length === count, 'All templates did not return');
 
@@ -82,8 +85,10 @@
     t.assert(rows().length === count, 'Resetting category did not restore all templates');
 
     const search = manager().querySelector('input[aria-label="搜索模板"]');
-    t.change(search, '纯白'); await t.frame();
-    t.assert(rows().length > 0 && rows().every(row => row.textContent.includes('纯白')), 'Search did not filter templates');
+    t.change(search, '纯白相框'); await t.frame();
+    t.assert(rows().length > 0 && rows().every(row => row.textContent.includes('纯白相框')), 'Search did not filter templates');
+    t.change(search, '色卡'); await t.frame();
+    t.assert(rows().length >= 4 && rows().length < count, 'Curated tag/title search did not filter templates');
     manager().querySelector('[aria-label="清空搜索"]').click(); await t.frame();
     t.assert(rows().length === count, 'Clearing search did not restore all templates');
 
@@ -117,15 +122,19 @@
     await orientation(sidebar, true);
     button('管理模板库').click(); await t.waitFor(manager, 'Manager did not reopen');
     await orientation(manager().querySelector('.template-manager-list'), true);
+    // Verify partial apply actions exist in detail inspector without mutating workspace during browsing.
+    t.assert(button('仅套用相框', manager()) && button('仅套用水印', manager()), 'Partial apply buttons missing from inspector');
     t.assert(defaultField.value === nextDefault, 'Browsing another photo changed the import default');
     t.assert(JSON.stringify(JSON.parse(localStorage.getItem(sessionKey)).documentsByPath) === docs && localStorage.getItem(templatesKey) === library, 'Browsing modified photo or template documents');
     t.assert(localStorage.getItem(retiredOrgKey) === '{broken', 'Browsing rewrote retired preferences');
     return {
       threePaneStudio: true,
+      curatedPackLoaded: curatedCount === 24,
       sourceAndCategoryFilters: true,
       searchAndViewToggle: true,
       favoritesRoundTrip: true,
       inspectorOrientationPreview: true,
+      partialApplyControlsPresent: true,
       automaticPhotoOrientation: true,
       retiredPreferencesIgnored: true,
       documentsUnmodified: true,

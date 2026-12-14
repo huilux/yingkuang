@@ -186,6 +186,7 @@ export type TemplateCategory =
   | "film"
   | "editorial"
   | "dark"
+  | "social"
   | "custom";
 
 export interface TemplateRecord {

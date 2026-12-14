@@ -26,7 +26,7 @@ import { sourceDisplayName, type SourceState } from "../template-sources";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "../types";
 
 export type TemplateView = {
-  source: "all" | "favorites" | "builtin" | "personal" | `source:${string}`;
+  source: "all" | "favorites" | "builtin" | "curated" | "personal" | `source:${string}`;
   rows: boolean;
 };
 type TemplateProps = {
@@ -331,6 +331,7 @@ export function TemplateBrowser(props: TemplateProps) {
             <option value="all">全部模板</option>
             <option value="favorites">我的收藏</option>
             <option value="builtin">官方模板</option>
+            <option value="curated">精选扩展库</option>
             <option value="personal">我的模板</option>
             {sourceList
               .filter((item) => item.config.enabled)

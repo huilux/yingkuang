@@ -9,7 +9,8 @@ import { makeDeliveryProof } from "./delivery-proof";
 import { DeliveryProof, ProofVariant } from "./workspace/DeliveryProof";
 import { ExportWarnings } from "./workspace/ExportWarnings";
 import { OutputPath } from "./workspace/OutputPath";
-import { sameLayoutValue } from "./template-layout";
+import { applyTemplateMode, deriveOppositeOrientationLayout, sameLayoutValue } from "./template-layout";
+import { curatedTemplates } from "./curated-templates";
 import { draftSuffix, readCollage, unpackLibrary, type DraftEntry, type DraftLibrary } from "./collage/library";
 import type { CollageMemory } from "./collage/memory";
 import { isPrintableMark, orderedPhotos, pageCapacity, sheetSignature, type Composition } from "./collage/geometry";
@@ -289,9 +290,10 @@ function App() {
   const defaultTemplateRef=useRef(defaultTemplateId);defaultTemplateRef.current=defaultTemplateId;
   const localTemplatesRef=useRef(templates);localTemplatesRef.current=templates;
   const templateSources = useTemplateSources();
+  const curatedList = useMemo(() => curatedTemplates(), []);
   const allTemplates = useMemo(
-    () => mergeTemplatesWithSources(templates, templateSources.sources),
-    [templates, templateSources.sources],
+    () => mergeTemplatesWithSources([...templates, ...curatedList], templateSources.sources),
+    [templates, curatedList, templateSources.sources],
   );
   const templatesRef=useRef(allTemplates);templatesRef.current=allTemplates;
   const restoredSourceDefault = useRef(false);
@@ -1299,6 +1301,48 @@ function App() {
     setMessage(`已应用“${template.name}”到 ${targetIds.length} 张照片`);
   }
 
+  function applyTemplatePartial(template: TemplateRecord, mode: "frame" | "layers") {
+    if (!activePhoto || !activeDocument) return;
+    commitTransaction();
+    const base = currentDocument.current ?? activeDocument;
+    const nextDoc = applyTemplateMode(base, template, activePhoto, mode);
+    if (sameLayoutValue(base, nextDoc)) {
+      setMessage(`当前照片的${mode === "frame" ? "相框" : "水印"}已与“${template.name}”一致`);
+      return;
+    }
+    pushHistory(captureHistory([activeId]));
+    preparePhotoEdit(appShell.current);
+    currentDocument.current = nextDoc;
+    setSelectedLayerIds([]);
+    setDocuments((current) => ({ ...current, [activeId]: nextDoc }));
+    setTemplatePrefs((current) => {
+      const next = recordRecentTemplate(current, template.id);
+      if (next !== current) saveTemplatePreferences(next);
+      return next;
+    });
+    setMessage(`已仅套用“${template.name}”的${mode === "frame" ? "相框与留白" : "水印与图形排版"} · 可撤销`);
+  }
+
+  function deriveTemplateOrientation(id: string, target: "landscape" | "portrait") {
+    const sourceKey = target === "portrait" ? "landscape" : "portrait";
+    const match = localTemplatesRef.current.find((item) => item.id === id);
+    const sourceDoc = match?.layouts[sourceKey];
+    if (!match || !sourceDoc) return;
+    const derived = deriveOppositeOrientationLayout(sourceDoc, target);
+    setTemplates((current) =>
+      current.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              layouts: { ...item.layouts, [target]: derived },
+              updatedAt: Date.now(),
+            }
+          : item,
+      ),
+    );
+    setMessage(`已为“${match.name}”自动派生${target === "portrait" ? "竖图" : "横图"}布局`);
+  }
+
   function copyLayout(id: string) {
     commitTransaction();
     const photo = photoIndex.get(id);
@@ -1488,7 +1532,7 @@ function App() {
   function deleteTemplate(id: string) {
     const remainingLocal = localTemplatesRef.current.filter((template) => template.id !== id);
     setTemplates(remainingLocal);
-    const allRemaining = [...remainingLocal, ...templateSources.syncedTemplates];
+    const allRemaining = [...remainingLocal, ...curatedList, ...templateSources.syncedTemplates];
     setTemplatePrefs((prefs) => {
       const pruned = pruneTemplatePreferences(prefs, allRemaining);
       if (pruned !== prefs) saveTemplatePreferences(pruned);
@@ -2703,7 +2747,7 @@ function App() {
           void importNativePhotos(importSummary.failures.map(entry => entry.path), true);
         } : undefined} />}
       <Suspense fallback={<div className="modal-backdrop" role="status">正在载入工具…</div>}>
-      {showTemplateManager && <TemplateManager templates={allTemplates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} sources={templateSources} onRemoveSource={removeCustomSource} defaultTemplateId={defaultTemplateId} activeTemplateId={activeTemplate} selectedPhotoCount={selectedCount > 1 || !checkedSet.has(activeId) ? selectedCount : 0} photo={activePhoto} preferences={templatePrefs} onPreferencesChange={updateTemplatePrefs} onToggleFavorite={handleToggleFavoriteTemplate} onApply={template => applyTemplate(template, [activeId])} onBatch={template => { commitTransaction(); setPendingTemplate(template); }} onSetDefault={setDefaultTemplateId} onUpdateMeta={updateTemplateMeta} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
+      {showTemplateManager && <TemplateManager templates={allTemplates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} sources={templateSources} onRemoveSource={removeCustomSource} defaultTemplateId={defaultTemplateId} activeTemplateId={activeTemplate} selectedPhotoCount={selectedCount > 1 || !checkedSet.has(activeId) ? selectedCount : 0} photo={activePhoto} preferences={templatePrefs} onPreferencesChange={updateTemplatePrefs} onToggleFavorite={handleToggleFavoriteTemplate} onApply={template => applyTemplate(template, [activeId])} onApplyPartial={applyTemplatePartial} onBatch={template => { commitTransaction(); setPendingTemplate(template); }} onSetDefault={setDefaultTemplateId} onUpdateMeta={updateTemplateMeta} onDeriveOrientation={deriveTemplateOrientation} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
       {showContactSheet&&<ContactSheetDialog initial={collageDraft.current} onKeep={value=>{collageDraft.current=value;}}
         library={collageLibrary} onLibrary={setCollageLibrary} flush={collageFlush} onExportDrafts={exportCollages}
         saving={snapshotSaving} saveError={storageErrors.session}

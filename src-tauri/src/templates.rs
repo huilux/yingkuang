@@ -163,7 +163,7 @@ pub(crate) fn validate_optional_metadata(template: &Value) -> Result<(), String>
         && !category.as_str().is_some_and(|c| {
             matches!(
                 c,
-                "minimal" | "blur" | "film" | "editorial" | "dark" | "custom"
+                "minimal" | "blur" | "film" | "editorial" | "dark" | "social" | "custom"
             )
         })
     {

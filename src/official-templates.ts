@@ -4,6 +4,7 @@ import fonts from "./font-catalog.json" with { type: "json" };
 import retired from "./retired-fonts.json" with {type:"json"};
 import type {EditorDocument,TemplateRecord} from "./types";
 import { isProfileSource } from "./personal-profile.ts";
+import { isNonTextSource } from "./layer-graphics.ts";
 
 export const officialTemplateConfig = config;
 const pick=<T extends object,K extends keyof T>(value:T,keys:readonly K[]):Pick<T,K>=>Object.fromEntries(keys.map(key=>[key,value[key]])) as Pick<T,K>;
@@ -12,11 +13,21 @@ const pick=<T extends object,K extends keyof T>(value:T,keys:readonly K[]):Pick<
 export function prepareOfficialCatalog(templates:TemplateRecord[],defaultTemplateId:string,contentVersion:string,revision:number) {
   const document=(source:EditorDocument):EditorDocument=>({
     version:1,
-    frame:pick(source.frame,["type","color","blur","brightness","paddingX","paddingY","radius","shadow","canvasRatio"]),
+    frame:{
+      ...pick(source.frame,["type","color","blur","brightness","paddingX","paddingY","radius","shadow","canvasRatio"]),
+      ...(source.frame.photoBorderWidth!==undefined?{photoBorderWidth:source.frame.photoBorderWidth}:{}),
+      ...(source.frame.photoBorderColor!==undefined?{photoBorderColor:source.frame.photoBorderColor}:{}),
+    },
     regions:Object.fromEntries((["top","bottom","left","right"] as const).map(region=>[region,pick(source.regions[region],["enabled","extra","safePadding","direction"])])) as EditorDocument["regions"],
     layers:source.layers.map(layer=>({...pick(layer,["id","name","source","customValue","region","x","y","fontFamily","fontSize","fontWeight","color","opacity","rotation","visible","groupId","locked"]),
       ...(isProfileSource(layer.source)?{customValue:""}:{}),
       ...(layer.textOptions?{textOptions:pick(layer.textOptions,["variables","missing","fallback","maxWidth","minFontSize","wrap"])}:{}),
+      ...(layer.letterSpacing!==undefined?{letterSpacing:layer.letterSpacing}:{}),
+      ...(layer.lineHeight!==undefined?{lineHeight:layer.lineHeight}:{}),
+      ...(layer.textAlign!==undefined?{textAlign:layer.textAlign}:{}),
+      ...(layer.shapeOptions?{shapeOptions:structuredClone(layer.shapeOptions)}:{}),
+      ...(layer.paletteOptions?{paletteOptions:structuredClone(layer.paletteOptions)}:{}),
+      ...(layer.markOptions?{markOptions:structuredClone(layer.markOptions)}:{}),
       fontFamily:[...new Set(layer.fontFamily.split(",").map(name=>(retired as Record<string,string>)[name.trim()]??name.trim()))].join(", ")})),
     ...(source.distributions?{distributions:source.distributions.map(rule=>({axis:rule.axis,layerIds:[...rule.layerIds],...(rule.range?{range:pick(rule.range,["reference","ratio","anchor"])}:{})}))}:{}),
     ...(source.alignments?{alignments:source.alignments.map(rule=>({action:rule.action,reference:rule.reference,layerIds:[...rule.layerIds]}))}:{}),
@@ -56,6 +67,7 @@ export function parseOfficialCatalog(source: string) {
   for (const template of catalog.templates) {
     if (template.cover !== "/demo.jpg") throw new Error("官方模板不能包含本机照片或外部图片地址");
     for (const layout of Object.values(template.layouts)) for (const layer of layout!.layers) {
+      if (isNonTextSource(layer.source)) continue;
       if (layer.fontFamily.split(",").some(name => !allowed.has(name.trim()))) throw new Error("官方模板使用了未随软件提供的字体");
     }
   }
