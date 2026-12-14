@@ -1,4 +1,5 @@
 import { calculateGeometry, layerPosition, resolveLayerText } from "./editor-model.ts";
+import { isGraphicSource } from "./layer-graphics.ts";
 import { isVisible } from "./canvas-camera.ts";
 import { arrangementAxis, arrangeSelection, canPositionAlongAxis, distributionMetrics, distributionReference, selectionLineAxis, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model.ts";
 import type { CanvasGeometry, DistributionRange, DistributionRule, EditorDocument, PhotoAsset, WatermarkLayer } from "./types";
@@ -8,7 +9,7 @@ export type TextSize = (layer: WatermarkLayer, text: string) => { width: number;
 export const hasLayoutRules = (document: EditorDocument) => !!(document.distributions?.length || document.alignments?.length);
 
 export function measureDocumentLayers(document: EditorDocument, photo: PhotoAsset, measure: TextSize, layerIds: string[], geometry = calculateGeometry(photo, document)) {
-  return document.layers.filter(layer => layerIds.includes(layer.id) && isVisible(layer, document.regions) && !!resolveLayerText(layer, photo).trim()).map(layer => {
+  return document.layers.filter(layer => layerIds.includes(layer.id) && isVisible(layer, document.regions) && (isGraphicSource(layer.source) || !!resolveLayerText(layer, photo).trim())).map(layer => {
     const size = measure(layer, resolveLayerText(layer, photo));
     const width = layer.rotation ? size.height : size.width, height = layer.rotation ? size.width : size.height;
     const position = layerPosition(layer, geometry);

@@ -6,6 +6,8 @@ import {
   EyeSlash,
   ImageSquare,
   LockSimple,
+  Minus,
+  Palette,
   TextT,
   Camera,
   Aperture,
@@ -17,12 +19,16 @@ import {
 } from "@phosphor-icons/react";
 import { isVisible } from "./canvas-camera";
 import { resolveLayerText } from "./editor-model";
+import { effectiveMarkOptions, effectivePaletteOptions, effectiveShapeOptions, vectorMarkPresets } from "./layer-graphics";
 import { ParameterPicker } from "./ParameterPicker";
 import type { LayerPatch } from "./selection-model";
 import type { EditorDocument, LayerSource, PhotoAsset } from "./types";
 
 function layerIcon(source: string) {
   if (source === "signatureImage") return ImageSquare;
+  if (source === "shape") return Minus;
+  if (source === "paletteStrip") return Palette;
+  if (source === "vectorMark") return Aperture;
   if (source === "custom") return TextT;
   if (source === "camera" || source === "lens" || source === "model" || source === "make") return Camera;
   if (source === "aperture") return Aperture;
@@ -158,9 +164,23 @@ export function WatermarkLayers({
                 ? "区域已关闭"
                 : item.source === "signatureImage"
                   ? "PNG 签名"
-                  : photo
-                    ? resolveLayerText(item, photo) || "参数缺失"
-                    : "";
+                  : item.source === "shape"
+                    ? (() => {
+                        const s = effectiveShapeOptions(item);
+                        const label = s.kind === "frame" ? "细框" : s.kind === "rect" ? "色块" : "线条";
+                        return `${label} ${Math.round(s.width)}×${Math.round(s.height)}`;
+                      })()
+                    : item.source === "paletteStrip"
+                      ? `照片主色 · ${effectivePaletteOptions(item).count} 色`
+                      : item.source === "vectorMark"
+                        ? (() => {
+                            const m = effectiveMarkOptions(item);
+                            const presetLabel = vectorMarkPresets.find((p) => p.id === m.preset)?.label;
+                            return presetLabel ? `矢量徽标 · ${presetLabel}` : "自定义矢量徽标";
+                          })()
+                        : photo
+                          ? resolveLayerText(item, photo) || "参数缺失"
+                          : "";
             return (
               <div
                 className={`layer-row ${selectedIds.includes(item.id) ? "selected" : ""}`}

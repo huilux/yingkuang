@@ -90,6 +90,8 @@ fn source_item(item: &ExportItem, layout: &Layout) -> ExportItem {
         frame.padding_y = 0.0;
         frame.radius = 0.0;
         frame.shadow = 0.0;
+        frame.photo_border_width = None;
+        frame.photo_border_color = None;
         for region in [
             &mut item.document.regions.top,
             &mut item.document.regions.bottom,
@@ -462,6 +464,12 @@ fn render_page(
                 opacity: 1.0,
                 rotation: 0,
                 visible: true,
+                letter_spacing: None,
+                line_height: None,
+                text_align: None,
+                shape_options: None,
+                palette_options: None,
+                mark_options: None,
             };
             let caption_item = ExportItem {
                 source_revision: None,

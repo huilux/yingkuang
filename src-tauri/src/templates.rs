@@ -24,6 +24,9 @@ pub(crate) const FONTS: &[&str] = &[
     "Sacramento",
     "Cinzel",
     "Space Mono",
+    "Outfit",
+    "Antonio",
+    "Instrument Serif",
 ];
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -315,6 +318,9 @@ pub(crate) fn validate_template_entry(
                 "profileName",
                 "profileCopyright",
                 "signatureImage",
+                "shape",
+                "paletteStrip",
+                "vectorMark",
             ];
             let exif = source.strip_prefix("exif:").is_some_and(|key| {
                 !key.is_empty()
@@ -335,7 +341,12 @@ pub(crate) fn validate_template_entry(
             {
                 return Err("模板图层字段无效".into());
             }
+            let non_text = matches!(
+                source,
+                "signatureImage" | "shape" | "paletteStrip" | "vectorMark"
+            );
             if strict_builtin_fonts
+                && !non_text
                 && layer["fontFamily"]
                     .as_str()
                     .unwrap()

@@ -140,17 +140,33 @@ export async function rasterize(
     if (includePhoto && photograph) {
       context.save();
       context.scale(canvas.width / width, canvas.height / height);
+      const photoRadius = Math.min(frame.radius * 2, photo.width / 2, photo.height / 2);
       context.beginPath();
       context.roundRect(
         photo.x,
         photo.y,
         photo.width,
         photo.height,
-        Math.min(frame.radius * 2, photo.width / 2, photo.height / 2),
+        photoRadius,
       );
       context.clip();
       context.imageSmoothingQuality = "high";
       context.drawImage(photograph, photo.x, photo.y, photo.width, photo.height);
+      const borderWidth = frame.photoBorderWidth ?? 0;
+      if (borderWidth > 0) {
+        const bw = Math.min(borderWidth, photo.width / 2, photo.height / 2);
+        context.strokeStyle = frame.photoBorderColor || "#FFFFFF";
+        context.lineWidth = bw;
+        context.beginPath();
+        context.roundRect(
+          photo.x + bw / 2,
+          photo.y + bw / 2,
+          Math.max(0, photo.width - bw),
+          Math.max(0, photo.height - bw),
+          Math.max(0, photoRadius - bw / 2),
+        );
+        context.stroke();
+      }
       context.restore();
     }
     return canvas;

@@ -1,4 +1,5 @@
 mod contact_sheet;
+mod graphics;
 use crate::{
     ExifSnapshot, apply_orientation,
     original::{self, Original},
@@ -268,6 +269,10 @@ struct FrameSettings {
     shadow: f32,
     #[serde(default)]
     canvas_ratio: Option<f32>,
+    #[serde(default)]
+    photo_border_width: Option<f32>,
+    #[serde(default)]
+    photo_border_color: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -301,6 +306,18 @@ struct WatermarkLayer {
     opacity: f32,
     rotation: i32,
     visible: bool,
+    #[serde(default)]
+    letter_spacing: Option<f32>,
+    #[serde(default)]
+    line_height: Option<f32>,
+    #[serde(default)]
+    text_align: Option<String>,
+    #[serde(default)]
+    shape_options: Option<graphics::ShapeOptions>,
+    #[serde(default)]
+    palette_options: Option<graphics::PaletteOptions>,
+    #[serde(default)]
+    mark_options: Option<graphics::MarkOptions>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -629,6 +646,13 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
         || frame
             .canvas_ratio
             .is_some_and(|ratio| !ratio.is_finite() || !(0.1..=10.0).contains(&ratio))
+        || frame
+            .photo_border_width
+            .is_some_and(|bw| !bounded(bw, 20.0))
+        || frame
+            .photo_border_color
+            .as_deref()
+            .is_some_and(|c| !color(c))
     {
         return Err("边框参数超出支持范围，请检查模板".into());
     }
@@ -662,6 +686,25 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
                 layer.region.as_str(),
                 "canvas" | "top" | "bottom" | "left" | "right"
             )
+            || layer
+                .letter_spacing
+                .is_some_and(|v| !v.is_finite() || !(-0.1..=1.5).contains(&v))
+            || layer
+                .line_height
+                .is_some_and(|v| !v.is_finite() || !(0.8..=3.0).contains(&v))
+            || layer
+                .text_align
+                .as_deref()
+                .is_some_and(|v| !matches!(v, "left" | "center" | "right"))
+            || layer.shape_options.as_ref().is_some_and(|opt| {
+                layer.source != "shape" || !graphics::validate_shape_options(opt)
+            })
+            || layer.palette_options.as_ref().is_some_and(|opt| {
+                layer.source != "paletteStrip" || !graphics::validate_palette_options(opt)
+            })
+            || layer.mark_options.as_ref().is_some_and(|opt| {
+                layer.source != "vectorMark" || !graphics::validate_mark_options(opt)
+            })
         {
             return Err(format!(
                 "文字图层“{}”的参数超出支持范围，请检查模板",
@@ -724,6 +767,9 @@ fn check_layer_sources(
         .iter()
         .filter(|layer| layer.visible && region_enabled(&layer.region, &item.document.regions))
     {
+        if graphics::is_graphic_source(&layer.source) {
+            continue;
+        }
         if layer.source == "signatureImage" {
             let source = item
                 .overrides
@@ -1335,8 +1381,38 @@ fn draw_layers(
     scale: f32,
     fonts: &mut HashMap<String, FontArc>,
 ) -> Result<(), String> {
+    draw_layers_with_palette(canvas, item, exif, geometry, scale, fonts, &[])
+}
+
+fn draw_layers_with_palette(
+    canvas: &mut RgbaImage,
+    item: &ExportItem,
+    exif: &ExifSnapshot,
+    geometry: &Geometry,
+    scale: f32,
+    fonts: &mut HashMap<String, FontArc>,
+    photo_palette: &[Rgba<u8>],
+) -> Result<(), String> {
     for layer in &item.document.layers {
         if !layer.visible || !region_enabled(&layer.region, &item.document.regions) {
+            continue;
+        }
+        if graphics::is_graphic_source(&layer.source) {
+            let mut graphic = graphics::render_graphic_layer(layer, scale, photo_palette)?;
+            graphic = match layer.rotation {
+                90 => imageops::rotate90(&graphic),
+                -90 => imageops::rotate270(&graphic),
+                _ => graphic,
+            };
+            let bounds = geometry
+                .regions
+                .get(layer.region.as_str())
+                .unwrap_or(&geometry.regions["canvas"]);
+            let x = ((bounds.x + bounds.width * layer.x) * scale - graphic.width() as f32 / 2.0)
+                .round() as i64;
+            let y = ((bounds.y + bounds.height * layer.y) * scale - graphic.height() as f32 / 2.0)
+                .round() as i64;
+            imageops::overlay(canvas, &graphic, x, y);
             continue;
         }
         if layer.source == "signatureImage" {
@@ -1364,7 +1440,14 @@ fn draw_layers(
         let center_y = (bounds.y + bounds.height * layer.y) * scale;
         let font = load_font(&layer.font_family, layer.font_weight, fonts)
             .map_err(|error| format!("{}：{error}", layer.name))?;
-        let font_scale = css_font_scale(&font, (layer.font_size * scale).max(1.0));
+        let base_px = (layer.font_size * scale).max(1.0);
+        let font_scale = css_font_scale(&font, base_px);
+        let tracking_ratio = layer.letter_spacing.unwrap_or(0.0);
+        let has_tracking = tracking_ratio.abs() >= 1e-6;
+        let tracking_px = tracking_ratio * base_px;
+        let line_step = base_px * layer.line_height.unwrap_or(1.0);
+        let text_align = layer.text_align.as_deref().unwrap_or("left");
+
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let lines: Vec<_> = text.split('\n').collect();
         if lines.len() > 40 {
@@ -1375,20 +1458,48 @@ fn draw_layers(
         for line in lines {
             let (faces, runs) = font_runs(line, font.clone(), layer.font_weight, fonts)
                 .map_err(|error| format!("{}：{error}", layer.name))?;
-            let sizes: Vec<_> = runs
-                .iter()
-                .map(|(text, index)| {
-                    let face = &faces[*index];
-                    let run_scale = css_font_scale(face, (layer.font_size * scale).max(1.0));
-                    (run_scale, text_advance(face, run_scale, text))
-                })
-                .collect();
-            maximum_width = maximum_width.max(sizes.iter().map(|(_, width)| *width).sum());
-            line_runs.push((faces, runs, sizes));
+            let line_width: f32;
+            let sizes: Vec<_> = if !has_tracking {
+                let s: Vec<_> = runs
+                    .iter()
+                    .map(|(text, index)| {
+                        let face = &faces[*index];
+                        let run_scale = css_font_scale(face, base_px);
+                        (run_scale, text_advance(face, run_scale, text))
+                    })
+                    .collect();
+                line_width = s.iter().map(|(_, width)| *width).sum();
+                s
+            } else {
+                let total_chars: usize = runs.iter().map(|(t, _)| t.chars().count()).sum();
+                let mut seen_chars = 0usize;
+                let mut lw = 0.0_f32;
+                let s: Vec<_> = runs
+                    .iter()
+                    .map(|(text, index)| {
+                        let face = &faces[*index];
+                        let run_scale = css_font_scale(face, base_px);
+                        let mut run_w = 0.0_f32;
+                        for ch in text.chars() {
+                            let mut buf = [0u8; 4];
+                            run_w += text_advance(face, run_scale, ch.encode_utf8(&mut buf));
+                            seen_chars += 1;
+                            if seen_chars < total_chars {
+                                run_w += tracking_px;
+                            }
+                        }
+                        lw += run_w;
+                        (run_scale, run_w.max(0.0))
+                    })
+                    .collect();
+                line_width = lw.max(0.0);
+                s
+            };
+            maximum_width = maximum_width.max(line_width);
+            line_runs.push((faces, runs, sizes, line_width));
         }
         let text_width = (maximum_width.ceil() as u32).saturating_add(1);
-        let line_height = (layer.font_size * scale).max(1.0);
-        let text_height = (line_height * line_runs.len() as f32).ceil() as u32;
+        let text_height = (line_step * line_runs.len() as f32).ceil() as u32;
         let padding = (font_scale.y * 0.35).ceil() as u32 + 4;
         let width = text_width.checked_add(padding.saturating_mul(2));
         let height = text_height.checked_add(padding.saturating_mul(2));
@@ -1406,40 +1517,107 @@ fn draw_layers(
         }
         let mut text_image = RgbaImage::new(width, height);
         let color = parse_color(&layer.color, 255);
-        for (line_index, (faces, runs, sizes)) in line_runs.into_iter().enumerate() {
-            let mut cursor = padding as f32;
-            for ((text, index), (run_scale, advance)) in runs.iter().zip(sizes) {
-                let face = &faces[*index];
-                let mut run_image = RgbaImage::new(
-                    advance.ceil() as u32 + 1 + padding * 2,
-                    line_height.ceil() as u32 + padding * 2,
-                );
-                draw_text_mut(
-                    &mut run_image,
-                    color,
-                    padding as i32,
-                    padding as i32,
-                    run_scale,
-                    face,
-                    text,
-                );
-                if let Some(middle) = text_ink_middle(&run_image) {
-                    let top = (padding as f32 + (line_index as f32 + 0.5) * line_height - middle)
-                        .round() as i64;
-                    let opacity = layer.opacity.clamp(0.0, 1.0);
-                    if opacity < 1.0 {
-                        for pixel in run_image.pixels_mut() {
-                            pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
+        let opacity = layer.opacity.clamp(0.0, 1.0);
+        for (line_index, (faces, runs, sizes, line_width)) in line_runs.into_iter().enumerate() {
+            let align_shift = match text_align {
+                "center" => (maximum_width - line_width) * 0.5,
+                "right" => maximum_width - line_width,
+                _ => 0.0,
+            };
+            let mut cursor = padding as f32 + align_shift;
+            if !has_tracking {
+                for ((text, index), (run_scale, advance)) in runs.iter().zip(sizes) {
+                    let face = &faces[*index];
+                    let mut run_image = RgbaImage::new(
+                        advance.ceil() as u32 + 1 + padding * 2,
+                        base_px.ceil() as u32 + padding * 2,
+                    );
+                    draw_text_mut(
+                        &mut run_image,
+                        color,
+                        padding as i32,
+                        padding as i32,
+                        run_scale,
+                        face,
+                        text,
+                    );
+                    if let Some(middle) = text_ink_middle(&run_image) {
+                        let top = (padding as f32 + (line_index as f32 + 0.5) * line_step - middle)
+                            .round() as i64;
+                        if opacity < 1.0 {
+                            for pixel in run_image.pixels_mut() {
+                                pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
+                            }
+                        }
+                        imageops::overlay(
+                            &mut text_image,
+                            &run_image,
+                            cursor.round() as i64 - padding as i64,
+                            top,
+                        );
+                    }
+                    cursor += advance;
+                }
+            } else {
+                let total_chars: usize = runs.iter().map(|(t, _)| t.chars().count()).sum();
+                let mut seen_chars = 0usize;
+                for ((text, index), (run_scale, _)) in runs.iter().zip(sizes) {
+                    let face = &faces[*index];
+                    let full_advance = text_advance(face, run_scale, text);
+                    let mut probe_image = RgbaImage::new(
+                        full_advance.ceil() as u32 + 1 + padding * 2,
+                        base_px.ceil() as u32 + padding * 2,
+                    );
+                    draw_text_mut(
+                        &mut probe_image,
+                        color,
+                        padding as i32,
+                        padding as i32,
+                        run_scale,
+                        face,
+                        text,
+                    );
+                    let run_middle = text_ink_middle(&probe_image);
+                    for ch in text.chars() {
+                        let mut buf = [0u8; 4];
+                        let ch_str = ch.encode_utf8(&mut buf);
+                        let ch_advance = text_advance(face, run_scale, ch_str);
+                        if let Some(middle) = run_middle {
+                            let mut ch_image = RgbaImage::new(
+                                ch_advance.ceil() as u32 + 1 + padding * 2,
+                                base_px.ceil() as u32 + padding * 2,
+                            );
+                            draw_text_mut(
+                                &mut ch_image,
+                                color,
+                                padding as i32,
+                                padding as i32,
+                                run_scale,
+                                face,
+                                ch_str,
+                            );
+                            let top = (padding as f32 + (line_index as f32 + 0.5) * line_step
+                                - middle)
+                                .round() as i64;
+                            if opacity < 1.0 {
+                                for pixel in ch_image.pixels_mut() {
+                                    pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
+                                }
+                            }
+                            imageops::overlay(
+                                &mut text_image,
+                                &ch_image,
+                                cursor.round() as i64 - padding as i64,
+                                top,
+                            );
+                        }
+                        cursor += ch_advance;
+                        seen_chars += 1;
+                        if seen_chars < total_chars {
+                            cursor += tracking_px;
                         }
                     }
-                    imageops::overlay(
-                        &mut text_image,
-                        &run_image,
-                        cursor.round() as i64 - padding as i64,
-                        top,
-                    );
                 }
-                cursor += advance;
             }
         }
         let text_image = match layer.rotation {
@@ -1658,6 +1836,27 @@ fn render_original(
             parse_color(&item.document.frame.color, 255),
         )
     };
+    let max_palette_count = item
+        .document
+        .layers
+        .iter()
+        .filter(|l| {
+            l.visible
+                && region_enabled(&l.region, &item.document.regions)
+                && l.source == "paletteStrip"
+                && l.palette_options
+                    .as_ref()
+                    .and_then(|p| p.colors.as_ref())
+                    .is_none_or(Vec::is_empty)
+        })
+        .map(|l| l.palette_options.as_ref().map_or(5, |p| p.count))
+        .max()
+        .unwrap_or(0);
+    let extracted_palette = if max_palette_count > 0 {
+        graphics::extract_photo_palette(&photo, max_palette_count)
+    } else {
+        Vec::new()
+    };
     draw_soft_shadow(
         &mut canvas,
         geometry.photo,
@@ -1665,10 +1864,26 @@ fn render_original(
         item.document.frame.shadow,
         item.document.frame.radius * 2.0,
     );
-    apply_rounded_corners(
-        &mut photo,
-        (item.document.frame.radius * scale * 2.0).round() as u32,
-    );
+    let photo_radius_px = item.document.frame.radius * scale * 2.0;
+    apply_rounded_corners(&mut photo, photo_radius_px.round() as u32);
+    if let Some(border_width) = item.document.frame.photo_border_width
+        && border_width > 0.0
+    {
+        let border_color = parse_color(
+            item.document
+                .frame
+                .photo_border_color
+                .as_deref()
+                .unwrap_or("#FFFFFF"),
+            255,
+        );
+        graphics::draw_photo_inner_border(
+            &mut photo,
+            border_width * scale,
+            photo_radius_px,
+            border_color,
+        );
+    }
     imageops::overlay(
         &mut canvas,
         &photo,
@@ -1676,13 +1891,14 @@ fn render_original(
         (geometry.photo.y * scale).round() as i64,
     );
     drop(photo);
-    draw_layers(
+    draw_layers_with_palette(
         &mut canvas,
         item,
         &exif,
         &geometry,
         scale,
         &mut renderer.fonts,
+        &extracted_palette,
     )?;
     Ok((canvas, canvas_width, canvas_height))
 }
@@ -2309,9 +2525,19 @@ mod tests {
             if let Some(count) = case["repeat"].as_u64() {
                 value = value.as_str().unwrap().repeat(count as usize).into();
             }
-            *document
-                .pointer_mut(case["path"].as_str().unwrap())
-                .unwrap() = value;
+            let path = case["path"].as_str().unwrap();
+            if let Some(slot) = document.pointer_mut(path) {
+                *slot = value;
+            } else if let Some((parent, key)) = path.rsplit_once('/') {
+                document
+                    .pointer_mut(parent)
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .insert(key.to_owned(), value);
+            } else {
+                panic!("invalid pointer: {path}");
+            }
             assert_eq!(
                 validate_template_document(&document).is_ok(),
                 case["valid"].as_bool().unwrap(),
@@ -3048,6 +3274,12 @@ mod tests {
             opacity: 1.0,
             rotation: 0,
             visible: true,
+            letter_spacing: None,
+            line_height: None,
+            text_align: None,
+            shape_options: None,
+            palette_options: None,
+            mark_options: None,
         });
         let mut text_canvas = RgbaImage::new(600, 400);
         let text_item = ExportItem {
@@ -3232,6 +3464,131 @@ mod tests {
         )
         .unwrap();
         rotated_canvas.save(root.join("text_rotated.png")).unwrap();
+
+        // Phase 3 parity fixtures: photo inner border, tracking/lineHeight/align, shapes, palette strip, vector mark, and new OFL fonts.
+        let mut border_doc = test_document();
+        border_doc.frame.color = "#1A1C1E".into();
+        border_doc.frame.radius = 12.0;
+        border_doc.frame.photo_border_width = Some(6.0);
+        border_doc.frame.photo_border_color = Some("#F5F2EB".into());
+        let border_item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
+            path: root.join("source.png").to_string_lossy().into_owned(),
+            document: border_doc,
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let border_settings = ExportSettings {
+            size: "long-edge".into(),
+            long_edge: 1580,
+            ..test_settings(&root)
+        };
+        render_item(&border_item, &border_settings)
+            .unwrap()
+            .0
+            .save(root.join("photo_border.png"))
+            .unwrap();
+
+        let mut typo_layer = test_layer("custom");
+        typo_layer.region = "canvas".into();
+        typo_layer.font_family = "Outfit, Long Cang, sans-serif".into();
+        typo_layer.font_weight = 600;
+        typo_layer.font_size = 32.0;
+        typo_layer.color = "#000000".into();
+        typo_layer.custom_value = "CAMERA A\n50mm f/1.4".into();
+        typo_layer.letter_spacing = Some(0.18);
+        typo_layer.line_height = Some(1.45);
+        typo_layer.text_align = Some("center".into());
+        let mut typo_doc = test_document();
+        typo_doc.layers.push(typo_layer);
+        let typo_item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
+            path: String::new(),
+            document: typo_doc,
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let mut typo_canvas = RgbaImage::new(600, 400);
+        draw_layers(
+            &mut typo_canvas,
+            &typo_item,
+            &ExifSnapshot::default(),
+            &text_geometry,
+            1.0,
+            &mut HashMap::new(),
+        )
+        .unwrap();
+        typo_canvas
+            .save(root.join("text_tracking_align.png"))
+            .unwrap();
+
+        let mut graphic_doc = test_document();
+        let mut shape_line = test_layer("shape");
+        shape_line.region = "canvas".into();
+        shape_line.x = 0.5;
+        shape_line.y = 0.25;
+        shape_line.color = "#111111".into();
+        shape_line.shape_options = Some(graphics::ShapeOptions {
+            kind: "frame".into(),
+            width: 240.0,
+            height: 60.0,
+            stroke_width: Some(4.0),
+            corner_radius: Some(8.0),
+        });
+        let mut palette_layer = test_layer("paletteStrip");
+        palette_layer.region = "canvas".into();
+        palette_layer.x = 0.5;
+        palette_layer.y = 0.55;
+        palette_layer.color = "#222222".into();
+        palette_layer.palette_options = Some(graphics::PaletteOptions {
+            count: 3,
+            swatch_width: 48.0,
+            swatch_height: 20.0,
+            gap: 10.0,
+            corner_radius: Some(3.0),
+            border_width: Some(0.0),
+            colors: None,
+        });
+        let mut mark_layer = test_layer("vectorMark");
+        mark_layer.region = "canvas".into();
+        mark_layer.x = 0.5;
+        mark_layer.y = 0.8;
+        mark_layer.color = "#111111".into();
+        mark_layer.mark_options = Some(graphics::MarkOptions {
+            preset: Some("aperture".into()),
+            width: 64.0,
+            height: None,
+            primitives: None,
+        });
+        graphic_doc.layers = vec![shape_line, palette_layer, mark_layer];
+        let graphic_item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
+            path: String::new(),
+            document: graphic_doc,
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let mut graphic_canvas = RgbaImage::new(600, 400);
+        let source_palette = graphics::extract_photo_palette(&source, 3);
+        draw_layers_with_palette(
+            &mut graphic_canvas,
+            &graphic_item,
+            &ExifSnapshot::default(),
+            &text_geometry,
+            1.0,
+            &mut HashMap::new(),
+            &source_palette,
+        )
+        .unwrap();
+        graphic_canvas
+            .save(root.join("phase3_graphics.png"))
+            .unwrap();
         if std::env::var_os("YINGKUANG_PARITY_REAL").is_some() {
             let path = "../assets/origin/PANA9432.JPG";
             let source =
@@ -3533,6 +3890,8 @@ mod tests {
                 radius: 0.0,
                 shadow: 0.0,
                 canvas_ratio: None,
+                photo_border_width: None,
+                photo_border_color: None,
             },
             regions: Regions {
                 top: RegionSettings {
@@ -3571,6 +3930,12 @@ mod tests {
             opacity: 1.0,
             rotation: 0,
             visible: true,
+            letter_spacing: None,
+            line_height: None,
+            text_align: None,
+            shape_options: None,
+            palette_options: None,
+            mark_options: None,
         }
     }
 
@@ -5650,6 +6015,12 @@ mod tests {
             opacity: 1.0,
             rotation: 0,
             visible: true,
+            letter_spacing: None,
+            line_height: None,
+            text_align: None,
+            shape_options: None,
+            palette_options: None,
+            mark_options: None,
         });
         let item = ExportItem {
             source_revision: None,
@@ -5697,5 +6068,100 @@ mod tests {
         } else {
             let _ = fs::remove_dir_all(root);
         }
+    }
+
+    #[test]
+    fn phase3_primitives_render_and_validate_cleanly() {
+        let root = tempfile::tempdir().unwrap();
+        let photo_path = root.path().join("scene.png");
+        let source = RgbaImage::from_fn(300, 200, |x, y| {
+            if x < 100 {
+                Rgba([20, 40, 80, 255])
+            } else if y < 100 {
+                Rgba([220, 170, 80, 255])
+            } else {
+                Rgba([70, 140, 90, 255])
+            }
+        });
+        source.save(&photo_path).unwrap();
+
+        let mut document = test_document();
+        document.frame.color = "#141618".into();
+        document.frame.photo_border_width = Some(5.0);
+        document.frame.photo_border_color = Some("#FFFFFF".into());
+
+        let mut title = test_layer("custom");
+        title.font_family = "Outfit, Long Cang, sans-serif".into();
+        title.font_weight = 600;
+        title.custom_value = "FRAME\nSERIES 01".into();
+        title.color = "#FFFFFF".into();
+        title.letter_spacing = Some(0.2);
+        title.line_height = Some(1.4);
+        title.text_align = Some("center".into());
+        title.y = 0.25;
+
+        let mut divider = test_layer("shape");
+        divider.color = "#FFFFFF".into();
+        divider.y = 0.5;
+        divider.shape_options = Some(graphics::ShapeOptions {
+            kind: "line".into(),
+            width: 300.0,
+            height: 3.0,
+            stroke_width: None,
+            corner_radius: Some(1.5),
+        });
+
+        let mut palette = test_layer("paletteStrip");
+        palette.color = "#FFFFFF".into();
+        palette.y = 0.72;
+        palette.palette_options = Some(graphics::PaletteOptions {
+            count: 3,
+            swatch_width: 40.0,
+            swatch_height: 16.0,
+            gap: 8.0,
+            corner_radius: Some(2.0),
+            border_width: Some(1.0),
+            colors: None,
+        });
+
+        let mut mark = test_layer("vectorMark");
+        mark.color = "#FFFFFF".into();
+        mark.x = 0.15;
+        mark.y = 0.5;
+        mark.mark_options = Some(graphics::MarkOptions {
+            preset: Some("aperture".into()),
+            width: 44.0,
+            height: None,
+            primitives: None,
+        });
+
+        document.layers = vec![title, divider, palette, mark];
+        validate_document(&document).unwrap();
+        let item = ExportItem {
+            source_revision: None,
+            contact_sheet: None,
+            path: photo_path.to_string_lossy().into_owned(),
+            document: document.clone(),
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let (rendered, w, h) = render_item(&item, &test_settings(root.path())).unwrap();
+        assert!(w > 300 && h > 200);
+        // Inner border paints white pixels along photo top edge
+        let geometry = calculate_geometry(300, 200, &document);
+        let scale = output_scale(300, &geometry, &test_settings(root.path()));
+        let bx = ((geometry.photo.x + geometry.photo.width * 0.5) * scale).round() as u32;
+        let by = (geometry.photo.y * scale + 1.0).round() as u32;
+        assert!(rendered.get_pixel(bx, by)[0] > 230);
+
+        // Invalid shape/palette/mark options must be rejected
+        let mut bad = document.clone();
+        bad.layers[1].shape_options.as_mut().unwrap().width = 5000.0;
+        assert!(validate_document(&bad).is_err());
+
+        let mut bad_mark = document.clone();
+        bad_mark.layers[3].mark_options.as_mut().unwrap().preset = Some("unknown-logo".into());
+        assert!(validate_document(&bad_mark).is_err());
     }
 }

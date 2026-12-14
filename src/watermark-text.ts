@@ -1,4 +1,5 @@
 import { fontMetricsRevision, previewFontFamily, previewFontRuns } from "./font-library";
+import { graphicLayerDimensions, isGraphicSource } from "./layer-graphics";
 import type { WatermarkLayer } from "./types";
 import type Konva from "konva";
 import { signatureLayout } from "./personal-profile";
@@ -53,17 +54,52 @@ function inkBaseline(font: string, text: string, metrics: TextMetrics, scale: nu
 }
 
 /** Center actual glyph ink in each line, independently of a fallback face's ascent. */
-export function layoutWatermarkText(layer: Pick<WatermarkLayer, "fontFamily" | "fontSize" | "fontWeight"> & Partial<Pick<WatermarkLayer,"source" | "textOptions">>, original: string): WatermarkTextLayout {
+export function layoutWatermarkText(
+  layer: Pick<WatermarkLayer, "fontFamily" | "fontSize" | "fontWeight"> &
+    Partial<
+      Pick<
+        WatermarkLayer,
+        "source" | "textOptions" | "letterSpacing" | "lineHeight" | "textAlign" | "shapeOptions" | "paletteOptions" | "markOptions"
+      >
+    >,
+  original: string,
+): WatermarkTextLayout {
+  if (layer.source && isGraphicSource(layer.source)) {
+    const dims = graphicLayerDimensions(layer as Pick<WatermarkLayer, "source" | "shapeOptions" | "paletteOptions" | "markOptions">);
+    return { width: dims.width, height: dims.height, runs: [], text: "", fontSize: layer.fontSize, overflow: false };
+  }
   const text=original.replace(/\r\n?/g,"\n");
   if (!text.trim()) return { width: 0, height: 0, runs: [], text:"",fontSize:layer.fontSize,overflow:false };
   if (layer.source === "signatureImage") return {...signatureLayout(layer.fontSize,text),text,fontSize:layer.fontSize,overflow:false};
   context ??= document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("无法测量水印文字");
   context.textBaseline="alphabetic";context.textAlign="left";
-  const measure=(line:string,size:number)=>previewFontRuns(layer.fontFamily,line).reduce((width,run)=>{
-    const scale=Math.max(1,1024/size);context!.font=`${layer.fontWeight} ${size*scale}px ${previewFontFamily(run.family)}`;
-    return width+context!.measureText(run.text).width/scale;
-  },0);
+  const trackingRatio = layer.letterSpacing ?? 0;
+  const hasTracking = Math.abs(trackingRatio) >= 1e-6;
+  const lineHeightMult = layer.lineHeight ?? 1;
+  const textAlign = layer.textAlign ?? "left";
+  const measure=(line:string,size:number)=>{
+    const fontRuns = previewFontRuns(layer.fontFamily,line);
+    if (!hasTracking) {
+      return fontRuns.reduce((width,run)=>{
+        const scale=Math.max(1,1024/size);context!.font=`${layer.fontWeight} ${size*scale}px ${previewFontFamily(run.family)}`;
+        return width+context!.measureText(run.text).width/scale;
+      },0);
+    }
+    const scale = Math.max(1, 1024 / size);
+    const tracking = trackingRatio * size;
+    const totalChars = fontRuns.reduce((sum, run) => sum + [...run.text].length, 0);
+    let charIndex = 0;
+    let width = 0;
+    for (const run of fontRuns) {
+      context!.font = `${layer.fontWeight} ${size * scale}px ${previewFontFamily(run.family)}`;
+      for (const ch of [...run.text]) {
+        width += context!.measureText(ch).width / scale;
+        if (++charIndex < totalChars) width += tracking;
+      }
+    }
+    return Math.max(0, width);
+  };
   let fontSize=layer.fontSize,lines=text.split("\n");
   const maximum=(layer.textOptions?.maxWidth??0)*10;
   if(maximum>0 && layer.textOptions?.wrap) {
@@ -79,19 +115,53 @@ export function layoutWatermarkText(layer: Pick<WatermarkLayer, "fontFamily" | "
     const width=Math.max(...lines.map(line=>measure(line,fontSize)));
     if(width>maximum)fontSize=Math.max(Math.min(layer.fontSize,layer.textOptions?.minFontSize??8),layer.fontSize*maximum/width);
   }
-  const runs:WatermarkTextRun[]=[];
-  const scale=Math.max(1,1024/fontSize);let width=0;
+  const scale=Math.max(1,1024/fontSize);
+  const lineStep = fontSize * lineHeightMult;
+  const tracking = trackingRatio * fontSize;
+  const lineEntries: Array<{ runs: WatermarkTextRun[]; width: number }> = [];
+  let width=0;
   lines.forEach((line,index)=>{
+    const lineRuns: WatermarkTextRun[] = [];
+    const fontRuns = previewFontRuns(layer.fontFamily, line);
     let x=0;
-    for(const run of previewFontRuns(layer.fontFamily,line)){
-      const font=`${layer.fontWeight} ${fontSize*scale}px ${previewFontFamily(run.family)}`;
-      context!.font=font;const metrics=context!.measureText(run.text);
-      runs.push({text:run.text,font,scale,x,baseline:(index+.5)*fontSize+inkBaseline(font,run.text,metrics,scale)});
-      x+=metrics.width/scale;
+    if (!hasTracking) {
+      for(const run of fontRuns){
+        const font=`${layer.fontWeight} ${fontSize*scale}px ${previewFontFamily(run.family)}`;
+        context!.font=font;const metrics=context!.measureText(run.text);
+        lineRuns.push({text:run.text,font,scale,x,baseline:(index+.5)*lineStep+inkBaseline(font,run.text,metrics,scale)});
+        x+=metrics.width/scale;
+      }
+    } else {
+      const totalChars = fontRuns.reduce((sum, run) => sum + [...run.text].length, 0);
+      let charIndex = 0;
+      for (const run of fontRuns) {
+        const font = `${layer.fontWeight} ${fontSize * scale}px ${previewFontFamily(run.family)}`;
+        context!.font = font;
+        const runMetrics = context!.measureText(run.text);
+        const baseline = (index + 0.5) * lineStep + inkBaseline(font, run.text, runMetrics, scale);
+        for (const ch of [...run.text]) {
+          const charMetrics = context!.measureText(ch);
+          lineRuns.push({ text: ch, font, scale, x, baseline });
+          x += charMetrics.width / scale;
+          if (++charIndex < totalChars) x += tracking;
+        }
+      }
     }
-    width=Math.max(width,x);
+    const lineWidth = Math.max(0, x);
+    lineEntries.push({ runs: lineRuns, width: lineWidth });
+    width=Math.max(width, lineWidth);
   });
-  return {width,height:lines.length*fontSize,runs,text:lines.join("\n"),fontSize,overflow:lines.length>40 || maximum>0&&width>maximum+.05};
+  const runs: WatermarkTextRun[] = [];
+  for (const entry of lineEntries) {
+    const shift =
+      textAlign === "center" ? (width - entry.width) / 2
+      : textAlign === "right" ? width - entry.width
+      : 0;
+    for (const run of entry.runs) {
+      runs.push(shift ? { ...run, x: run.x + shift } : run);
+    }
+  }
+  return {width,height:lines.length*lineStep,runs,text:lines.join("\n"),fontSize,overflow:lines.length>40 || maximum>0&&width>maximum+.05};
 }
 
 export function paintWatermarkText(context: Konva.Context | CanvasRenderingContext2D, layout: WatermarkTextLayout, color: string) {

@@ -17,5 +17,15 @@
   {"name":"name length","path":"/layers/0/name","value":"x","repeat":121,"valid":false},
   {"name":"fixed canvas ratio","path":"/frame/canvasRatio","value":0.8,"valid":true},
   {"name":"zero canvas ratio","path":"/frame/canvasRatio","value":0,"valid":false},
-  {"name":"extreme canvas ratio","path":"/frame/canvasRatio","value":10.1,"valid":false}
+  {"name":"extreme canvas ratio","path":"/frame/canvasRatio","value":10.1,"valid":false},
+  {"name":"valid photo inner border","path":"/frame/photoBorderWidth","value":4,"valid":true},
+  {"name":"excessive photo inner border","path":"/frame/photoBorderWidth","value":25,"valid":false},
+  {"name":"valid photo border color","path":"/frame/photoBorderColor","value":"#F4F4F4","valid":true},
+  {"name":"invalid photo border color","path":"/frame/photoBorderColor","value":"#fff","valid":false},
+  {"name":"valid letter spacing","path":"/layers/0/letterSpacing","value":0.25,"valid":true},
+  {"name":"excessive letter spacing","path":"/layers/0/letterSpacing","value":2.0,"valid":false},
+  {"name":"valid line height","path":"/layers/0/lineHeight","value":1.4,"valid":true},
+  {"name":"too small line height","path":"/layers/0/lineHeight","value":0.5,"valid":false},
+  {"name":"valid text align","path":"/layers/0/textAlign","value":"center","valid":true},
+  {"name":"invalid text align","path":"/layers/0/textAlign","value":"justify","valid":false}
 ]

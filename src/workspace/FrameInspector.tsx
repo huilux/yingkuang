@@ -242,6 +242,45 @@ export function FrameInspector({
         <div className="frame-effects">
           {slider("radius", "照片圆角", 32, 0.1)}
           {slider("shadow", "照片阴影", 100)}
+          <SliderRow
+            label="照片内细边"
+            displayLabel="照片细边"
+            value={frame.photoBorderWidth ?? 0}
+            resetValue={baseline?.frame.photoBorderWidth ?? 0}
+            min={0}
+            max={20}
+            step={0.5}
+            onStart={() => {
+              setBeforeAdjust((current) => current ?? design);
+              onStart();
+            }}
+            onEnd={() => {
+              setBeforeAdjust(undefined);
+              onEnd();
+            }}
+            onChange={(value) => {
+              onUpdate((draft) => {
+                if (value > 0) {
+                  draft.frame.photoBorderWidth = value;
+                  if (!draft.frame.photoBorderColor) draft.frame.photoBorderColor = "#FFFFFF";
+                } else {
+                  delete draft.frame.photoBorderWidth;
+                }
+              }, false);
+            }}
+          />
+          {(frame.photoBorderWidth ?? 0) > 0 && (
+            <ColorControl
+              label="细边颜色"
+              value={frame.photoBorderColor ?? "#FFFFFF"}
+              photo={photo}
+              onChange={(color) =>
+                onUpdate((draft) => {
+                  draft.frame.photoBorderColor = color;
+                })
+              }
+            />
+          )}
         </div>
       </details>
       <details {...section("regions")}>

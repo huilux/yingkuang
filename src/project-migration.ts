@@ -2,6 +2,7 @@ import { relocateSessionPaths, type SessionSnapshot } from './session-storage.ts
 import type { PhotoProject } from './project-files.ts';
 import type { EditorDocument, PhotoAsset } from './types.ts';
 import { expandTextPattern } from './text-options.ts';
+import { isNonTextSource } from './layer-graphics.ts';
 
 const parts=(path:string)=>path.replace(/\\/g,'/').split('/').filter(Boolean);
 const absolute=(path:string)=>path.startsWith('/')||/^[A-Za-z]:[\\/]/.test(path)||path.startsWith('\\\\');
@@ -40,7 +41,7 @@ export function validateRelocationDimensions(session:SessionSnapshot,pairs:{oldP
 export function projectDependencies(documents:Pick<EditorDocument,"layers">[],availableFonts:string[],profile:PhotoAsset['profile'],missing:number,fontLabels:Record<string,string>={}){
   const fonts=new Set<string>(),fields=new Set<string>();
   for(const document of documents)for(const layer of document.layers){
-    for(const family of layer.fontFamily.split(',').map(name=>name.trim()))if(family.startsWith('YingkuangFont'))fonts.add(family);
+    if(!isNonTextSource(layer.source))for(const family of layer.fontFamily.split(',').map(name=>name.trim()))if(family.startsWith('YingkuangFont'))fonts.add(family);
     if(['profileName','profileCopyright','signatureImage'].includes(layer.source))fields.add(layer.source);
     if(layer.source==='custom'&&layer.textOptions?.variables)expandTextPattern(layer.customValue,source=>{
       if(source==='profileName'||source==='profileCopyright')fields.add(source);

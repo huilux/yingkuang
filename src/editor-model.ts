@@ -10,11 +10,18 @@ import type {
 import { builtInDefaultTemplateId, builtInTemplates } from "./builtin-template-catalog.ts";
 import { cropPixels } from "./photo-crop.ts";
 import { isProfileSource } from "./personal-profile.ts";
+import {
+  defaultMarkOptions,
+  defaultPaletteOptions,
+  defaultShapeOptions,
+  isGraphicSource,
+  isNonTextSource,
+} from "./layer-graphics.ts";
 
 export { builtInTemplates };
 
 export type MetadataOption = {
-  source: MetadataKey | "custom";
+  source: MetadataKey | "custom" | "shape" | "paletteStrip" | "vectorMark";
   label: string;
   sourceLabel: string;
   value?: string;
@@ -44,6 +51,9 @@ export const metadataOptions: MetadataOption[] = [
   { source: "profileName", label: "个人姓名", sourceLabel: "本机个人署名" },
   { source: "profileCopyright", label: "个人版权", sourceLabel: "本机个人署名" },
   { source: "signatureImage", label: "图片签名", sourceLabel: "本机当前 PNG 签名" },
+  { source: "shape", label: "装饰线条 / 色块", sourceLabel: "几何分割线、矩形与细线框" },
+  { source: "paletteStrip", label: "电影色卡条", sourceLabel: "自动提取当前照片主色" },
+  { source: "vectorMark", label: "摄影徽标图形", sourceLabel: "内置矢量图标或自定义图形" },
   { source: "custom", label: "自定义文字", sourceLabel: "手动输入" },
 ];
 
@@ -69,7 +79,7 @@ export function metadataValue(photo: PhotoAsset, source: MetadataKey): string | 
 }
 
 export function metadataOptionsForPhoto(photo?: PhotoAsset): MetadataOption[] {
-  const common = metadataOptions.map(option => option.source === "custom" || !photo
+  const common = metadataOptions.map(option => option.source === "custom" || isGraphicSource(option.source) || !photo
     ? option
     : { ...option, value: option.source === "signatureImage" ? (photo.profile?.signatureDataUrl ? "当前 PNG 签名" : undefined) : metadataValue(photo, option.source) });
   if (!photo) return common;
@@ -136,8 +146,9 @@ export function photoOrientation(photo: PhotoAsset): "landscape" | "portrait" {
 }
 
 export function resolveLayerContent(layer: WatermarkLayer, photo: PhotoAsset) {
+  if (isGraphicSource(layer.source)) return { text: "", issues: [] as string[], missing: [] as string[] };
   const valueFor = (key: string) => {
-    if (!metadataOptions.some(option => option.source === key && key !== "custom" && key !== "signatureImage") && !/^exif:[^{}|\r\n]{1,120}$/.test(key)) throw new Error(`未知文字参数：${key}`);
+    if (!metadataOptions.some(option => option.source === key && key !== "custom" && !isNonTextSource(key)) && !/^exif:[^{}|\r\n]{1,120}$/.test(key)) throw new Error(`未知文字参数：${key}`);
     const source=key as MetadataKey;
     return (isProfileSource(source)?undefined:photo.overrides?.[source]) ?? metadataValue(photo,source);
   };
@@ -205,13 +216,21 @@ export function layerPosition(layer: WatermarkLayer, geometry: CanvasGeometry) {
 
 export function nextLayer(source: WatermarkLayer["source"], index: number): WatermarkLayer {
   const option = metadataOptionForSource(source);
-  return layer(`layer-${Date.now()}-${index}`, option?.label ?? "文字", source, 0.5, 0.5);
+  const extras: Partial<WatermarkLayer> =
+    source === "shape"
+      ? { shapeOptions: defaultShapeOptions(), color: "#808080" }
+      : source === "paletteStrip"
+        ? { paletteOptions: defaultPaletteOptions(), color: "#FFFFFF" }
+        : source === "vectorMark"
+          ? { markOptions: defaultMarkOptions(), color: "#1F2024" }
+          : {};
+  return layer(`layer-${Date.now()}-${index}`, option?.label ?? "文字", source, 0.5, 0.5, extras);
 }
 
 export function createCaptionDraft(layer: WatermarkLayer, design: EditorDocument): WatermarkLayer {
   const region = (["bottom", "top"] as const).find(key => design.regions[key].enabled) ?? "canvas";
   const neighbors = design.layers.filter(item => item.visible && item.region === region);
-  const text = neighbors.find(item => item.source !== "signatureImage");
+  const text = neighbors.find(item => !isNonTextSource(item.source));
   const preferred = [0.12, 0.88, 0.5, 0.3, 0.7];
   const x = preferred.find(x => neighbors.every(item => Math.abs(item.x - x) > 0.1)) ?? 0.5;
   const rgb = design.frame.color.slice(1).match(/../g)?.map(value => parseInt(value, 16));

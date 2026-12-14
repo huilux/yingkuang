@@ -200,6 +200,15 @@ fn builtin_bytes(path: &str) -> Option<&'static [u8]> {
         "spacemono/SpaceMono-Bold.ttf" => Some(include_bytes!(
             "../../public/fonts/spacemono/SpaceMono-Bold.ttf"
         )),
+        "outfit/Outfit[wght].ttf" => {
+            Some(include_bytes!("../../public/fonts/outfit/Outfit[wght].ttf"))
+        }
+        "antonio/Antonio[wght].ttf" => Some(include_bytes!(
+            "../../public/fonts/antonio/Antonio[wght].ttf"
+        )),
+        "instrumentserif/InstrumentSerif-Regular.ttf" => Some(include_bytes!(
+            "../../public/fonts/instrumentserif/InstrumentSerif-Regular.ttf"
+        )),
         _ => None,
     }
 }

@@ -1,3 +1,4 @@
+import { isNonTextSource } from "./layer-graphics.ts";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
 
 export const templatePrefsKey = "yingkuang-template-prefs-v2";
@@ -170,7 +171,7 @@ export function templateUsedFonts(template: TemplateRecord): string[] {
   for (const layout of [template.layouts.landscape, template.layouts.portrait]) {
     if (!layout) continue;
     for (const layer of layout.layers) {
-      if (!layer.visible || layer.source === "signatureImage") continue;
+      if (!layer.visible || isNonTextSource(layer.source)) continue;
       const primary = layer.fontFamily.split(",")[0]?.trim();
       if (primary && !generic.has(primary.toLocaleLowerCase())) fonts.add(primary);
     }

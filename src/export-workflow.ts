@@ -1,7 +1,7 @@
 import { photoContentIssues } from "./photo-issues.ts";
 import type { ContactSheet } from "./contact-sheet";
 import { jpegTargetIssue } from "./jpeg-target.ts";
-import type { EditorDocument, ExportSettings, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
+import type { EditorDocument, ExportSettings, MetadataKey, PhotoAsset, PhotoCrop, TemplateRecord } from "./types";
 import { cropPixels } from "./photo-crop.ts";
 import { isProfileSource } from "./personal-profile.ts";
 import { calculateGeometry, metadataValue } from "./editor-model.ts";
@@ -125,7 +125,7 @@ export function buildExportPlan(input: BuildExportPlanInput, snapshot = true): E
     ...(!photo.path ? { previewPhotoId:photo.id } : {}),
     ...(photo.sourceRevision ? { sourceRevision: photo.sourceRevision } : {}),
     document: exportDocument(document,input.settings),
-    overrides: { ...photo.overrides, ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as Exclude<typeof layer.source,"custom">) ?? ""])) },
+    overrides: { ...photo.overrides, ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as MetadataKey) ?? ""])) },
     ...(photo.crop ? { crop: photo.crop } : {}),
     ...(input.settings.suffixMode === "template" ? {
       outputSuffix: templateExportSuffix(templateNames.get(input.templateByPhoto?.[photo.id] ?? "") ?? "相框"),

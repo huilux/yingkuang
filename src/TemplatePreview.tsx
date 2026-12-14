@@ -12,6 +12,8 @@ import {
 import { PersonalProfileContext } from "./use-personal-profile";
 import { calculateGeometry, layerPosition, photoOrientation, resolveLayerText } from "./editor-model";
 import { isVisible } from "./canvas-camera";
+import { isGraphicSource, isNonTextSource, paintGraphicLayer } from "./layer-graphics";
+import { extractPhotoPalette } from "./photo-colors";
 import { rasterize } from "./use-preview-backdrop";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 import { resolveBrowserLayout } from "./browser-layout";
@@ -224,7 +226,7 @@ export async function documentPreviewImage(
   const source = photo.thumbnailDataUrl;
   await ensureFontsLoaded(
     sourceDocument.layers
-      .filter((layer) => layer.source !== "signatureImage" && isVisible(layer, sourceDocument.regions))
+      .filter((layer) => !isNonTextSource(layer.source) && isVisible(layer, sourceDocument.regions))
       .map((layer) => layer.fontFamily),
   );
   const document = resolveBrowserLayout(sourceDocument, photo);
@@ -233,10 +235,15 @@ export async function documentPreviewImage(
   if (!canvas || signal.aborted) return null;
   await ensureFontsLoaded(
     document.layers
-      .filter((layer) => layer.source !== "signatureImage" && isVisible(layer, document.regions))
+      .filter((layer) => !isNonTextSource(layer.source) && isVisible(layer, document.regions))
       .map((layer) => layer.fontFamily),
   );
   await window.document.fonts.ready;
+  if (signal.aborted) return null;
+  const maxPaletteCount = document.layers
+    .filter((layer) => isVisible(layer, document.regions) && layer.source === "paletteStrip" && !layer.paletteOptions?.colors?.length)
+    .reduce((max, layer) => Math.max(max, layer.paletteOptions?.count ?? 5), 0);
+  const paletteColors = maxPaletteCount > 0 ? await extractPhotoPalette(photo, maxPaletteCount) : [];
   if (signal.aborted) return null;
   const context = canvas.getContext("2d");
   if (!context) return null;
@@ -265,6 +272,7 @@ export async function documentPreviewImage(
     context.translate(-layout.width / 2, -layout.height / 2);
     context.globalAlpha = layer.opacity;
     if (signature) context.drawImage(signature, 0, 0, layout.width, layout.height);
+    else if (isGraphicSource(layer.source)) paintGraphicLayer(context, layer, paletteColors);
     else if (layer.source !== "signatureImage") paintWatermarkText(context, layout, layer.color);
     context.restore();
   }

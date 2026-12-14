@@ -1,5 +1,6 @@
 import type { EditorDocument, PhotoAsset, WatermarkLayer } from "./types";
 import { isProfileSource } from "./personal-profile.ts";
+import { isGraphicSource, isNonTextSource } from "./layer-graphics.ts";
 
 export type BatchSyncOptions = {
   frame: boolean; regions: boolean; style: boolean; position: boolean; content: boolean;
@@ -21,7 +22,8 @@ export function synchronizeDocument(source: EditorDocument, target: EditorDocume
     if(!editsLayers)continue;
     let destination=document.layers.find(layer=>layer.id===origin.id);
     if(destination?.locked&&!options.includeLocked){skipped++;continue;}
-    if(destination && !options.content && (origin.source==='signatureImage')!==(destination.source==='signatureImage')){skipped++;continue;}
+    const layerKind = (source: string) => isGraphicSource(source) ? source : source === 'signatureImage' ? 'signatureImage' : 'text';
+    if(destination && !options.content && layerKind(origin.source)!==layerKind(destination.source)){skipped++;continue;}
     if(!destination) {
       if(!options.addMissing || document.layers.length>=100){skipped++;continue;}
       destination=structuredClone(origin);delete destination.groupId;
@@ -29,11 +31,17 @@ export function synchronizeDocument(source: EditorDocument, target: EditorDocume
     }
     mapped.set(origin.id,destination.id);matched++;
     const copy=(fields:(keyof WatermarkLayer)[])=>{for(const key of fields)Object.assign(destination!,{[key]:structuredClone(origin[key])});};
-    if(options.content)copy(['source','customValue','name','textOptions']);
-    if(options.style)copy(destination.source==='signatureImage'?['fontSize','opacity']:['fontFamily','fontSize','fontWeight','color','opacity']);
+    if(options.content)copy(['source','customValue','name','textOptions','shapeOptions','paletteOptions','markOptions']);
+    if(options.style)copy(
+      destination.source==='signatureImage' ? ['fontSize','opacity']
+      : destination.source==='shape' ? ['color','opacity','shapeOptions']
+      : destination.source==='paletteStrip' ? ['color','opacity','paletteOptions']
+      : destination.source==='vectorMark' ? ['color','opacity','markOptions']
+      : ['fontFamily','fontSize','fontWeight','letterSpacing','lineHeight','textAlign','color','opacity']
+    );
     if(options.position){copy(['region','x','y','rotation']);positioned.add(destination.id);}
     if(options.visibility)copy(['visible']);
-    if(options.overrides && origin.source===destination.source && origin.source!=='custom' && !isProfileSource(origin.source)) {
+    if(options.overrides && origin.source===destination.source && origin.source!=='custom' && !isProfileSource(origin.source) && !isNonTextSource(origin.source)) {
       if(Object.prototype.hasOwnProperty.call(sourceOverrides,origin.source))overrides[origin.source]=sourceOverrides[origin.source];
       else delete overrides[origin.source];
     }

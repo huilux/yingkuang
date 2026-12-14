@@ -65,9 +65,14 @@ export interface FrameSettings {
   paddingY: number;
   radius: number;
   shadow: number;
+  /** Optional inset border drawn inside the photo edge in 1000-short-edge units (0..=20). */
+  photoBorderWidth?: number;
+  /** Optional #RRGGBB hex color for the photo inner border (defaults to #FFFFFF). */
+  photoBorderColor?: string;
 }
 
-export type LayerSource = MetadataKey | "custom";
+export type GraphicLayerSource = "shape" | "paletteStrip" | "vectorMark";
+export type LayerSource = MetadataKey | "custom" | GraphicLayerSource;
 export type RegionId = "canvas" | "top" | "bottom" | "left" | "right";
 
 export interface RegionSettings {
@@ -77,10 +82,66 @@ export interface RegionSettings {
   direction: 0 | 90 | -90;
 }
 
+export type TextAlign = "left" | "center" | "right";
 export type TextOptions = {variables?:boolean;missing?:"hide"|"fallback"|"error";fallback?:string;maxWidth?:number;minFontSize?:number;wrap?:boolean};
+
+export type ShapeKind = "line" | "rect" | "frame";
+export interface ShapeOptions {
+  kind: ShapeKind;
+  width: number;
+  height: number;
+  strokeWidth?: number;
+  cornerRadius?: number;
+}
+
+export interface PaletteOptions {
+  count: number;
+  swatchWidth: number;
+  swatchHeight: number;
+  gap: number;
+  cornerRadius?: number;
+  borderWidth?: number;
+  /** Optional fixed #RRGGBB colors; when omitted, colors are extracted live from the photo. */
+  colors?: string[];
+}
+
+export type VectorMarkPreset =
+  | "aperture"
+  | "viewfinder"
+  | "film"
+  | "rangefinder"
+  | "sunburst"
+  | "prism"
+  | "seal"
+  | "frame-badge";
+
+export type VectorPrimitive =
+  | { type: "rect"; x: number; y: number; width: number; height: number; rx?: number; strokeWidth?: number }
+  | { type: "circle"; cx: number; cy: number; r: number; strokeWidth?: number }
+  | { type: "line"; x1: number; y1: number; x2: number; y2: number; strokeWidth: number }
+  | { type: "polygon"; points: [number, number][]; strokeWidth?: number };
+
+export interface MarkOptions {
+  preset?: VectorMarkPreset;
+  width: number;
+  height?: number;
+  primitives?: VectorPrimitive[];
+}
 
 export interface WatermarkLayer {
   textOptions?: TextOptions;
+  /** Extra tracking in em units (-0.1..=1.5), multiplied by fontSize. */
+  letterSpacing?: number;
+  /** Line height multiplier (0.8..=3.0, default 1.0). */
+  lineHeight?: number;
+  /** Multiline horizontal text alignment (default "left"). */
+  textAlign?: TextAlign;
+  /** Geometry for source === "shape". */
+  shapeOptions?: ShapeOptions;
+  /** Geometry and swatch config for source === "paletteStrip". */
+  paletteOptions?: PaletteOptions;
+  /** Preset or custom declarative vector primitives for source === "vectorMark". */
+  markOptions?: MarkOptions;
   id: string;
   /** Selection membership only; layout rules continue to determine geometry. */
   groupId?: string;

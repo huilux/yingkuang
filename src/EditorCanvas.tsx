@@ -1,4 +1,6 @@
 import { ensureFontsLoaded, fontsChangedEvent, previewFontFamily } from "./font-library";
+import { isGraphicSource, isNonTextSource, paintGraphicLayer } from "./layer-graphics";
+import { extractPhotoPalette } from "./photo-colors";
 import { layoutWatermarkText, paintWatermarkText } from "./watermark-text";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import Konva from "konva";
@@ -95,7 +97,20 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   // Font readiness changes text measurement even if the document is unchanged.
   const [fontRevision, setFontRevision] = useState(0);
   const [fontError, setFontError] = useState("");
-  const fontFamilies = JSON.stringify(visibleLayers.filter(layer => layer.source !== "signatureImage").map(layer => layer.fontFamily));
+  const fontFamilies = JSON.stringify(visibleLayers.filter(layer => !isNonTextSource(layer.source)).map(layer => layer.fontFamily));
+  const needsPalette = visibleLayers.some(layer => layer.source === "paletteStrip" && !layer.paletteOptions?.colors?.length);
+  const maxPaletteCount = needsPalette
+    ? Math.max(5, ...visibleLayers.filter(layer => layer.source === "paletteStrip").map(layer => layer.paletteOptions?.count ?? 5))
+    : 0;
+  const [photoPaletteColors, setPhotoPaletteColors] = useState<string[]>([]);
+  useEffect(() => {
+    if (!maxPaletteCount) { setPhotoPaletteColors([]); return; }
+    let alive = true;
+    void extractPhotoPalette(photo, maxPaletteCount).then((colors) => {
+      if (alive) setPhotoPaletteColors(colors);
+    });
+    return () => { alive = false; };
+  }, [photo.thumbnailDataUrl, cropKey, maxPaletteCount]);
   useEffect(() => {
     let alive = true;
     const load = () => { void ensureFontsLoaded(JSON.parse(fontFamilies) as string[]).then(() => {
@@ -440,13 +455,32 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
         <Group ref={backgroundRef} name="background-world">
           <Rect visible={!!editorPhoto || !!image} width={geometry.width} height={geometry.height} fill={design.frame.color} />
           {image && <CanvasImage name="preview-backdrop" image={image} width={geometry.width} height={geometry.height} />}
-          {editorPhoto && <Group x={geometry.photo.x} y={geometry.photo.y} clipFunc={clipPhoto}><CanvasImage name="preview-photo" image={editorPhoto} crop={bitmapCrop(photo, editorPhoto.width, editorPhoto.height)} width={geometry.photo.width} height={geometry.photo.height} /></Group>}
+          {editorPhoto && <Group x={geometry.photo.x} y={geometry.photo.y} clipFunc={clipPhoto}>
+            <CanvasImage name="preview-photo" image={editorPhoto} crop={bitmapCrop(photo, editorPhoto.width, editorPhoto.height)} width={geometry.photo.width} height={geometry.photo.height} />
+            {(design.frame.photoBorderWidth ?? 0) > 0 && (() => {
+              const photoRadius = Math.min(design.frame.radius * 2, geometry.photo.width / 2, geometry.photo.height / 2);
+              const bw = Math.min(design.frame.photoBorderWidth!, geometry.photo.width / 2, geometry.photo.height / 2);
+              return (
+                <Rect
+                  name="preview-photo-border"
+                  x={bw / 2}
+                  y={bw / 2}
+                  width={Math.max(0, geometry.photo.width - bw)}
+                  height={Math.max(0, geometry.photo.height - bw)}
+                  cornerRadius={Math.max(0, photoRadius - bw / 2)}
+                  stroke={design.frame.photoBorderColor || "#FFFFFF"}
+                  strokeWidth={bw}
+                  listening={false}
+                />
+              );
+            })()}
+          </Group>}
         </Group>
       </Layer>
       <Layer listening={!readOnly}>
         <Group ref={objectsRef} name="objects-world" clipX={0} clipY={0} clipWidth={geometry.width} clipHeight={geometry.height}>
           {visibleLayers.map(layer => <Watermark key={layer.id} layer={layer} text={resolveLayerText(layer, photo)}
-            position={layerPosition(layer, geometry)} fontRevision={fontRevision} readOnly={readOnly}
+            position={layerPosition(layer, geometry)} paletteColors={photoPaletteColors} fontRevision={fontRevision} readOnly={readOnly}
             onSelect={extend => select(layer.id, extend)}
             onEdit={() => { if (!layer.locked) onEditContent?.(layer.id); }}
             onDragStart={startDrag}
@@ -505,8 +539,8 @@ function DelayedStatus({ text }: { text: string }) {
   return visible ? text : null;
 }
 
-function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, onEdit, onDragStart, onDragMove, onDragEnd }: {
-  layer: WatermarkLayer; text: string; position: Point; fontRevision: number; readOnly: boolean; onSelect: (extend: boolean) => void; onEdit: () => void;
+function Watermark({ layer, text, position, paletteColors, fontRevision, readOnly, onSelect, onEdit, onDragStart, onDragMove, onDragEnd }: {
+  layer: WatermarkLayer; text: string; position: Point; paletteColors: readonly string[]; fontRevision: number; readOnly: boolean; onSelect: (extend: boolean) => void; onEdit: () => void;
   onDragStart: (node: Konva.Group) => void; onDragMove: (node: Konva.Group, event: MouseEvent | TouchEvent) => void; onDragEnd: (node: Konva.Group) => void;
 }) {
   const textRef = useRef<Konva.Text>(null);
@@ -518,15 +552,35 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     if (layer.source === "signatureImage" && signatureDimensions(text)) void loadSignatureImage(text).then(image=>{if(alive)setSignature({source:text,image});}).catch(()=>{if(alive)setSignature(null);});
     return ()=>{alive=false;};
   },[layer.source,text]);
-  const layout = useMemo(() => layoutWatermarkText(layer, text), [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, layer.textOptions, fontRevision]);
+  const layout = useMemo(
+    () => layoutWatermarkText(layer, text),
+    [
+      text,
+      layer.source,
+      layer.fontSize,
+      layer.fontFamily,
+      layer.fontWeight,
+      layer.letterSpacing,
+      layer.lineHeight,
+      layer.textAlign,
+      layer.textOptions,
+      layer.shapeOptions,
+      layer.paletteOptions,
+      layer.markOptions,
+      fontRevision,
+    ],
+  );
   const drawText = useCallback((context: Konva.Context) => {
     if (layer.source === "signatureImage") {
       if (signature?.source === text) context.drawImage(signature.image,0,0,layout.width,layout.height);
-
+      return;
+    }
+    if (isGraphicSource(layer.source)) {
+      paintGraphicLayer(context, layer, paletteColors);
       return;
     }
     paintWatermarkText(context, layout, layer.color);
-  }, [layout, layer.color, layer.source, signature, text]);
+  }, [layout, layer, paletteColors, signature, text]);
   useLayoutEffect(() => {
     const node = textRef.current;
     if (!node) return;
@@ -534,7 +588,21 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     node.fontFamily(previewFontFamily(layer.fontFamily));
     node.offset({ x: node.width() / 2, y: node.height() / 2 });
     hitRef.current?.setAttrs({ x: -node.width() / 2 - 8, y: -node.height() / 2 - 6, width: node.width() + 16, height: node.height() + 12 });
-  }, [text, layer.source, layer.fontSize, layer.fontFamily, layer.fontWeight, layer.textOptions, fontRevision]);
+  }, [
+    text,
+    layer.source,
+    layer.fontSize,
+    layer.fontFamily,
+    layer.fontWeight,
+    layer.letterSpacing,
+    layer.lineHeight,
+    layer.textAlign,
+    layer.textOptions,
+    layer.shapeOptions,
+    layer.paletteOptions,
+    layer.markOptions,
+    fontRevision,
+  ]);
   return <Group ref={groupRef} id={layer.id} name="watermark-layer" {...position} rotation={layer.rotation} draggable={!readOnly && !layer.locked} listening={!readOnly} dragDistance={4}
     onMouseDown={event => { if (event.evt.button === 0) { onSelect(event.evt.shiftKey); if (event.evt.shiftKey) groupRef.current?.stopDrag(); } }} onTouchStart={() => onSelect(false)}
     onDblClick={onEdit} onDblTap={onEdit}
@@ -544,7 +612,7 @@ function Watermark({ layer, text, position, fontRevision, readOnly, onSelect, on
     onDragMove={event => onDragMove(event.target as Konva.Group, event.evt as MouseEvent | TouchEvent)}
     onDragEnd={event => onDragEnd(event.target as Konva.Group)}>
     <Rect ref={hitRef} fill="rgba(0,0,0,0)" />
-    <Text key={fontRevision} ref={textRef} text={layer.source === "signatureImage" ? "" : text} fontFamily={previewFontFamily(layer.fontFamily)} fontSize={layer.fontSize} fontStyle={String(layer.fontWeight)}
+    <Text key={fontRevision} ref={textRef} text={isNonTextSource(layer.source) ? "" : text} fontFamily={previewFontFamily(layer.fontFamily)} fontSize={layer.fontSize} fontStyle={String(layer.fontWeight)}
       width={layout.width} height={layout.height} sceneFunc={drawText}
       fill={layer.color} opacity={layer.opacity} listening={false} />
   </Group>;

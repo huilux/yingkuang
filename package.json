@@ -16,6 +16,7 @@
     "test:templates": "node --test scripts/template-library.test.mjs",
     "templates:check": "node scripts/template-feed.mjs check",
     "templates:prepare": "node scripts/template-feed.mjs prepare",
+    "templates:audit": "node scripts/template-audit.mjs",
     "tauri": "node scripts/tauri.mjs",
     "version:check": "node scripts/version.mjs",
     "version:set": "node scripts/version.mjs",

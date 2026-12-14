@@ -7,6 +7,7 @@ import { ensureFontsLoaded, missingFontCharacters } from "./font-library";
 import { layoutWatermarkText } from "./watermark-text";
 import { resolveLayerContent } from "./editor-model";
 import { isVisible } from "./canvas-camera";
+import { isNonTextSource } from "./layer-graphics";
 import { photoContentIssues, type PhotoIssue } from "./photo-issues";
 import type { EditorDocument } from "./types";
 
@@ -64,7 +65,7 @@ export function PhotoIssuesDialog({
         if (document) {
           result.push(...photoContentIssues(photo, document));
           for (const layer of document.layers.filter(
-            (layer) => layer.source !== "signatureImage" && isVisible(layer, document.regions),
+            (layer) => !isNonTextSource(layer.source) && isVisible(layer, document.regions),
           )) {
             const text = resolveLayerContent(layer, photo).text;
             if (!text) continue;

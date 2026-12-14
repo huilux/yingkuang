@@ -68,5 +68,38 @@
         "weight": "600 700"
       }
     ]
+  },
+  {
+    "family": "Outfit",
+    "label": "Outfit · 现代几何无衬线",
+    "value": "Outfit, Long Cang, sans-serif",
+    "files": [
+      {
+        "path": "outfit/Outfit[wght].ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "Antonio",
+    "label": "Antonio · 窄体胶片标题",
+    "value": "Antonio, Long Cang, sans-serif",
+    "files": [
+      {
+        "path": "antonio/Antonio[wght].ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "Instrument Serif",
+    "label": "Instrument Serif · 杂志衬线",
+    "value": "Instrument Serif, Long Cang, serif",
+    "files": [
+      {
+        "path": "instrumentserif/InstrumentSerif-Regular.ttf",
+        "weight": "400 700"
+      }
+    ]
   }
 ]

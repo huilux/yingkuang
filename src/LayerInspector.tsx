@@ -4,6 +4,14 @@ import { ColorControl } from "./ColorControl";
 import { TextContentEditor } from "./TextContentEditor";
 import { TextOptionsControls } from "./TextOptionsControls";
 import { isProfileSource } from "./personal-profile";
+import {
+  effectiveMarkOptions,
+  effectivePaletteOptions,
+  effectiveShapeOptions,
+  isGraphicSource,
+  isNonTextSource,
+  vectorMarkPresets,
+} from "./layer-graphics";
 import { FontPicker } from "./FontPicker";
 import { SelectControl } from "./SelectControl";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -15,7 +23,7 @@ import { SliderRow, Segmented } from "./EditorControls";
 import { NumericInput } from "./NumericInput";
 import { DistributionControls } from "./DistributionControls";
 import { arrangementAxis, canPositionAlongAxis, positionPatch, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
-import type { EditorDocument, LayerSource, PhotoAsset, RegionId, WatermarkLayer } from "./types";
+import type { EditorDocument, LayerSource, PhotoAsset, RegionId, ShapeKind, TextAlign, VectorMarkPreset, WatermarkLayer } from "./types";
 
 // Coordinate percentages become f32 normalized positions in the native renderer.
 const isValidCoordinate = (percent: number) => Number.isFinite(Math.fround(percent / 100));
@@ -83,17 +91,18 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
   const reference = single ? singleReference : multipleReference;
   const setReference = single ? setSingleReference : setMultipleReference;
   const allImages = layers.length > 0 && layers.every(layer=>layer.source === "signatureImage");
-  const textLayers = layers.filter(layer=>layer.source !== "signatureImage");
+  const allNonText = layers.length > 0 && layers.every(layer=>isNonTextSource(layer.source));
+  const textLayers = layers.filter(layer=>!isNonTextSource(layer.source));
   const styleLayer = textLayers[0] ?? first;
   const group = selectedGroup(design, selectedIds);
   const locked = selectionLocked(design, selectedIds);
   const hasGroup = layers.some(layer => layer.groupId);
-  const textStyle = (key: string) => ["fontFamily", "fontSize", "fontWeight", "color"].includes(key);
+  const textStyle = (key: string) => ["fontFamily", "fontSize", "fontWeight", "color", "letterSpacing", "lineHeight", "textAlign"].includes(key);
   const mixed = (key: keyof WatermarkLayer) => {
     const targets = textStyle(key) && textLayers.length ? textLayers : layers;
     return targets.some(layer => layer[key] !== targets[0]?.[key]);
   };
-  const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.filter(layer=>allImages || layer.source !== "signatureImage" || !Object.keys(values).every(textStyle)).map(layer => ({ id: layer.id, patch: values })), record);
+  const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.filter(layer=>allNonText || !isNonTextSource(layer.source) || !Object.keys(values).every(textStyle)).map(layer => ({ id: layer.id, patch: values })), record);
   const geometry = photo ? calculateGeometry(photo, design) : null;
   const available = (id: RegionId) => id === "canvas" || (design.regions[id].enabled && !!geometry && geometry.regions[id].width >= 1 && geometry.regions[id].height >= 1);
   const actualReference = reference === "region" ? (mixed("region") ? "canvas" : first?.region ?? "canvas") : reference;
@@ -174,24 +183,104 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
       {(editingGroupId || locked) && <p className="selection-note" role="status">{editingGroupId ? "正在组内编辑，点击成员可单独修改。" : ""}{locked ? "所选元素已锁定，请先解锁后编辑。" : ""}</p>}
       <fieldset className="layer-edit-fields" disabled={locked}>
         <div className="inspector-property-page" id={`${propertyId}-common`} role="tabpanel" aria-labelledby={`${propertyId}-common-tab`} hidden={propertyTab !== "common"} tabIndex={0}>
-          {single && (isProfileSource(first.source) ? <div className="field profile-source-field">
+          {single && !isGraphicSource(first.source) && (isProfileSource(first.source) ? <div className="field profile-source-field">
             <span>{first.source === "signatureImage" ? "引用本机当前 PNG 签名" : (resolveLayerText(first, photo) || `未设置${first.name}`)}</span>
             <button className="button secondary" type="button" onClick={onOpenProfile}>管理个人署名</button>
           </div> : first.source === "custom" ? <TextContentEditor key={`content-${first.id}`} layer={first} photo={photo} onChange={patch} onCancel={draft ? onCancelDraft : undefined} /> : <div className="field metadata-value-field">
             <label><span title={selectedSource ? `来源：${selectedSource.sourceLabel}` : undefined}>当前照片显示值</span><input className="text-input" aria-label="当前照片显示值" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>
             {photo.overrides?.[first.source] !== undefined && <button className="restore-field" type="button" onClick={() => onOverride(first.source)}>恢复原值</button>}
           </div>)}
-          {!single && <p className="selection-note">{!allImages && textLayers.length !== layers.length ? "文字样式只修改文字；透明度应用到全部所选元素。" : "统一修改所选元素的样式，内容保留各自的值。"}</p>}
-          {!allImages && <FontPicker value={mixed("fontFamily") ? "" : styleLayer.fontFamily} onChange={fontFamily => patch({ fontFamily })} />}
-          <SliderRow label={allImages ? "签名宽度" : "字号"} suffix={allImages ? "% 照片短边" : undefined} value={styleLayer.fontSize} mixed={mixed("fontSize")} min={allImages ? 2 : 8} max={allImages ? 100 : 120} step={0.1} onStart={onStart} onEnd={onEnd} onChange={value => patch({ fontSize: value }, false)} />
-          {!allImages && <><div className="watermark-style-pair">
+          {!single && <p className="selection-note">{!allNonText && textLayers.length !== layers.length ? "文字样式只修改文字；透明度应用到全部所选元素。" : "统一修改所选元素的样式，内容保留各自的值。"}</p>}
+          {single && first.source === "shape" && (() => {
+            const shape = effectiveShapeOptions(first);
+            const patchShape = (next: Partial<typeof shape>, record = true) => patch({ shapeOptions: { ...shape, ...next } }, record);
+            return <>
+              <Segmented label="形状样式" value={shape.kind} options={[{ value: "line", label: "线条" }, { value: "rect", label: "色块" }, { value: "frame", label: "细框" }]} onChange={kind => patchShape({ kind: kind as ShapeKind })} />
+              <div className="graphic-presets" role="group" aria-label="快捷尺寸预设">
+                <button type="button" onClick={() => patchShape({ kind: "line", width: 260, height: 2, cornerRadius: 0 })}>横细线</button>
+                <button type="button" onClick={() => patchShape({ kind: "line", width: 2, height: 48, cornerRadius: 0 })}>竖分隔</button>
+                <button type="button" onClick={() => patchShape({ kind: "rect", width: 120, height: 28, cornerRadius: 14 })}>圆角胶囊</button>
+                <button type="button" onClick={() => patchShape({ kind: "frame", width: 220, height: 64, strokeWidth: 2, cornerRadius: 4 })}>细线框</button>
+              </div>
+              <SliderRow label="宽度" value={shape.width} min={1} max={1600} step={1} onStart={onStart} onEnd={onEnd} onChange={width => patchShape({ width }, false)} />
+              <SliderRow label="高度" value={shape.height} min={1} max={1600} step={1} onStart={onStart} onEnd={onEnd} onChange={height => patchShape({ height }, false)} />
+              {shape.kind === "frame" && <SliderRow label="线宽" value={shape.strokeWidth} min={0.5} max={40} step={0.5} onStart={onStart} onEnd={onEnd} onChange={strokeWidth => patchShape({ strokeWidth }, false)} />}
+              <SliderRow label="圆角" value={shape.cornerRadius} min={0} max={200} step={1} onStart={onStart} onEnd={onEnd} onChange={cornerRadius => patchShape({ cornerRadius }, false)} />
+              <ColorControl label="颜色" value={first.color} onChange={color => patch({ color })} />
+              <PhotoColorPicker photo={photo} onChange={color => patch({ color })} />
+            </>;
+          })()}
+          {single && first.source === "paletteStrip" && (() => {
+            const palette = effectivePaletteOptions(first);
+            const patchPalette = (next: Partial<typeof palette>, record = true) => patch({ paletteOptions: { ...palette, ...next } }, record);
+            return <>
+              <p className="selection-note">自动提取当前照片主色，随照片实时更新。</p>
+              <SliderRow label="色块数量" value={palette.count} min={3} max={8} step={1} onStart={onStart} onEnd={onEnd} onChange={count => patchPalette({ count: Math.round(count) }, false)} />
+              <SliderRow label="色块宽度" value={palette.swatchWidth} min={8} max={200} step={1} onStart={onStart} onEnd={onEnd} onChange={swatchWidth => patchPalette({ swatchWidth }, false)} />
+              <SliderRow label="色块高度" value={palette.swatchHeight} min={4} max={120} step={1} onStart={onStart} onEnd={onEnd} onChange={swatchHeight => patchPalette({ swatchHeight }, false)} />
+              <SliderRow label="色块间距" value={palette.gap} min={0} max={60} step={1} onStart={onStart} onEnd={onEnd} onChange={gap => patchPalette({ gap }, false)} />
+              <SliderRow label="圆角" value={palette.cornerRadius ?? 2} min={0} max={60} step={1} onStart={onStart} onEnd={onEnd} onChange={cornerRadius => patchPalette({ cornerRadius }, false)} />
+              <SliderRow label="细边" value={palette.borderWidth ?? 0} min={0} max={6} step={0.5} onStart={onStart} onEnd={onEnd} onChange={borderWidth => patchPalette({ borderWidth }, false)} />
+              {(palette.borderWidth ?? 0) > 0 && <ColorControl label="细边颜色" value={first.color} onChange={color => patch({ color })} />}
+            </>;
+          })()}
+          {single && first.source === "vectorMark" && (() => {
+            const mark = effectiveMarkOptions(first);
+            const patchMark = (next: Partial<NonNullable<WatermarkLayer["markOptions"]>>, record = true) =>
+              patch({ markOptions: { ...(first.markOptions ?? { width: mark.width, preset: mark.preset }), ...next } }, record);
+            return <>
+              <div className="field">
+                <span>矢量徽标</span>
+                <div className="vector-mark-grid" role="group" aria-label="选择内置矢量徽标">
+                  {vectorMarkPresets.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.label}
+                      aria-label={item.label}
+                      aria-pressed={mark.preset === item.id && !first.markOptions?.primitives?.length}
+                      onClick={() => patch({ markOptions: { width: mark.width, ...(first.markOptions?.height ? { height: first.markOptions.height } : {}), preset: item.id as VectorMarkPreset } })}
+                    >
+                      <svg viewBox="0 0 100 100" aria-hidden="true">
+                        {item.primitives.map((prim, idx) =>
+                          prim.type === "rect" ? (
+                            <rect key={idx} x={prim.x} y={prim.y} width={prim.width} height={prim.height} rx={prim.rx} fill={prim.strokeWidth ? "none" : "currentColor"} stroke={prim.strokeWidth ? "currentColor" : "none"} strokeWidth={prim.strokeWidth} strokeLinejoin="round" />
+                          ) : prim.type === "circle" ? (
+                            <circle key={idx} cx={prim.cx} cy={prim.cy} r={prim.r} fill={prim.strokeWidth ? "none" : "currentColor"} stroke={prim.strokeWidth ? "currentColor" : "none"} strokeWidth={prim.strokeWidth} />
+                          ) : prim.type === "line" ? (
+                            <line key={idx} x1={prim.x1} y1={prim.y1} x2={prim.x2} y2={prim.y2} stroke="currentColor" strokeWidth={prim.strokeWidth} strokeLinecap="round" />
+                          ) : (
+                            <polygon key={idx} points={prim.points.map(p => p.join(",")).join(" ")} fill={prim.strokeWidth ? "none" : "currentColor"} stroke={prim.strokeWidth ? "currentColor" : "none"} strokeWidth={prim.strokeWidth} strokeLinejoin="round" />
+                          ),
+                        )}
+                      </svg>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <SliderRow label="徽标尺寸" value={mark.width} min={8} max={600} step={1} onStart={onStart} onEnd={onEnd} onChange={width => patchMark({ width, ...(first.markOptions?.height !== undefined ? { height: width } : {}) }, false)} />
+              <ColorControl label="徽标颜色" value={first.color} onChange={color => patch({ color })} />
+              <PhotoColorPicker photo={photo} onChange={color => patch({ color })} />
+            </>;
+          })()}
+          {!allNonText && <FontPicker value={mixed("fontFamily") ? "" : styleLayer.fontFamily} onChange={fontFamily => patch({ fontFamily })} />}
+          {(!allNonText || allImages) && <SliderRow label={allImages ? "签名宽度" : "字号"} suffix={allImages ? "% 照片短边" : undefined} value={styleLayer.fontSize} mixed={mixed("fontSize")} min={allImages ? 2 : 8} max={allImages ? 100 : 120} step={0.1} onStart={onStart} onEnd={onEnd} onChange={value => patch({ fontSize: value }, false)} />}
+          {!allNonText && <><div className="watermark-style-pair">
             <label className="field"><span>字重</span><SelectControl aria-label="字重" value={mixed("fontWeight") ? "" : styleLayer.fontWeight} onChange={event => patch({ fontWeight: Number(event.currentTarget.value) as WatermarkLayer["fontWeight"] })}>
               {mixed("fontWeight") && <option value="" disabled>多种字重</option>}<option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option>
             </SelectControl></label>
             <ColorControl label="文字颜色" value={styleLayer.color} mixed={mixed("color")} onChange={color=>patch({color})} />
           </div><PhotoColorPicker photo={photo} onChange={color=>patch({color})} /></>}
           <SliderRow label="透明度" value={Number((first.opacity * 100).toFixed(6))} mixed={mixed("opacity")} min={0} max={100} step={0.1} suffix="%" onStart={onStart} onEnd={onEnd} onChange={value => patch({ opacity: value / 100 }, false)} />
-          {single && first.source !== "signatureImage" && <TextOptionsControls key={first.id} layer={first} photo={photo} onChange={textOptions => patch({ textOptions })} />}
+          {!allNonText && (
+            <details className="typography-controls" open={((styleLayer.letterSpacing ?? 0) !== 0 || (styleLayer.lineHeight ?? 1) !== 1 || (styleLayer.textAlign ?? "left") !== "left") || undefined}>
+              <summary>字距与行高</summary>
+              <SliderRow label="字距" value={styleLayer.letterSpacing ?? 0} mixed={mixed("letterSpacing")} min={-0.1} max={1.5} step={0.02} suffix="em" onStart={onStart} onEnd={onEnd} onChange={letterSpacing => patch({ letterSpacing: Math.abs(letterSpacing) < 1e-4 ? undefined : letterSpacing }, false)} />
+              <SliderRow label="行高" value={styleLayer.lineHeight ?? 1} mixed={mixed("lineHeight")} min={0.8} max={3} step={0.05} suffix="×" onStart={onStart} onEnd={onEnd} onChange={lineHeight => patch({ lineHeight: Math.abs(lineHeight - 1) < 1e-4 ? undefined : lineHeight }, false)} />
+              <Segmented label="多行对齐" value={mixed("textAlign") ? "" : (styleLayer.textAlign ?? "left")} options={[{ value: "left", label: "左对齐" }, { value: "center", label: "居中" }, { value: "right", label: "右对齐" }]} onChange={textAlign => patch({ textAlign: textAlign === "left" ? undefined : textAlign as TextAlign })} />
+            </details>
+          )}
+          {single && !isNonTextSource(first.source) && <TextOptionsControls key={first.id} layer={first} photo={photo} onChange={textOptions => patch({ textOptions })} />}
         </div>
         <div className="inspector-property-page" id={`${propertyId}-layout`} role="tabpanel" aria-labelledby={`${propertyId}-layout-tab`} hidden={propertyTab !== "layout"} tabIndex={0}>
           <label className="field alignment-target-field"><span>放置区域</span><SelectControl aria-label="放置区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>

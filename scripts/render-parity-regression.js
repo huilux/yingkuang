@@ -156,5 +156,85 @@
   for(const [name,family] of [['cinzel_alternating','Cinzel'],['allura_alternating','Allura'],['spacemono_alternating','Space Mono']])edgeCases.push(await textBounds(name,0,family,400,'A1'.repeat(12),32));
   edgeCases.push(await textBounds('allura_faint',0,'Allura',400,'.',8,600,0));
   edgeCases.push(await textBounds('longcang_long',0,'Long Cang',400,'名字'+'123'.repeat(100),80,9000));
-  return { fixedCanvas, multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText };
+
+  // Phase 3 parity: photo inner border, tracking/lineHeight/align, shapes/paletteStrip/vectorMark.
+  const borderDoc = createDefaultDocument();
+  Object.assign(borderDoc.frame, { type: 'solid', color: '#1A1C1E', paddingX: 4, paddingY: 4, radius: 12, shadow: 0, photoBorderWidth: 6, photoBorderColor: '#F5F2EB' });
+  delete borderDoc.frame.canvasRatio;
+  for (const [id, region] of Object.entries(borderDoc.regions)) { region.enabled = id === 'bottom'; region.extra = id === 'bottom' ? 13 : 0; }
+  const borderGeom = calculateGeometry({ width: 600, height: 400 }, borderDoc);
+  const photoBorder = await compare('photo_border', borderGeom, borderDoc.frame, (x, y) => {
+    const px = borderGeom.photo.x, py = borderGeom.photo.y, pw = borderGeom.photo.width;
+    return x >= px + 30 && x <= px + pw - 30 && y >= py && y <= py + 12;
+  }, 1600);
+
+  // Tracking + lineHeight + center alignment with Outfit variable font
+  await fontLibrary.ensureFontsLoaded(['Outfit, Long Cang, sans-serif']);
+  await document.fonts.ready;
+  const { layoutWatermarkText, paintWatermarkText } = await import('/src/watermark-text.ts');
+  const typoLayout = layoutWatermarkText(
+    { fontFamily: 'Outfit, Long Cang, sans-serif', fontSize: 32, fontWeight: 600, letterSpacing: 0.18, lineHeight: 1.45, textAlign: 'center' },
+    'CAMERA A\n50mm f/1.4',
+  );
+  const typoCanvas = document.createElement('canvas'); typoCanvas.width = 600; typoCanvas.height = 400;
+  const typoCtx = typoCanvas.getContext('2d');
+  typoCtx.save();
+  typoCtx.translate(300 - typoLayout.width / 2, 200 - typoLayout.height / 2);
+  paintWatermarkText(typoCtx, typoLayout, '#000000');
+  typoCtx.restore();
+  const typoRef = new Image(); typoRef.src = fixtures.text_tracking_align; await typoRef.decode();
+  const typoRefCanvas = document.createElement('canvas'); typoRefCanvas.width = 600; typoRefCanvas.height = 400;
+  typoRefCanvas.getContext('2d').drawImage(typoRef, 0, 0);
+  const alphaBounds600 = (canvasEl) => {
+    const d = canvasEl.getContext('2d').getImageData(0, 0, 600, 400).data;
+    let left = 600, top = 400, right = -1, bottom = -1;
+    for (let y = 0; y < 400; y++) for (let x = 0; x < 600; x++) if (d[(y * 600 + x) * 4 + 3] > 16) {
+      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+    return { left, top, right, bottom, width: right - left + 1, height: bottom - top + 1, centerX: (left + right) / 2, centerY: (top + bottom) / 2 };
+  };
+  const typoPreview = alphaBounds600(typoCanvas), typoExport = alphaBounds600(typoRefCanvas);
+  if (Math.abs(typoPreview.width - typoExport.width) > 6 || Math.abs(typoPreview.height - typoExport.height) > 5 || Math.hypot(typoPreview.centerX - typoExport.centerX, typoPreview.centerY - typoExport.centerY) > 4) {
+    throw Error(`Phase 3 typography parity mismatch: ${JSON.stringify({ typoPreview, typoExport })}`);
+  }
+
+  // Phase 3 graphics parity: shape frame + auto-extracted photo palette strip + vector mark
+  const { paintGraphicLayer, graphicLayerDimensions } = await import('/src/layer-graphics.ts');
+  const { extractPhotoPalette } = await import('/src/photo-colors.ts');
+  const extracted = await extractPhotoPalette({ thumbnailDataUrl: fixtures.source, width: 600, height: 400 }, 3);
+  const gLayers = [
+    { source: 'shape', x: 0.5, y: 0.25, color: '#111111', shapeOptions: { kind: 'frame', width: 240, height: 60, strokeWidth: 4, cornerRadius: 8 } },
+    { source: 'paletteStrip', x: 0.5, y: 0.55, color: '#222222', paletteOptions: { count: 3, swatchWidth: 48, swatchHeight: 20, gap: 10, cornerRadius: 3, borderWidth: 0 } },
+    { source: 'vectorMark', x: 0.5, y: 0.8, color: '#111111', markOptions: { preset: 'aperture', width: 64 } },
+  ];
+  const gCanvas = document.createElement('canvas'); gCanvas.width = 600; gCanvas.height = 400;
+  const gCtx = gCanvas.getContext('2d');
+  for (const gl of gLayers) {
+    const dims = graphicLayerDimensions(gl);
+    gCtx.save();
+    gCtx.translate(gl.x * 600 - dims.width / 2, gl.y * 400 - dims.height / 2);
+    paintGraphicLayer(gCtx, gl, extracted);
+    gCtx.restore();
+  }
+  const gRef = new Image(); gRef.src = fixtures.phase3_graphics; await gRef.decode();
+  const gRefCanvas = document.createElement('canvas'); gRefCanvas.width = 600; gRefCanvas.height = 400;
+  gRefCanvas.getContext('2d').drawImage(gRef, 0, 0);
+  const gPreviewBounds = alphaBounds600(gCanvas), gExportBounds = alphaBounds600(gRefCanvas);
+  if (['left', 'top', 'right', 'bottom'].some(k => Math.abs(gPreviewBounds[k] - gExportBounds[k]) > 3)) {
+    throw Error(`Phase 3 graphics bounds mismatch: ${JSON.stringify({ gPreviewBounds, gExportBounds })}`);
+  }
+  // Verify the 3 movie palette swatches match exact dominant colors between JS and Rust
+  const gA = gCanvas.getContext('2d').getImageData(0, 0, 600, 400).data;
+  const gB = gRefCanvas.getContext('2d').getImageData(0, 0, 600, 400).data;
+  for (const sx of [242, 300, 358]) {
+    const idx = (220 * 600 + sx) * 4;
+    for (let c = 0; c < 3; c++) {
+      if (Math.abs(gA[idx + c] - gB[idx + c]) > 4) {
+        throw Error(`Palette swatch mismatch at x=${sx}: JS=${[gA[idx],gA[idx+1],gA[idx+2]]} Rust=${[gB[idx],gB[idx+1],gB[idx+2]]}`);
+      }
+    }
+  }
+  const phase3Parity = { photoBorder, typoPreview, typoExport, gPreviewBounds, gExportBounds, extracted };
+
+  return { fixedCanvas, multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText, phase3Parity };
 })();

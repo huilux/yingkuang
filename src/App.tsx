@@ -19,6 +19,7 @@ import { CompressionPreview, type CompressionPreviewResult } from "./Compression
 import { PhotoFilterFields } from "./PhotoFilters";
 import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
 import { freezeExportText } from "./browser-export-text";
+import { isGraphicSource, isNonTextSource } from "./layer-graphics";
 import { synchronizeDocument, type BatchSyncOptions } from "./batch-sync";
 import { InterfaceSettingsButton, InterfaceSettingsDialog, useInterfaceSettings } from "./InterfaceSettings";
 import { EditHistory, retainHistoryPhotos, type HistoryEntry } from "./edit-history";
@@ -1540,7 +1541,7 @@ function App() {
   }
 
   function updatePhotoOverride(source: LayerSource, value?: string) {
-    if (!activePhoto || source === "custom" || activePhoto.overrides?.[source] === value || (activeDocument && selectionLocked(activeDocument, selectedLayerIds))) return;
+    if (!activePhoto || source === "custom" || isGraphicSource(source) || activePhoto.overrides?.[source] === value || (activeDocument && selectionLocked(activeDocument, selectedLayerIds))) return;
     pushHistory(captureHistory([activePhoto.id]));
     setPhotos((current) => current.map((photo) => photo.id === activePhoto.id ? { ...photo, overrides: { ...photo.overrides, [source]: value } } : photo));
   }
@@ -1823,7 +1824,7 @@ function App() {
     try {
       if (!retry&&!prepared) {
         const items=jobs.flatMap(job=>job.request.items);
-        await ensureFontsLoaded(items.flatMap(item=>item.document.layers.filter(layer=>layer.source!=="signatureImage" && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
+        await ensureFontsLoaded(items.flatMap(item=>item.document.layers.filter(layer=>!isNonTextSource(layer.source) && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
         const byPath=new Map(photos.map(photo=>[photo.path,photo]));
         for (const item of items) {
           const photo=byPath.get(item.path);
@@ -1888,7 +1889,7 @@ function App() {
     const families = new Set(edit.marks.filter(mark=>isPrintableMark(mark)&&mark.source!=="signatureImage").map(mark=>mark.fontFamily));
     for (const item of plan.items) {
       for (const layer of item.document.layers) {
-        if (layer.source!=="signatureImage" && isVisible(layer,item.document.regions)) families.add(layer.fontFamily);
+        if (!isNonTextSource(layer.source) && isVisible(layer,item.document.regions)) families.add(layer.fontFamily);
       }
     }
     await ensureFontsLoaded([...families]);
@@ -1942,7 +1943,7 @@ function App() {
     setCompressionBusy(true);
     try{
       const item=request.items[0],photo=photos.find(photo=>photo.path===item.path);if(!photo)throw Error("预览照片已不在当前项目中");
-      await ensureFontsLoaded(item.document.layers.filter(layer=>layer.source!=="signatureImage"&&isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily));
+      await ensureFontsLoaded(item.document.layers.filter(layer=>!isNonTextSource(layer.source)&&isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily));
       const frozen={...photo,overrides:item.overrides,crop:item.crop};if(hasLayoutRules(item.document))item.document=resolveBrowserLayout(item.document,frozen);item.document=freezeExportText(item.document,frozen,true);
       return await invoke<CompressionPreviewResult>("preview_jpeg",{request});
     }finally{setCompressionBusy(false);}

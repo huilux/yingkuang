@@ -8,6 +8,7 @@ import {
   setDistributionRange,
 } from "./document-layout";
 import { isVisible } from "./canvas-camera";
+import { isNonTextSource } from "./layer-graphics";
 import { reorientTemplateDocument } from "./template-layout";
 import type { DistributionRange, EditorDocument, PhotoAsset, TemplateRecord, WatermarkLayer } from "./types";
 
@@ -44,7 +45,7 @@ export function useDocumentLayouts(raw: Record<string, EditorDocument>, photos: 
             .filter(hasLayoutRules)
             .flatMap((doc) =>
               doc.layers
-                .filter((layer) => layer.source !== "signatureImage" && isVisible(layer, doc.regions))
+                .filter((layer) => !isNonTextSource(layer.source) && isVisible(layer, doc.regions))
                 .map((layer) => layer.fontFamily),
             ),
         ),

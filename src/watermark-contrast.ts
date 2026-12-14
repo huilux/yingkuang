@@ -1,6 +1,7 @@
 import { calculateGeometry } from "./editor-model.ts";
 import { measureDocumentLayers, type TextSize } from "./document-layout.ts";
 import { hexColor } from "./photo-colors.ts";
+import { isNonTextSource } from "./layer-graphics.ts";
 import type { EditorDocument, PhotoAsset } from "./types";
 
 function channels(hex: string) {
@@ -38,7 +39,7 @@ export function suggestWatermarkInk(design: EditorDocument, photo: PhotoAsset, m
         !layer.visible ||
         layer.locked ||
         (layer.groupId && lockedGroups.has(layer.groupId)) ||
-        layer.source === "signatureImage" ||
+        isNonTextSource(layer.source) ||
         layer.region === "canvas" ||
         !design.regions[layer.region].enabled ||
         layer.opacity <= 0

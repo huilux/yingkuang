@@ -1,4 +1,10 @@
 import { isValidTextOptions } from "./text-options.ts";
+import {
+  isNonTextSource,
+  isValidMarkOptions,
+  isValidPaletteOptions,
+  isValidShapeOptions,
+} from "./layer-graphics.ts";
 import catalogSource from "./data/builtin-templates.json" with { type: "json" };
 import { diffTemplates, type TemplateChange } from "./template-diff.ts";
 import { alignmentFractions, arrangementAxis } from "./selection-model.ts";
@@ -27,6 +33,7 @@ const knownLayerSources = new Set([
   "capturedAt", "capturedDate", "capturedTime", "exposureBias", "whiteBalance",
   "meteringMode", "exposureProgram", "focalLength35mm", "artist", "copyright",
   "fileName", "dimensions", "custom", "profileName", "profileCopyright", "signatureImage",
+  "shape", "paletteStrip", "vectorMark",
 ]);
 const validLayerSource = (value: unknown): value is string => typeof value === "string" &&
   (knownLayerSources.has(value) || /^exif:[A-Za-z0-9_ ()/.,+:-]{1,120}$/.test(value));
@@ -35,6 +42,8 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
   if (!record(value) || value.version !== 1 || !record(value.frame) || !record(value.regions) || !Array.isArray(value.layers)) return false;
   const frame = value.frame;
   if(frame.canvasRatio!==undefined&&(!finite(frame.canvasRatio)||frame.canvasRatio<.1||frame.canvasRatio>10))return false;
+  if(frame.photoBorderWidth!==undefined&&!bounded(frame.photoBorderWidth,20,0))return false;
+  if(frame.photoBorderColor!==undefined&&!color(frame.photoBorderColor))return false;
   if ((frame.type !== "blur" && frame.type !== "solid") || !color(frame.color) ||
       !bounded(frame.blur, 200) || !bounded(frame.brightness, 200) || !bounded(frame.paddingX, 100) ||
       !bounded(frame.paddingY, 100) || !bounded(frame.radius, 100) || !bounded(frame.shadow, 100)) return false;
@@ -88,7 +97,13 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
   }
   return value.layers.every((layer) => record(layer) && text(layer.id, 100) && !!layer.id.trim() && text(layer.name, 120) &&
     validLayerSource(layer.source) &&
-    (layer.textOptions === undefined || isValidTextOptions(layer.textOptions) && layer.source !== "signatureImage" && (!layer.textOptions.variables || layer.source === "custom")) &&
+    (layer.textOptions === undefined || isValidTextOptions(layer.textOptions) && !isNonTextSource(layer.source) && (!layer.textOptions.variables || layer.source === "custom")) &&
+    (layer.letterSpacing === undefined || bounded(layer.letterSpacing, 1.5, -0.1)) &&
+    (layer.lineHeight === undefined || bounded(layer.lineHeight, 3, 0.8)) &&
+    (layer.textAlign === undefined || ["left", "center", "right"].includes(layer.textAlign as string)) &&
+    (layer.shapeOptions === undefined || (layer.source === "shape" && isValidShapeOptions(layer.shapeOptions))) &&
+    (layer.paletteOptions === undefined || (layer.source === "paletteStrip" && isValidPaletteOptions(layer.paletteOptions))) &&
+    (layer.markOptions === undefined || (layer.source === "vectorMark" && isValidMarkOptions(layer.markOptions))) &&
     text(layer.customValue, 2000) &&
     ["canvas", "top", "bottom", "left", "right"].includes(layer.region as string) &&
     [layer.x, layer.y].every(value => finite(value) && Number.isFinite(Math.fround(value))) &&

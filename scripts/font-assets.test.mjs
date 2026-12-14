@@ -7,8 +7,11 @@ const catalog = JSON.parse(readFileSync(new URL('../src/font-catalog.json', impo
 const sources = JSON.parse(readFileSync(new URL('../public/fonts/sources.json', import.meta.url), 'utf8'));
 const assets = new Map(sources.files.map(file => [file.file, file]));
 
-test('only the six selected offline families are bundled in preview, native export and notices', () => {
-  assert.deepEqual(catalog.map(font => font.family), ['Cormorant Garamond', 'Allura', 'Long Cang', 'Sacramento', 'Cinzel', 'Space Mono']);
+test('only the selected offline families are bundled in preview, native export and notices', () => {
+  assert.deepEqual(catalog.map(font => font.family), [
+    'Cormorant Garamond', 'Allura', 'Long Cang', 'Sacramento', 'Cinzel', 'Space Mono',
+    'Outfit', 'Antonio', 'Instrument Serif',
+  ]);
   const files = catalog.flatMap(font => font.files.map(file => file.path));
   const folders = [...new Set(files.map(file => file.split('/')[0]))].sort();
   assert.deepEqual(readdirSync(new URL('../public/fonts/', import.meta.url), { withFileTypes: true })

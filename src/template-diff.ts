@@ -12,6 +12,7 @@ const frameFields = [
   ["type", "背景类型"], ["color", "背景颜色"], ["blur", "模糊强度"],
   ["brightness", "背景亮度"], ["paddingX", "左右留白"], ["paddingY", "上下留白"],
   ["radius", "圆角"], ["shadow", "阴影"], ["canvasRatio", "画布宽高比"],
+  ["photoBorderWidth", "照片内细边"], ["photoBorderColor", "内细边颜色"],
 ] as const satisfies ReadonlyArray<readonly [keyof FrameSettings, string]>;
 
 const regionFields = [
@@ -23,9 +24,13 @@ const layerFields = [
   ["name", "名称"], ["source", "内容来源"], ["customValue", "自定义文字"],
   ["region", "所在区域"], ["x", "横向位置"], ["y", "纵向位置"],
   ["fontFamily", "字体"], ["fontSize", "字号"], ["fontWeight", "字重"],
-  ["color", "文字颜色"], ["opacity", "不透明度"], ["rotation", "旋转"],
+  ["letterSpacing", "字距"], ["lineHeight", "行高"], ["textAlign", "多行对齐"],
+  ["color", "颜色"], ["opacity", "不透明度"], ["rotation", "旋转"],
   ["visible", "显示"],
   ["textOptions", "智能文字设置"],
+  ["shapeOptions", "几何形状设置"],
+  ["paletteOptions", "电影色卡设置"],
+  ["markOptions", "矢量徽标设置"],
   ["groupId", "组合"], ["locked", "锁定"],
 ] as const satisfies ReadonlyArray<readonly [keyof WatermarkLayer, string]>;
 
@@ -33,6 +38,7 @@ const regionNames = { top: "顶部区域", bottom: "底部区域", left: "左侧
 const sourceNames: Partial<Record<WatermarkLayer["source"], string>> = {
   camera: "相机型号", lens: "镜头", focalLength: "焦距", aperture: "光圈",
   shutter: "快门", iso: "ISO", capturedAt: "拍摄时间", custom: "自定义文字",
+  shape: "几何装饰", paletteStrip: "电影色卡条", vectorMark: "矢量徽标",
 };
 const layerRegions: Record<WatermarkLayer["region"], string> = {
   canvas: "画布", top: "顶部", bottom: "底部", left: "左侧", right: "右侧",
@@ -49,8 +55,12 @@ function showValue(field: string, value: unknown): string {
   if (field === "direction" || field === "rotation") return `${value}°`;
   if (field === "opacity") return `${Number((Number(value) * 100).toFixed(2))}%`;
   if (field === "brightness") return `${value}%`;
+  if (field === "letterSpacing") return `${Number(value ?? 0)}em`;
+  if (field === "lineHeight") return `${Number(value ?? 1)}×`;
+  if (field === "textAlign") return value === "center" ? "居中" : value === "right" ? "右对齐" : "左对齐";
+  if (field === "photoBorderWidth") return value ? `${value}` : "无";
   if (value && typeof value === "object") return JSON.stringify(value);
-  return value === "" ? "（空）" : String(value);
+  return value === "" || value === undefined ? "（无）" : String(value);
 }
 
 function compareField(changes: TemplateChange[], group: string, field: string, label: string, builtInValue: unknown, localValue: unknown) {

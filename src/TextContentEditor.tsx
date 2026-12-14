@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { metadataOptionsForPhoto, resolveLayerContent } from "./editor-model";
+import { isNonTextSource } from "./layer-graphics";
 import { SelectControl } from "./SelectControl";
 import type { PhotoAsset, WatermarkLayer } from "./types";
 
@@ -94,7 +95,7 @@ export function TextContentEditor({
         <SelectControl aria-label="插入文字参数" value="" onChange={(event) => insert(event.currentTarget.value)}>
           <option value="">选择参数，插入到光标位置</option>
           {metadataOptionsForPhoto(photo)
-            .filter((option) => option.source !== "custom" && option.source !== "signatureImage")
+            .filter((option) => option.source !== "custom" && !isNonTextSource(option.source))
             .map((option) => (
               <option key={option.source} value={option.source}>
                 {option.label}
