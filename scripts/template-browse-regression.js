@@ -33,6 +33,35 @@
       return image?.naturalWidth && (portrait ? image.naturalHeight > image.naturalWidth : image.naturalWidth > image.naturalHeight);
     }, 'Preview did not follow the current photo orientation');
   };
+  const checkSidebarPreview = (sidebar) => {
+    const image = sidebar.querySelector('.template-preview img');
+    const preview = image.closest('.template-preview');
+    t.near(image.offsetWidth, preview.clientWidth, 'Extra space beside the frame', 1);
+    t.near(preview.clientHeight, preview.clientWidth * image.naturalHeight / image.naturalWidth,
+      'Frame preview ratio changed', 2);
+    t.assert(getComputedStyle(preview).borderRadius === '0px'
+      && getComputedStyle(image.closest('.template-card')).borderRadius === '0px', 'Template corners are rounded');
+    if (!sidebar.querySelector('.template-rows')) {
+      t.near(preview.offsetWidth, image.closest('.template-card').clientWidth, 'Grid frame is inset', 1);
+      // Include deferred previews. Offscreen cards must already have their final dimensions.
+      const cards = sidebar.querySelectorAll('.template-card');
+      let paired = 0;
+      for (let i = 0; i + 1 < cards.length; i += 2) {
+        const left = cards[i], right = cards[i + 1];
+        if (left.parentElement.offsetTop !== right.parentElement.offsetTop) continue;
+        paired++;
+        t.near(left.querySelector('.template-preview').offsetHeight, right.querySelector('.template-preview').offsetHeight,
+          'Uneven preview heights at ' + left.textContent, 1);
+        t.near(left.querySelector('.template-card-copy').offsetTop, right.querySelector('.template-card-copy').offsetTop,
+          'Uneven label positions at ' + left.textContent, 1);
+      }
+      t.assert(paired > 0, 'Default sidebar lost the two-column preview layout');
+      if (cards.length % 2) {
+        const last = cards[cards.length - 1];
+        t.near(last.offsetWidth, (cards[0].offsetWidth + cards[1].offsetWidth) / 2, 'Last frame fills the row', 1);
+      }
+    }
+  };
   try {
     const { default: App } = await import(`/src/App.tsx?browse=${Date.now()}`);
     root.render(React.createElement(App));
@@ -46,6 +75,24 @@
     t.assert(count > 0, 'Template sidebar is empty');
     t.assert(!host.querySelector('.header-actions').textContent.includes('模板库'), 'Duplicate header entry remains');
     await orientation(sidebar, false);
+    checkSidebarPreview(sidebar);
+    sidebar.querySelector('.template-view').click(); await t.frame();
+    checkSidebarPreview(sidebar);
+    sidebar.querySelector('.template-view').click(); await t.frame();
+
+    // Search includes the second line of a grid label and composes with the style filter.
+    const sidebarSearch = sidebar.querySelector('input[aria-label="筛选模板"]');
+    const sidebarStyle = sidebar.querySelector('select[aria-label="模板风格分类"]');
+    const resultCount = () => parseInt(sidebar.querySelector('.template-count').textContent, 10);
+    t.change(sidebarSearch, '双栏参数'); await t.frame();
+    const match = sidebar.querySelector('.template-card-copy');
+    t.assert(resultCount() === 1 && match.querySelector('strong').textContent === '经典底栏'
+      && match.querySelector('small').textContent === '双栏参数', 'Grid subtitle search lost the template name');
+    sidebarStyle.value = 'blur';
+    sidebarStyle.dispatchEvent(new Event('change', { bubbles: true })); await t.frame();
+    t.assert(resultCount() === 0 && sidebar.querySelector('.template-browser-empty'), 'Sidebar filters did not compose');
+    button('清除筛选', sidebar).click(); await t.frame();
+    t.assert(resultCount() === count && !sidebarSearch.value && sidebarStyle.value === 'all', 'Sidebar reset lost templates');
 
     // Default template chosen in sidebar menu remains intact across manager visits.
     const defaultField = host.querySelector('select[aria-label="新照片使用模板"]');
@@ -120,6 +167,17 @@
     // Switching to portrait photo updates previews automatically.
     host.querySelector('[aria-label="预览 b.jpg"]').click(); await t.frame();
     await orientation(sidebar, true);
+    checkSidebarPreview(sidebar);
+    // A wide fixed frame beside a portrait would squeeze the star and batch buttons together.
+    const wide = [...sidebar.querySelectorAll('.template-entry')].find(entry => entry.textContent.includes('宽幅 16:9'));
+    const star = wide.querySelector('.template-fav-action');
+    star.focus(); star.click(); await t.frame();
+    t.assert(document.activeElement === star && sidebar.querySelector('.template-entry') === wide,
+      'Favoriting across rows lost keyboard focus');
+    const portrait = wide.nextElementSibling;
+    t.assert(portrait.offsetTop > wide.offsetTop && portrait.offsetWidth >= 62,
+      'Wide/portrait pair left insufficient space for both actions');
+    star.click(); await t.frame();
     button('管理模板库').click(); await t.waitFor(manager, 'Manager did not reopen');
     await orientation(manager().querySelector('.template-manager-list'), true);
     // Verify partial apply actions exist in detail inspector without mutating workspace during browsing.
@@ -129,6 +187,8 @@
     t.assert(localStorage.getItem(retiredOrgKey) === '{broken', 'Browsing rewrote retired preferences');
     return {
       threePaneStudio: true,
+      sidebarSearchAndStyle: true,
+      justifiedPreviews: true,
       curatedPackLoaded: curatedCount === 24,
       sourceAndCategoryFilters: true,
       searchAndViewToggle: true,

@@ -1,6 +1,7 @@
 import { useTemplateMotion } from "./panel-motion";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
+  Books,
   CaretDown,
   Check,
   Copy,
@@ -9,13 +10,12 @@ import {
   GridFour,
   MagnifyingGlass,
   Rows,
-  SquaresFour,
   Stack,
   Star,
   X,
 } from "@phosphor-icons/react";
 import { SelectControl } from "../SelectControl";
-import { TemplatePreview, TemplatePreviewRetry, TemplatePreviewScope } from "../TemplatePreview";
+import { TemplatePreview, templatePreviewRatio, TemplatePreviewRetry, TemplatePreviewScope } from "../TemplatePreview";
 import {
   categoryLabel,
   effectiveTemplateCategory,
@@ -231,22 +231,57 @@ function navigateTemplates(event: KeyboardEvent<HTMLDivElement>) {
   const cards = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(".template-card")];
   const index = cards.indexOf(event.target as HTMLButtonElement);
   if (index < 0) return;
-  const columns =
-    cards.length > 1 && cards[0].getBoundingClientRect().top === cards[1].getBoundingClientRect().top ? 2 : 1;
+  // A very wide and a very tall frame can occupy separate rows even in grid mode.
+  const sameRow = (a: number, b: number) =>
+    cards[a] && cards[b] && cards[a].getBoundingClientRect().top === cards[b].getBoundingClientRect().top;
+  const secondColumn = sameRow(index, index - 1);
+  const up = secondColumn || sameRow(index - 1, index - 2) ? -2 : -1;
+  const down = sameRow(index, index + 1) || (secondColumn && sameRow(index + 1, index + 2)) ? 2 : 1;
   const vim = event.currentTarget.closest('[data-keymap="vim"]');
   const delta: Record<string, number> = {
     ArrowLeft: -1,
     ArrowRight: 1,
-    ArrowUp: -columns,
-    ArrowDown: columns,
+    ArrowUp: up,
+    ArrowDown: down,
     Home: -index,
     End: cards.length - 1 - index,
   };
-  if (vim) Object.assign(delta, { h: -1, j: columns, k: -columns, l: 1 });
+  if (vim) Object.assign(delta, { h: -1, j: down, k: up, l: 1 });
   if (delta[event.key] === undefined) return;
   event.preventDefault();
   event.stopPropagation();
   cards[Math.max(0, Math.min(cards.length - 1, index + delta[event.key]))].focus();
+}
+
+// Shipped names use a subtitle for the variant. Keep user-defined names intact.
+function TemplateGridLabel({ template }: { template: TemplateRecord }) {
+  const parts =
+    template.sourceId === CURATED_SOURCE_ID
+      ? template.name.match(/^(.+?)( · )(.+)$/)
+      : template.builtIn
+        ? template.name.match(/^(.+-.+)(-)(.+)$/)
+        : null;
+  return (
+    <>
+      <strong>{parts?.[1] ?? template.name}</strong>
+      {parts && <span className="visually-hidden">{parts[2]}</span>}
+      <small>{parts?.[3] ?? categoryLabel(effectiveTemplateCategory(template))}</small>
+    </>
+  );
+}
+
+// Width proportional to the finished frame ratio gives each pair equal height.
+// Keep cards as keyed siblings so moving a favorite across rows preserves focus.
+function templateGridItems(entries: TemplateRecord[], photo: PhotoAsset) {
+  const ratios = entries.map((template) => templatePreviewRatio(template, photo));
+  return entries.map((template, index) => {
+    const aspectRatio = ratios[index];
+    const neighbor = ratios[index % 2 === 0 ? index + 1 : index - 1] ?? aspectRatio;
+    // Give each frame at least a third of the row for the title and both actions.
+    const separate = Math.max(aspectRatio, neighbor) > 2 * Math.min(aspectRatio, neighbor);
+    const share = separate ? 1 : aspectRatio / (aspectRatio + neighbor);
+    return { template, aspectRatio, share };
+  });
 }
 
 const emptySources: readonly SourceState[] = [];
@@ -255,7 +290,6 @@ export function TemplateBrowser(props: TemplateProps) {
   const { source: rawSource, rows } = props.view;
   const list = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<TemplateCategory | "all">("all");
 
@@ -292,6 +326,8 @@ export function TemplateBrowser(props: TemplateProps) {
     [props.templates, scope, category, query, props.favorites, props.recent, source, sourceNames],
   );
 
+  const gridItems = useMemo(() => templateGridItems(entries, props.photo), [entries, props.photo]);
+
   useLayoutEffect(() => {
     const node = list.current?.querySelector<HTMLElement>(".active");
     if (!node || !list.current) return;
@@ -302,20 +338,7 @@ export function TemplateBrowser(props: TemplateProps) {
   }, [props.activeId, source, rows]);
 
   const filterActive = query.trim().length > 0 || category !== "all";
-  const showFilterStrip = searchOpen || filterActive || props.templates.length > 10;
   const prepare = useTemplateMotion(list, rows, `${source}:${category}:${query}`);
-
-  function toggleSearch() {
-    if (searchOpen && filterActive) {
-      setQuery("");
-      setCategory("all");
-      setSearchOpen(false);
-      return;
-    }
-    const next = !searchOpen;
-    setSearchOpen(next);
-    if (next) requestAnimationFrame(() => searchInput.current?.focus());
-  }
 
   return (
     <TemplatePreviewScope>
@@ -343,20 +366,14 @@ export function TemplateBrowser(props: TemplateProps) {
               .filter((item) => item.config.enabled)
               .map((item) => (
                 <option key={item.config.id} value={`source:${item.config.id}`}>
-                  源：{item.config.name}
+                  {`源：${item.config.name}`}
                 </option>
               ))}
           </SelectControl>
-          <button
-            className={`template-search-toggle${showFilterStrip && filterActive ? " is-active" : ""}`}
-            type="button"
-            aria-pressed={searchOpen || filterActive}
-            title={searchOpen ? "收起模板搜索" : "搜索与分类筛选"}
-            aria-label="搜索模板"
-            onClick={toggleSearch}
-          >
-            <MagnifyingGlass aria-hidden />
-          </button>
+          <span className="template-count" role="status">
+            {entries.length}
+            <span className="visually-hidden"> 个模板</span>
+          </span>
           <button
             className="template-view"
             type="button"
@@ -371,54 +388,60 @@ export function TemplateBrowser(props: TemplateProps) {
             {rows ? <GridFour aria-hidden /> : <Rows aria-hidden />}
           </button>
           <button className="template-manage-link" title="管理模板库" type="button" onClick={props.onManage}>
-            <SquaresFour aria-hidden />
+            <Books aria-hidden />
             <span className="visually-hidden">管理模板库</span>
           </button>
           <TemplateMenu {...props} />
         </div>
-        {showFilterStrip && (
-          <div className="template-browser-filter">
-            <div className="template-browser-search">
-              <MagnifyingGlass aria-hidden />
-              <input
-                ref={searchInput}
-                type="search"
-                aria-label="筛选模板"
-                placeholder="搜索名称或标签…"
-                value={query}
-                onChange={(event) => setQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (query) setQuery("");
-                    else setSearchOpen(false);
-                  }
-                }}
-              />
-              {query && (
-                <button type="button" aria-label="清空模板搜索" onClick={() => setQuery("")}>
-                  <X />
-                </button>
-              )}
-            </div>
-            <SelectControl
-              aria-label="模板风格分类"
-              value={category}
-              onChange={(event) => {
-                prepare();
-                setCategory(event.currentTarget.value as TemplateCategory | "all");
+        <div className="template-browser-filter">
+          <div className="template-browser-search">
+            <MagnifyingGlass aria-hidden />
+            <input
+              ref={searchInput}
+              type="search"
+              aria-label="筛选模板"
+              placeholder="搜索名称或标签"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (query) setQuery("");
+                  else event.currentTarget.blur();
+                }
               }}
-            >
-              <option value="all">全部风格</option>
-              {templateCategories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.label}
-                </option>
-              ))}
-            </SelectControl>
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="清空模板搜索"
+                onClick={() => {
+                  setQuery("");
+                  searchInput.current?.focus();
+                }}
+              >
+                <X />
+              </button>
+            )}
           </div>
-        )}
+          <SelectControl
+            className={category !== "all" ? "is-filtered" : ""}
+            aria-label="模板风格分类"
+            value={category}
+            onChange={(event) => {
+              prepare();
+              setCategory(event.currentTarget.value as TemplateCategory | "all");
+            }}
+          >
+            <option value="all">全部风格</option>
+            {templateCategories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.label}
+              </option>
+            ))}
+          </SelectControl>
+        </div>
         <TemplatePreviewRetry />
         <div
           className={`template-list${rows ? " template-rows" : ""}`}
@@ -426,13 +449,17 @@ export function TemplateBrowser(props: TemplateProps) {
           data-preview-scroll
           ref={list}
         >
-          {entries.map((template) => {
+          {gridItems.map(({ template, aspectRatio, share }) => {
             const current = props.activeId === template.id;
             const isFav = favSet.has(template.id);
-            const cat = effectiveTemplateCategory(template);
             const batch = () => props.onBatch(template);
             return (
-              <div key={template.id} data-template-key={template.id} className="template-entry">
+              <div
+                key={template.id}
+                data-template-key={template.id}
+                className="template-entry"
+                style={{ "--template-share": share } as CSSProperties}
+              >
                 <button
                   className={`template-card${current ? " active" : ""}`}
                   type="button"
@@ -459,18 +486,22 @@ export function TemplateBrowser(props: TemplateProps) {
                     }
                   }}
                 >
-                  <TemplatePreview template={template} photo={props.photo} defer={entries.length > 12} />
+                  <TemplatePreview template={template} photo={props.photo} aspectRatio={aspectRatio} defer={entries.length > 12} />
                   <span className="template-card-copy">
-                    <strong>{template.name}</strong>
-                    {rows && (
-                      <small>
-                        {current && props.modified
-                          ? "已调整"
-                          : `${sourceDisplayName(template, sourceList)} · ${categoryLabel(cat)}`}
-                      </small>
+                    {rows ? (
+                      <>
+                        <strong>{template.name}</strong>
+                        <small>
+                          {current && props.modified
+                            ? "已调整"
+                            : `${sourceDisplayName(template, sourceList)} · ${categoryLabel(effectiveTemplateCategory(template))}`}
+                        </small>
+                      </>
+                    ) : (
+                      <TemplateGridLabel template={template} />
                     )}
+                    {current && <Check className="template-check" weight="bold" aria-hidden />}
                   </span>
-                  {current && <Check weight="bold" aria-hidden />}
                 </button>
                 {props.onToggleFavorite && (
                   <button

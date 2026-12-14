@@ -178,6 +178,19 @@ const sampleMetadata = {
   capturedAt: "2026:08:22",
 };
 
+function previewLayout(template: TemplateRecord, photo: PhotoAsset, orientation: "auto" | "landscape" | "portrait") {
+  const preferred = orientation === "auto" ? photoOrientation(photo) : orientation;
+  return template.layouts[preferred] ?? template.layouts.landscape ?? template.layouts.portrait;
+}
+
+// Reserve the same space for deferred previews as for the finished frame.
+export function templatePreviewRatio(template: TemplateRecord, photo: PhotoAsset) {
+  const layout = previewLayout(template, photo, "auto");
+  if (!layout) return 1;
+  const { width, height } = calculateGeometry(photo, layout);
+  return width / height;
+}
+
 async function previewImage(
   template: TemplateRecord,
   activePhoto: PhotoAsset | undefined,
@@ -209,9 +222,7 @@ async function previewImage(
       profile,
     };
   }
-  const preferred = orientation === "auto" ? photoOrientation(photo) : orientation;
-  const sourceDocument =
-    template.layouts[preferred] ?? template.layouts.landscape ?? template.layouts.portrait;
+  const sourceDocument = previewLayout(template, photo, orientation);
   if (!sourceDocument) return null;
   return documentPreviewImage(sourceDocument, photo, signal, maxSize, true);
 }
@@ -324,9 +335,11 @@ export function TemplatePreview({
   orientation = "auto",
   fallback,
   defer = false,
+  aspectRatio,
   loading,
 }: {
   fallback?: ReactNode;
+  aspectRatio?: number;
   loading?: ReactNode;
   maxSize?: number;
   orientation?: "auto" | "landscape" | "portrait";
@@ -390,7 +403,7 @@ export function TemplatePreview({
   }, [template, photo, fontRevision, profile, maxSize, orientation, visible]);
   if (error && fallback) return fallback;
   return (
-    <span ref={ref} className={`template-preview ${className}`}>
+    <span ref={ref} className={`template-preview ${className}`} style={{ aspectRatio }}>
       {image ? (
         <img src={image} alt="" />
       ) : error ? (
