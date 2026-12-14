@@ -22,15 +22,20 @@ import {
   filterAndSortTemplates,
   templateCategories,
 } from "../template-organization";
+import { sourceDisplayName, type SourceState } from "../template-sources";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "../types";
 
-export type TemplateView = { source: "all" | "favorites" | "builtin" | "personal"; rows: boolean };
+export type TemplateView = {
+  source: "all" | "favorites" | "builtin" | "personal" | `source:${string}`;
+  rows: boolean;
+};
 type TemplateProps = {
   view: TemplateView;
   onView: (view: TemplateView) => void;
   onAdjust: () => void;
 
   templates: TemplateRecord[];
+  sources?: readonly SourceState[];
   activeId: string;
   defaultId: string;
   photo: PhotoAsset;
@@ -156,12 +161,12 @@ function TemplateMenu(props: TemplateProps) {
         </div>
         <button
           type="button"
-          disabled={!active}
+          disabled={!active || !!active.sourceId}
           onClick={() => {
             hide(true);
             props.onUpdate();
           }}
-          title="只更新当前方向，不改动其他照片"
+          title={active?.sourceId ? "外部源模板为只读，请另存为我的模板" : "只更新当前方向，不改动其他照片"}
         >
           <FloppyDisk />
           更新原模板
@@ -246,6 +251,11 @@ export function TemplateBrowser(props: TemplateProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<TemplateCategory | "all">("all");
 
+  const sourceList = props.sources ?? [];
+  const sourceNames = useMemo(
+    () => Object.fromEntries(sourceList.map((item) => [item.config.id, item.config.name])),
+    [sourceList],
+  );
   const favSet = useMemo(() => new Set(props.favorites ?? []), [props.favorites]);
   const scope = source === "builtin" ? "official" : source;
   const entries = useMemo(
@@ -257,8 +267,9 @@ export function TemplateBrowser(props: TemplateProps) {
         favorites: props.favorites,
         recent: props.recent,
         prioritizeFavorites: source === "all",
+        sourceNames,
       }),
-    [props.templates, scope, category, query, props.favorites, props.recent, source],
+    [props.templates, scope, category, query, props.favorites, props.recent, source, sourceNames],
   );
 
   useLayoutEffect(() => {
@@ -307,6 +318,13 @@ export function TemplateBrowser(props: TemplateProps) {
             <option value="favorites">我的收藏</option>
             <option value="builtin">官方模板</option>
             <option value="personal">我的模板</option>
+            {sourceList
+              .filter((item) => item.config.enabled)
+              .map((item) => (
+                <option key={item.config.id} value={`source:${item.config.id}`}>
+                  源：{item.config.name}
+                </option>
+              ))}
           </SelectControl>
           <button
             className={`template-search-toggle${showFilterStrip && filterActive ? " is-active" : ""}`}
@@ -427,7 +445,7 @@ export function TemplateBrowser(props: TemplateProps) {
                       <small>
                         {current && props.modified
                           ? "已调整"
-                          : `${template.builtIn ? "官方" : "我的"} · ${categoryLabel(cat)}`}
+                          : `${sourceDisplayName(template, sourceList)} · ${categoryLabel(cat)}`}
                       </small>
                     )}
                   </span>

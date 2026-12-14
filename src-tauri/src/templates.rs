@@ -17,7 +17,7 @@ use tauri::Manager;
 const MAX_CATALOG: usize = 2 * 1024 * 1024;
 const MAX_INDEX: usize = 16 * 1024;
 const MAX_PACKAGE: usize = 8 * 1024 * 1024;
-const FONTS: &[&str] = &[
+pub(crate) const FONTS: &[&str] = &[
     "Cormorant Garamond",
     "Allura",
     "Long Cang",
@@ -29,12 +29,12 @@ static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Config {
-    base_url: String,
-    public_key: String,
-    bundled_revision: u64,
+pub(crate) struct Config {
+    pub(crate) base_url: String,
+    pub(crate) public_key: String,
+    pub(crate) bundled_revision: u64,
 }
-fn config() -> Config {
+pub(crate) fn config() -> Config {
     serde_json::from_str(include_str!("../../src/data/template-update.json"))
         .expect("embedded update configuration")
 }
@@ -85,7 +85,7 @@ pub(crate) struct UpdateCheck {
     compatible: bool,
 }
 
-fn safe_version(value: &str) -> bool {
+pub(crate) fn safe_version(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
         && value.as_bytes()[0].is_ascii_alphanumeric()
@@ -140,12 +140,12 @@ fn compatible(value: &Manifest) -> bool {
     semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
         >= semver::Version::parse(&value.min_app_version).unwrap()
 }
-fn short_text(value: &Value, max: usize) -> bool {
+pub(crate) fn short_text(value: &Value, max: usize) -> bool {
     value
         .as_str()
         .is_some_and(|s| s.encode_utf16().count() <= max)
 }
-fn identifier(value: &Value) -> bool {
+pub(crate) fn identifier(value: &Value) -> bool {
     value.as_str().is_some_and(|s| {
         !s.is_empty()
             && s.len() <= 100
@@ -153,6 +153,283 @@ fn identifier(value: &Value) -> bool {
                 .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
             && !matches!(s, "__proto__" | "constructor" | "prototype")
     })
+}
+
+pub(crate) fn validate_optional_metadata(template: &Value) -> Result<(), String> {
+    if let Some(category) = template.get("category")
+        && !category.as_str().is_some_and(|c| {
+            matches!(
+                c,
+                "minimal" | "blur" | "film" | "editorial" | "dark" | "custom"
+            )
+        })
+    {
+        return Err("模板风格分类字段无效".into());
+    }
+    if let Some(tags) = template.get("tags") {
+        let Some(items) = tags.as_array() else {
+            return Err("模板标签必须是数组".into());
+        };
+        if items.len() > 12 {
+            return Err("模板标签不能超过 12 个".into());
+        }
+        let mut seen = HashSet::new();
+        for item in items {
+            let Some(text) = item.as_str() else {
+                return Err("模板标签无效".into());
+            };
+            let trimmed = text.trim();
+            if trimmed.is_empty()
+                || trimmed.encode_utf16().count() > 24
+                || !seen.insert(trimmed.to_lowercase())
+            {
+                return Err("模板标签内容无效或重复".into());
+            }
+        }
+    }
+    if let Some(author) = template.get("author")
+        && !short_text(author, 80)
+    {
+        return Err("模板作者信息无效".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_template_entry(
+    template: &Value,
+    require_builtin: bool,
+    require_demo_cover: bool,
+    strict_builtin_fonts: bool,
+) -> Result<(), String> {
+    let cover_ok = if require_demo_cover {
+        template["cover"] == "/demo.jpg"
+    } else {
+        template["cover"].as_str().is_some_and(|c| {
+            c.len() <= 2_000_000
+                && (c == "/demo.jpg"
+                    || (c.starts_with('/')
+                        && !c.contains("..")
+                        && (c.ends_with(".jpg")
+                            || c.ends_with(".jpeg")
+                            || c.ends_with(".png")
+                            || c.ends_with(".webp")))
+                    || c.starts_with("data:image/jpeg;base64,")
+                    || c.starts_with("data:image/png;base64,")
+                    || c.starts_with("data:image/webp;base64,"))
+        })
+    };
+    if !identifier(&template["id"])
+        || !short_text(&template["name"], 120)
+        || template["name"].as_str().unwrap().trim().is_empty()
+        || !short_text(&template["description"], 500)
+        || (require_builtin && template["builtIn"] != true)
+        || (!require_builtin && !template["builtIn"].is_boolean())
+        || !cover_ok
+        || template["updatedAt"]
+            .as_f64()
+            .is_none_or(|v| !v.is_finite())
+    {
+        return Err("模板基本信息无效，或包含不允许的图片地址".into());
+    }
+    validate_optional_metadata(template)?;
+    let layouts = &template["layouts"];
+    if !layouts.is_object()
+        || (layouts.get("landscape").is_none() && layouts.get("portrait").is_none())
+    {
+        return Err("模板没有可用布局".into());
+    }
+    for orientation in ["landscape", "portrait"] {
+        let Some(document) = layouts.get(orientation) else {
+            continue;
+        };
+        if document["version"] != 1 {
+            return Err("模板文档版本不支持".into());
+        }
+        crate::export::validate_template_document(document)?;
+        for region in ["top", "bottom", "left", "right"] {
+            let settings = &document["regions"][region];
+            if !settings["enabled"].is_boolean()
+                || settings["safePadding"]
+                    .as_f64()
+                    .is_none_or(|v| !(0.0..=100.0).contains(&v))
+                || ![-90, 0, 90].contains(&settings["direction"].as_i64().unwrap_or(1))
+            {
+                return Err("模板区域参数无效".into());
+            }
+        }
+        let layers = document["layers"].as_array().ok_or("模板图层无效")?;
+        let mut layer_ids = HashSet::new();
+        for layer in layers {
+            let source = layer["source"].as_str().ok_or("模板内容来源无效")?;
+            let known = [
+                "camera",
+                "make",
+                "model",
+                "lens",
+                "focalLength",
+                "aperture",
+                "shutter",
+                "iso",
+                "capturedAt",
+                "capturedDate",
+                "capturedTime",
+                "exposureBias",
+                "whiteBalance",
+                "meteringMode",
+                "exposureProgram",
+                "focalLength35mm",
+                "artist",
+                "copyright",
+                "fileName",
+                "dimensions",
+                "custom",
+                "profileName",
+                "profileCopyright",
+                "signatureImage",
+            ];
+            let exif = source.strip_prefix("exif:").is_some_and(|key| {
+                !key.is_empty()
+                    && key.len() <= 120
+                    && key
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_ ()/.,+:-".contains(&c))
+            });
+            if !short_text(&layer["id"], 100)
+                || layer["id"].as_str().unwrap().trim().is_empty()
+                || !layer_ids.insert(layer["id"].as_str().unwrap())
+                || !short_text(&layer["name"], 120)
+                || (!known.contains(&source) && !exif)
+                || !short_text(&layer["customValue"], 2000)
+                || !short_text(&layer["fontFamily"], 200)
+                || ![400, 500, 600, 700].contains(&layer["fontWeight"].as_u64().unwrap_or(0))
+                || !layer["visible"].is_boolean()
+            {
+                return Err("模板图层字段无效".into());
+            }
+            if strict_builtin_fonts
+                && layer["fontFamily"]
+                    .as_str()
+                    .unwrap()
+                    .split(',')
+                    .any(|font| {
+                        !FONTS.contains(&font.trim())
+                            && !["serif", "sans-serif", "monospace"].contains(&font.trim())
+                    })
+            {
+                return Err("官方模板需要额外字体，请先更新软件".into());
+            }
+        }
+        if let Some(rules) = document.get("distributions") {
+            let rules = rules.as_array().ok_or("模板等间距规则无效")?;
+            if rules.len() > 100 {
+                return Err("模板等间距规则过多".into());
+            }
+            let mut used = HashSet::new();
+            for rule in rules {
+                if let Some(range) = rule.get("range") {
+                    let reference = range["reference"].as_str().unwrap_or("");
+                    let ratio = range["ratio"].as_f64().unwrap_or(f64::NAN);
+                    let anchor = range["anchor"].as_f64().unwrap_or(f64::NAN);
+                    if !range.is_object()
+                        || !matches!(
+                            reference,
+                            "canvas" | "photo" | "top" | "bottom" | "left" | "right"
+                        )
+                        || !ratio.is_finite()
+                        || ratio <= 0.0
+                        || ratio > 1.0
+                        || !(anchor as f32).is_finite()
+                    {
+                        return Err("模板分布范围无效".into());
+                    }
+                }
+                let axis = rule["axis"]
+                    .as_str()
+                    .filter(|v| matches!(*v, "x" | "y"))
+                    .ok_or("模板等间距方向无效")?;
+                let ids = rule["layerIds"]
+                    .as_array()
+                    .filter(|v| {
+                        ((if rule.get("range").is_some() { 2 } else { 3 })..=100).contains(&v.len())
+                    })
+                    .ok_or("模板等间距图层无效")?;
+                for id in ids {
+                    let id = id.as_str().ok_or("模板等间距图层无效")?;
+                    if !layer_ids.contains(id) || !used.insert((axis, id)) {
+                        return Err("模板等间距图层重复或不存在".into());
+                    }
+                }
+            }
+        }
+        if let Some(rules) = document.get("alignments") {
+            let rules = rules.as_array().ok_or("模板对齐规则无效")?;
+            if rules.len() > 200 {
+                return Err("模板对齐规则过多".into());
+            }
+            let mut used = HashSet::new();
+            for rule in rules {
+                let action = rule["action"]
+                    .as_str()
+                    .filter(|v| {
+                        matches!(
+                            *v,
+                            "left"
+                                | "center-x"
+                                | "right"
+                                | "top"
+                                | "center-y"
+                                | "bottom"
+                                | "third-1"
+                                | "third-2"
+                                | "quarter-1"
+                                | "quarter-2"
+                                | "quarter-3"
+                                | "fifth-1"
+                                | "fifth-2"
+                                | "fifth-3"
+                                | "fifth-4"
+                        )
+                    })
+                    .ok_or("模板对齐方式无效")?;
+                let reference = rule["reference"]
+                    .as_str()
+                    .filter(|v| {
+                        matches!(
+                            *v,
+                            "canvas" | "photo" | "selection" | "top" | "bottom" | "left" | "right"
+                        )
+                    })
+                    .ok_or("模板对齐参照无效")?;
+                // Legacy thirds remain readable; new fractions need a stable outer reference.
+                if reference == "selection"
+                    && (action.starts_with("quarter-") || action.starts_with("fifth-"))
+                {
+                    return Err("等分定位需要画布、照片或参数区参照".into());
+                }
+                let axis = match action {
+                    "third-1" | "third-2" | "quarter-1" | "quarter-2" | "quarter-3" | "fifth-1"
+                    | "fifth-2" | "fifth-3" | "fifth-4"
+                        if matches!(reference, "left" | "right") =>
+                    {
+                        "x"
+                    }
+                    "left" | "center-x" | "right" => "x",
+                    _ => "y",
+                };
+                let ids = rule["layerIds"]
+                    .as_array()
+                    .filter(|v| (1..=100).contains(&v.len()))
+                    .ok_or("模板对齐图层无效")?;
+                for id in ids {
+                    let id = id.as_str().ok_or("模板对齐图层无效")?;
+                    if !layer_ids.contains(id) || !used.insert((axis, id)) {
+                        return Err("模板对齐图层重复或不存在".into());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_catalog(source: &str, expected_count: usize) -> Result<(), String> {
@@ -168,221 +445,9 @@ fn validate_catalog(source: &str, expected_count: usize) -> Result<(), String> {
         return Err("官方模板格式不支持".into());
     }
     for template in templates {
-        if !identifier(&template["id"])
-            || !ids.insert(template["id"].as_str().unwrap())
-            || !short_text(&template["name"], 120)
-            || template["name"].as_str().unwrap().trim().is_empty()
-            || !short_text(&template["description"], 500)
-            || template["builtIn"] != true
-            || template["cover"] != "/demo.jpg"
-            || template["updatedAt"]
-                .as_f64()
-                .is_none_or(|v| !v.is_finite())
-        {
-            return Err("官方模板基本信息无效，或包含本机照片".into());
-        }
-        let layouts = &template["layouts"];
-        if !layouts.is_object()
-            || (layouts.get("landscape").is_none() && layouts.get("portrait").is_none())
-        {
-            return Err("官方模板没有可用布局".into());
-        }
-        for orientation in ["landscape", "portrait"] {
-            let Some(document) = layouts.get(orientation) else {
-                continue;
-            };
-            if document["version"] != 1 {
-                return Err("官方模板文档版本不支持".into());
-            }
-            crate::export::validate_template_document(document)?;
-            for region in ["top", "bottom", "left", "right"] {
-                let settings = &document["regions"][region];
-                if !settings["enabled"].is_boolean()
-                    || settings["safePadding"]
-                        .as_f64()
-                        .is_none_or(|v| !(0.0..=100.0).contains(&v))
-                    || ![-90, 0, 90].contains(&settings["direction"].as_i64().unwrap_or(1))
-                {
-                    return Err("官方模板区域参数无效".into());
-                }
-            }
-            let layers = document["layers"].as_array().ok_or("官方模板图层无效")?;
-            let mut layer_ids = HashSet::new();
-            for layer in layers {
-                let source = layer["source"].as_str().ok_or("模板内容来源无效")?;
-                let known = [
-                    "camera",
-                    "make",
-                    "model",
-                    "lens",
-                    "focalLength",
-                    "aperture",
-                    "shutter",
-                    "iso",
-                    "capturedAt",
-                    "capturedDate",
-                    "capturedTime",
-                    "exposureBias",
-                    "whiteBalance",
-                    "meteringMode",
-                    "exposureProgram",
-                    "focalLength35mm",
-                    "artist",
-                    "copyright",
-                    "fileName",
-                    "dimensions",
-                    "custom",
-                    "profileName",
-                    "profileCopyright",
-                    "signatureImage",
-                ];
-                let exif = source.strip_prefix("exif:").is_some_and(|key| {
-                    !key.is_empty()
-                        && key.len() <= 120
-                        && key
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || b"_ ()/.,+:-".contains(&c))
-                });
-                if !short_text(&layer["id"], 100)
-                    || layer["id"].as_str().unwrap().trim().is_empty()
-                    || !layer_ids.insert(layer["id"].as_str().unwrap())
-                    || !short_text(&layer["name"], 120)
-                    || (!known.contains(&source) && !exif)
-                    || !short_text(&layer["customValue"], 2000)
-                    || !short_text(&layer["fontFamily"], 200)
-                    || ![400, 500, 600, 700].contains(&layer["fontWeight"].as_u64().unwrap_or(0))
-                    || !layer["visible"].is_boolean()
-                {
-                    return Err("官方模板图层字段无效".into());
-                }
-                if layer["fontFamily"]
-                    .as_str()
-                    .unwrap()
-                    .split(',')
-                    .any(|font| {
-                        !FONTS.contains(&font.trim())
-                            && !["serif", "sans-serif", "monospace"].contains(&font.trim())
-                    })
-                {
-                    return Err("官方模板需要额外字体，请先更新软件".into());
-                }
-            }
-            if let Some(rules) = document.get("distributions") {
-                let rules = rules.as_array().ok_or("模板等间距规则无效")?;
-                if rules.len() > 100 {
-                    return Err("模板等间距规则过多".into());
-                }
-                let mut used = HashSet::new();
-                for rule in rules {
-                    if let Some(range) = rule.get("range") {
-                        let reference = range["reference"].as_str().unwrap_or("");
-                        let ratio = range["ratio"].as_f64().unwrap_or(f64::NAN);
-                        let anchor = range["anchor"].as_f64().unwrap_or(f64::NAN);
-                        if !range.is_object()
-                            || !matches!(
-                                reference,
-                                "canvas" | "photo" | "top" | "bottom" | "left" | "right"
-                            )
-                            || !ratio.is_finite()
-                            || ratio <= 0.0
-                            || ratio > 1.0
-                            || !(anchor as f32).is_finite()
-                        {
-                            return Err("模板分布范围无效".into());
-                        }
-                    }
-                    let axis = rule["axis"]
-                        .as_str()
-                        .filter(|v| matches!(*v, "x" | "y"))
-                        .ok_or("模板等间距方向无效")?;
-                    let ids = rule["layerIds"]
-                        .as_array()
-                        .filter(|v| {
-                            ((if rule.get("range").is_some() { 2 } else { 3 })..=100)
-                                .contains(&v.len())
-                        })
-                        .ok_or("模板等间距图层无效")?;
-                    for id in ids {
-                        let id = id.as_str().ok_or("模板等间距图层无效")?;
-                        if !layer_ids.contains(id) || !used.insert((axis, id)) {
-                            return Err("模板等间距图层重复或不存在".into());
-                        }
-                    }
-                }
-            }
-            if let Some(rules) = document.get("alignments") {
-                let rules = rules.as_array().ok_or("模板对齐规则无效")?;
-                if rules.len() > 200 {
-                    return Err("模板对齐规则过多".into());
-                }
-                let mut used = HashSet::new();
-                for rule in rules {
-                    let action = rule["action"]
-                        .as_str()
-                        .filter(|v| {
-                            matches!(
-                                *v,
-                                "left"
-                                    | "center-x"
-                                    | "right"
-                                    | "top"
-                                    | "center-y"
-                                    | "bottom"
-                                    | "third-1"
-                                    | "third-2"
-                                    | "quarter-1"
-                                    | "quarter-2"
-                                    | "quarter-3"
-                                    | "fifth-1"
-                                    | "fifth-2"
-                                    | "fifth-3"
-                                    | "fifth-4"
-                            )
-                        })
-                        .ok_or("模板对齐方式无效")?;
-                    let reference = rule["reference"]
-                        .as_str()
-                        .filter(|v| {
-                            matches!(
-                                *v,
-                                "canvas"
-                                    | "photo"
-                                    | "selection"
-                                    | "top"
-                                    | "bottom"
-                                    | "left"
-                                    | "right"
-                            )
-                        })
-                        .ok_or("模板对齐参照无效")?;
-                    // Legacy thirds remain readable; new fractions need a stable outer reference.
-                    if reference == "selection"
-                        && (action.starts_with("quarter-") || action.starts_with("fifth-"))
-                    {
-                        return Err("等分定位需要画布、照片或参数区参照".into());
-                    }
-                    let axis = match action {
-                        "third-1" | "third-2" | "quarter-1" | "quarter-2" | "quarter-3"
-                        | "fifth-1" | "fifth-2" | "fifth-3" | "fifth-4"
-                            if matches!(reference, "left" | "right") =>
-                        {
-                            "x"
-                        }
-                        "left" | "center-x" | "right" => "x",
-                        _ => "y",
-                    };
-                    let ids = rule["layerIds"]
-                        .as_array()
-                        .filter(|v| (1..=100).contains(&v.len()))
-                        .ok_or("模板对齐图层无效")?;
-                    for id in ids {
-                        let id = id.as_str().ok_or("模板对齐图层无效")?;
-                        if !layer_ids.contains(id) || !used.insert((axis, id)) {
-                            return Err("模板对齐图层重复或不存在".into());
-                        }
-                    }
-                }
-            }
+        validate_template_entry(template, true, true, true)?;
+        if !ids.insert(template["id"].as_str().unwrap()) {
+            return Err("官方模板存在重复 ID".into());
         }
     }
     if !ids.contains(catalog["defaultTemplateId"].as_str().unwrap_or("")) {
@@ -423,8 +488,8 @@ fn verify_package(pack: &OfficialPackage) -> Result<Manifest, String> {
     Ok(value)
 }
 
-fn read_limited(path: &Path, max: usize) -> Result<String, String> {
-    let file = fs::File::open(path).map_err(|_| "无法读取本机官方模板缓存")?;
+pub(crate) fn read_limited(path: &Path, max: usize) -> Result<String, String> {
+    let file = fs::File::open(path).map_err(|_| "无法读取本机模板缓存")?;
     let mut data = Vec::new();
     file.take((max + 1) as u64)
         .read_to_end(&mut data)
@@ -440,7 +505,7 @@ fn read_package(path: &Path) -> Result<OfficialPackage, String> {
     verify_package(&pack)?;
     Ok(pack)
 }
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("模板缓存目录无效")?;
     fs::create_dir_all(parent).map_err(|_| "无法创建模板缓存目录")?;
     let mut temporary =
@@ -517,24 +582,42 @@ fn install(directory: &Path, pack: OfficialPackage) -> Result<CacheStatus, Strin
     )?;
     Ok(status(directory))
 }
-fn template_http_client() -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn template_http_client_with_options(
+    https_only: bool,
+    bypass_proxy: bool,
+) -> Result<reqwest::blocking::Client, String> {
     // rustls-no-provider requires selection before reqwest starts its runtime.
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    reqwest::blocking::Client::builder()
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(15))
-        .user_agent(concat!("Yingkuang/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|_| "无法初始化模板下载连接".into())
+    let redirect = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 3 {
+            return attempt.error("重定向次数过多");
+        }
+        if https_only && attempt.url().scheme() != "https" {
+            return attempt.error("拒绝降级到非 HTTPS 地址");
+        }
+        attempt.follow()
+    });
+    let mut builder = reqwest::blocking::Client::builder()
+        .https_only(https_only)
+        .redirect(redirect)
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("Yingkuang/", env!("CARGO_PKG_VERSION")));
+    if bypass_proxy {
+        builder = builder.no_proxy();
+    }
+    builder.build().map_err(|_| "无法初始化模板下载连接".into())
 }
-fn download(path: &str, limit: usize) -> Result<String, String> {
+fn template_http_client() -> Result<reqwest::blocking::Client, String> {
+    template_http_client_with_options(true, false)
+}
+fn download_from(base_url: &str, path: &str, limit: usize) -> Result<String, String> {
     let client = template_http_client()?;
+    let trimmed = base_url.trim_end_matches('/');
     let response = client
-        .get(format!("{}{path}", config().base_url))
+        .get(format!("{trimmed}/{path}"))
         .header(reqwest::header::CACHE_CONTROL, "no-cache")
         .send()
         .map_err(|_| "无法连接官方模板源，请稍后重试或离线导入")?;
@@ -560,7 +643,11 @@ fn download(path: &str, limit: usize) -> Result<String, String> {
     }
     String::from_utf8(data).map_err(|_| "官方模板响应格式无效".into())
 }
-fn directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+#[cfg(test)]
+fn download(path: &str, limit: usize) -> Result<String, String> {
+    download_from(&config().base_url, path, limit)
+}
+pub(crate) fn directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|path| path.join("templates"))
@@ -578,11 +665,15 @@ pub(crate) async fn read_official_templates(app: tauri::AppHandle) -> Result<Cac
     .map_err(|_| "模板缓存读取任务失败")?
 }
 #[tauri::command]
-pub(crate) async fn check_template_update() -> Result<UpdateCheck, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub(crate) async fn check_template_update(app: tauri::AppHandle) -> Result<UpdateCheck, String> {
+    let dir = directory(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let base_url = crate::template_sources::effective_official_base_url(&dir);
         let signed = SignedIndex {
-            index: download("index.json", MAX_INDEX)?,
-            signature: download("index.sig", 128)?.trim().to_owned(),
+            index: download_from(&base_url, "index.json", MAX_INDEX)?,
+            signature: download_from(&base_url, "index.sig", 128)?
+                .trim()
+                .to_owned(),
         };
         let value = manifest(&signed, &config().public_key)?;
         Ok(UpdateCheck {
@@ -607,7 +698,8 @@ pub(crate) async fn install_template_update(
                 value.min_app_version
             ));
         }
-        let catalog = download(&value.path, value.bytes)?;
+        let base_url = crate::template_sources::effective_official_base_url(&path);
+        let catalog = download_from(&base_url, &value.path, value.bytes)?;
         install(
             &path,
             OfficialPackage {

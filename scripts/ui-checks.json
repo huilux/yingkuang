@@ -16,6 +16,7 @@
     "retired-storage-regression.js",
     "template-preview-recovery-regression.js",
     "template-update-regression.js",
+    "template-sources-regression.js",
     "template-orientation-regression.js",
     "distribution-range-regression.js",
     "mixed-font-layout-regression.js",

@@ -22,6 +22,8 @@ import {
   DownloadSimple,
   Export,
   FloppyDisk,
+  FolderOpen,
+  Globe,
   GridFour,
   MagnifyingGlass,
   PencilSimple,
@@ -76,6 +78,9 @@ import {
   type TemplateSort,
 } from "./template-organization";
 import { builtinFonts, fontSnapshot, subscribeFonts } from "./font-library";
+import { sourceDisplayName } from "./template-sources";
+import type { TemplateSourcesController } from "./use-template-sources";
+import { TemplateSourcesPanel } from "./TemplateSourcesPanel";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
 import "./styles/templates.css";
 
@@ -90,6 +95,8 @@ type Props = {
   officialCatalog: BuiltInTemplateCatalog;
   overrideBases: OverrideBases;
   updates: TemplateUpdates;
+  sources?: TemplateSourcesController;
+  onRemoveSource?: (id: string, keepFavorites: boolean) => Promise<boolean>;
   defaultTemplateId: string;
   activeTemplateId?: string;
   selectedPhotoCount?: number;
@@ -160,6 +167,8 @@ export function TemplateManager({
   officialCatalog,
   overrideBases,
   updates,
+  sources,
+  onRemoveSource,
   defaultTemplateId,
   activeTemplateId,
   selectedPhotoCount = 0,
@@ -209,6 +218,7 @@ export function TemplateManager({
   }
 
   const [showUpdates, setShowUpdates] = useState(false);
+  const [showSources, setShowSources] = useState(false);
   const [backup, setBackup] = useState<TemplateBackup | null>(null);
   const [choices, setChoices] = useState<Record<number, ImportChoice | "">>({});
   const [restoreDefault, setRestoreDefault] = useState(true);
@@ -273,18 +283,29 @@ export function TemplateManager({
     return map;
   }, [templates, officialCatalog, overrideBases]);
 
+  const sourceList = sources?.sources ?? [];
+  const sourceNamesMap = useMemo(
+    () => Object.fromEntries(sourceList.map((item) => [item.config.id, item.config.name])),
+    [sourceList],
+  );
+
   const scopeCounts = useMemo(() => {
     let official = 0;
     let personal = 0;
     let favorites = 0;
     let recent = 0;
+    const bySource: Record<string, number> = {};
+    const favBySource: Record<string, number> = {};
     for (const template of templates) {
       if (template.builtIn) official++;
-      else personal++;
+      else if (template.sourceId) {
+        bySource[template.sourceId] = (bySource[template.sourceId] ?? 0) + 1;
+        if (favSet.has(template.id)) favBySource[template.sourceId] = (favBySource[template.sourceId] ?? 0) + 1;
+      } else personal++;
       if (favSet.has(template.id)) favorites++;
       if (recentSet.has(template.id)) recent++;
     }
-    return { all: templates.length, official, personal, favorites, recent };
+    return { all: templates.length, official, personal, favorites, recent, bySource, favBySource };
   }, [templates, favSet, recentSet]);
 
   const categoryCounts = useMemo(() => {
@@ -292,6 +313,7 @@ export function TemplateManager({
       scope: filter,
       favorites: effectivePrefs.favorites,
       recent: effectivePrefs.recent,
+      sourceNames: sourceNamesMap,
     });
     const counts: Record<string, number> = { all: scoped.length };
     for (const cat of templateCategories) counts[cat.id] = 0;
@@ -300,7 +322,7 @@ export function TemplateManager({
       counts[cat] = (counts[cat] ?? 0) + 1;
     }
     return counts;
-  }, [templates, filter, effectivePrefs.favorites, effectivePrefs.recent, templateStatusMap]);
+  }, [templates, filter, effectivePrefs.favorites, effectivePrefs.recent, templateStatusMap, sourceNamesMap]);
 
   const visibleTemplates = useMemo(
     () =>
@@ -311,8 +333,18 @@ export function TemplateManager({
         sort: effectivePrefs.managerSort,
         favorites: effectivePrefs.favorites,
         recent: effectivePrefs.recent,
+        sourceNames: sourceNamesMap,
       }),
-    [templates, filter, categoryFilter, query, effectivePrefs.managerSort, effectivePrefs.favorites, effectivePrefs.recent],
+    [
+      templates,
+      filter,
+      categoryFilter,
+      query,
+      effectivePrefs.managerSort,
+      effectivePrefs.favorites,
+      effectivePrefs.recent,
+      sourceNamesMap,
+    ],
   );
 
   // Keep selected template synced with available templates and active filters
@@ -374,8 +406,10 @@ export function TemplateManager({
   function copy(id: string) {
     const result = onDuplicate(id);
     if (!result) return;
-    // A personal copy must be reachable even from official/favorites/recent filters.
-    if (filter === "official" || filter === "favorites" || filter === "recent") setFilter("personal");
+    // A personal copy must be reachable even from official/favorites/recent/source filters.
+    if (filter === "official" || filter === "favorites" || filter === "recent" || filter.startsWith("source:")) {
+      setFilter("personal");
+    }
     if (categoryFilter !== "all") setCategoryFilter("all");
     if (query) setQuery("");
     setSelectedId(result.id);
@@ -792,6 +826,17 @@ export function TemplateManager({
                   恢复上一版 · {updates.previousVersion}
                 </button>
               )}
+              {sources && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUpdates(false);
+                    setShowSources(true);
+                  }}
+                >
+                  管理模板源与 CDN 镜像 ({sourceList.length + 1})
+                </button>
+              )}
             </div>
             {updates.candidate && (
               <div className="template-update-candidate">
@@ -920,6 +965,20 @@ export function TemplateManager({
                 </div>
               </footer>
             </div>
+          ) : showSources && sources ? (
+            <TemplateSourcesPanel
+              updates={updates}
+              sources={sources}
+              favoriteCountBySource={scopeCounts.favBySource}
+              onBack={() => setShowSources(false)}
+              onOpenOfficialPackage={() => void openOfficialPackage()}
+              onRequestOfficialRollback={() => setConfirmRollback(true)}
+              onRemoveSource={async (id, keepFavs) => {
+                const ok = onRemoveSource ? await onRemoveSource(id, keepFavs) : await sources.removeSource(id);
+                if (ok && filter === `source:${id}`) setFilter("all");
+                return ok;
+              }}
+            />
           ) : (
             <div className="template-manager-workspace">
               <aside className="template-nav" aria-label="模板分类与来源">
@@ -940,6 +999,35 @@ export function TemplateManager({
                       </button>
                     ))}
                   </div>
+
+                  {sourceList.some((item) => item.config.enabled) && (
+                    <div className="template-nav-group" role="group" aria-label="自定义模板源">
+                      <h3 className="template-nav-label">外部模板源</h3>
+                      {sourceList
+                        .filter((item) => item.config.enabled)
+                        .map((item) => {
+                          const count = scopeCounts.bySource[item.config.id] ?? 0;
+                          const scopeKey = `source:${item.config.id}` as const;
+                          return (
+                            <button
+                              key={item.config.id}
+                              type="button"
+                              className={`template-nav-item${count === 0 ? " is-empty" : ""}`}
+                              aria-pressed={filter === scopeKey}
+                              onClick={() => selectScope(scopeKey)}
+                            >
+                              {item.config.kind === "local" ? (
+                                <FolderOpen aria-hidden="true" />
+                              ) : (
+                                <Globe aria-hidden="true" />
+                              )}
+                              <span>{item.config.name}</span>
+                              <span className="template-nav-count">{count}</span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
 
                   <div className="template-nav-group" role="group" aria-label="风格分类">
                     <h3 className="template-nav-label">风格分类</h3>
@@ -975,11 +1063,24 @@ export function TemplateManager({
                   <button
                     type="button"
                     className="template-source-summary"
-                    onClick={() => setShowUpdates((value) => !value)}
+                    onClick={() => {
+                      if (sources) {
+                        setShowUpdates(false);
+                        setShowSources(true);
+                      } else {
+                        setShowUpdates((value) => !value);
+                      }
+                    }}
                   >
                     <span>
-                      <strong>官方源</strong>
-                      <small>{updates.candidate ? `有新版 ${updates.candidate.index.version}` : updates.current.version}</small>
+                      <strong>{sources ? "模板源管理" : "官方源"}</strong>
+                      <small>
+                        {updates.candidate
+                          ? `官方有新版 ${updates.candidate.index.version}`
+                          : sourceList.length > 0
+                            ? `官方 + ${sourceList.length} 个外部源`
+                            : `官方 ${updates.current.version}`}
+                      </small>
                     </span>
                     {updates.candidate && <span className="template-update-dot" aria-hidden="true" />}
                   </button>
@@ -1189,27 +1290,29 @@ export function TemplateManager({
                                         >
                                           <Copy />
                                         </button>
-                                        <button
-                                          className="icon-button quiet"
-                                          type="button"
-                                          aria-label={`重命名 ${template.name}`}
-                                          title="重命名"
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            setSelectedId(template.id);
-                                            setEditingId(template.id);
-                                            setEditingName(template.name);
-                                            setError("");
-                                          }}
-                                        >
-                                          <PencilSimple />
-                                        </button>
+                                        {!template.sourceId && (
+                                          <button
+                                            className="icon-button quiet"
+                                            type="button"
+                                            aria-label={`重命名 ${template.name}`}
+                                            title="重命名"
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              setSelectedId(template.id);
+                                              setEditingId(template.id);
+                                              setEditingName(template.name);
+                                              setError("");
+                                            }}
+                                          >
+                                            <PencilSimple />
+                                          </button>
+                                        )}
                                       </div>
                                     </>
                                   )}
                                 </div>
                                 <span className="template-card-sub">
-                                  {template.builtIn ? "官方模板" : "自定义模板"} · {categoryLabel(cat)} · {layoutBrief}
+                                  {sourceDisplayName(template, sourceList)} · {categoryLabel(cat)} · {layoutBrief}
                                 </span>
                                 {!!template.tags?.length && (
                                   <div className="template-card-tags">
@@ -1289,7 +1392,7 @@ export function TemplateManager({
                               )}
                               <small>{template.description || "暂无模板说明"}</small>
                               <span>
-                                {template.builtIn ? "官方模板" : "自定义模板"} · {categoryLabel(cat)} ·{" "}
+                                {sourceDisplayName(template, sourceList)} · {categoryLabel(cat)} ·{" "}
                                 {template.layouts.landscape && template.layouts.portrait
                                   ? "横竖布局"
                                   : template.layouts.landscape
@@ -1317,31 +1420,35 @@ export function TemplateManager({
                               >
                                 <Copy />
                               </button>
-                              <button
-                                className="icon-button quiet"
-                                type="button"
-                                aria-label={`重命名 ${template.name}`}
-                                title="重命名"
-                                onClick={() => {
-                                  setSelectedId(template.id);
-                                  setEditingId(template.id);
-                                  setEditingName(template.name);
-                                  setError("");
-                                }}
-                              >
-                                <PencilSimple />
-                              </button>
-                              <button
-                                className="icon-button quiet"
-                                type="button"
-                                aria-label={`${template.builtIn ? "重置" : "删除"} ${template.name}`}
-                                title={template.builtIn ? "重置内置模板" : "删除模板"}
-                                onClick={() =>
-                                  setPendingAction({ id: template.id, type: template.builtIn ? "reset" : "delete" })
-                                }
-                              >
-                                {template.builtIn ? <ArrowCounterClockwise /> : <Trash />}
-                              </button>
+                              {!template.sourceId && (
+                                <button
+                                  className="icon-button quiet"
+                                  type="button"
+                                  aria-label={`重命名 ${template.name}`}
+                                  title="重命名"
+                                  onClick={() => {
+                                    setSelectedId(template.id);
+                                    setEditingId(template.id);
+                                    setEditingName(template.name);
+                                    setError("");
+                                  }}
+                                >
+                                  <PencilSimple />
+                                </button>
+                              )}
+                              {!template.sourceId && (
+                                <button
+                                  className="icon-button quiet"
+                                  type="button"
+                                  aria-label={`${template.builtIn ? "重置" : "删除"} ${template.name}`}
+                                  title={template.builtIn ? "重置内置模板" : "删除模板"}
+                                  onClick={() =>
+                                    setPendingAction({ id: template.id, type: template.builtIn ? "reset" : "delete" })
+                                  }
+                                >
+                                  {template.builtIn ? <ArrowCounterClockwise /> : <Trash />}
+                                </button>
+                              )}
                             </div>
                           </article>
                         );
@@ -1393,7 +1500,7 @@ export function TemplateManager({
                       </div>
                       <div className="template-detail-badges">
                         <span className="template-tag-chip">
-                          {selectedTemplate.builtIn ? "官方模板" : "自定义模板"}
+                          {sourceDisplayName(selectedTemplate, sourceList)}
                         </span>
                         <span className="template-tag-chip">{categoryLabel(selectedCategory)}</span>
                         {selectedTemplate.id === defaultTemplateId && (
@@ -1513,24 +1620,35 @@ export function TemplateManager({
                           <Export aria-hidden="true" />
                           导出模板
                         </button>
-                        <button
-                          className={`button secondary${selectedTemplate.builtIn ? "" : " is-danger"}`}
-                          type="button"
-                          aria-label={`${selectedTemplate.builtIn ? "重置" : "删除"} ${selectedTemplate.name}`}
-                          onClick={() =>
-                            setPendingAction({
-                              id: selectedTemplate.id,
-                              type: selectedTemplate.builtIn ? "reset" : "delete",
-                            })
-                          }
-                        >
-                          {selectedTemplate.builtIn ? (
-                            <ArrowCounterClockwise aria-hidden="true" />
-                          ) : (
-                            <Trash aria-hidden="true" />
-                          )}
-                          {selectedTemplate.builtIn ? "重置原版" : "删除模板"}
-                        </button>
+                        {!selectedTemplate.sourceId ? (
+                          <button
+                            className={`button secondary${selectedTemplate.builtIn ? "" : " is-danger"}`}
+                            type="button"
+                            aria-label={`${selectedTemplate.builtIn ? "重置" : "删除"} ${selectedTemplate.name}`}
+                            onClick={() =>
+                              setPendingAction({
+                                id: selectedTemplate.id,
+                                type: selectedTemplate.builtIn ? "reset" : "delete",
+                              })
+                            }
+                          >
+                            {selectedTemplate.builtIn ? (
+                              <ArrowCounterClockwise aria-hidden="true" />
+                            ) : (
+                              <Trash aria-hidden="true" />
+                            )}
+                            {selectedTemplate.builtIn ? "重置原版" : "删除模板"}
+                          </button>
+                        ) : sources ? (
+                          <button
+                            className="button secondary"
+                            type="button"
+                            onClick={() => setShowSources(true)}
+                          >
+                            <Globe aria-hidden="true" />
+                            管理来源
+                          </button>
+                        ) : null}
                       </div>
                     </div>
 
@@ -1576,7 +1694,12 @@ export function TemplateManager({
 
                     <div className="template-detail-section">
                       <h4>信息与分类</h4>
-                      {onUpdateMeta ? (
+                      {selectedTemplate.sourceId && (
+                        <p className="template-source-readonly-hint">
+                          来自外部模板源「{sourceDisplayName(selectedTemplate, sourceList)}」，同步时自动更新；点击上方「复制副本」可转为我的模板自由编辑。
+                        </p>
+                      )}
+                      {onUpdateMeta && !selectedTemplate.sourceId ? (
                         <>
                           <label className="template-meta-field">
                             <span>风格分类</span>
@@ -1640,7 +1763,7 @@ export function TemplateManager({
                           ))}
                         </div>
                       )}
-                      {onUpdateMeta && (
+                      {onUpdateMeta && !selectedTemplate.sourceId && (
                         <>
                           <div className="template-tag-input-row">
                             <input

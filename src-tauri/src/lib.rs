@@ -18,6 +18,7 @@ mod inspection_cache;
 mod original;
 mod projects;
 mod session_snapshots;
+mod template_sources;
 mod templates;
 #[cfg(test)]
 mod test_fixtures;
@@ -642,6 +643,13 @@ pub fn run() {
             templates::install_template_update,
             templates::import_official_templates,
             templates::rollback_official_templates,
+            template_sources::list_template_sources,
+            template_sources::set_official_mirror,
+            template_sources::save_template_source,
+            template_sources::remove_template_source,
+            template_sources::sync_template_source,
+            template_sources::rollback_template_source,
+            template_sources::test_template_source,
             open_export_directory,
             load_editor_photo,
             export::preflight_export,

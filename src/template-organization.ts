@@ -32,7 +32,7 @@ export const suggestedTemplateTags: readonly string[] = [
 
 export type TemplateSort = "default" | "recent" | "updated" | "name";
 export type TemplateManagerView = "grid" | "list";
-export type TemplateScopeFilter = "all" | "official" | "personal" | "favorites" | "recent";
+export type TemplateScopeFilter = "all" | "official" | "personal" | "favorites" | "recent" | `source:${string}`;
 
 export type TemplatePreferences = {
   favorites: string[];
@@ -203,6 +203,7 @@ export function filterAndSortTemplates(
     favorites?: readonly string[];
     recent?: readonly string[];
     prioritizeFavorites?: boolean;
+    sourceNames?: Readonly<Record<string, string>>;
   },
 ): TemplateRecord[] {
   const scope = options.scope ?? "all";
@@ -214,22 +215,28 @@ export function filterAndSortTemplates(
 
   const filtered = templates.filter((template) => {
     if (scope === "official" && !template.builtIn) return false;
-    if (scope === "personal" && template.builtIn) return false;
+    if (scope === "personal" && (template.builtIn || !!template.sourceId)) return false;
     if (scope === "favorites" && !favSet.has(template.id)) return false;
     if (scope === "recent" && !recentIndex.has(template.id)) return false;
+    if (scope.startsWith("source:") && template.sourceId !== scope.slice(7)) return false;
 
     const effectiveCat = effectiveTemplateCategory(template);
     if (category !== "all" && effectiveCat !== category) return false;
 
     if (query) {
       const tokens = query.split(/\s+/).filter(Boolean);
+      const sourceLabel = template.builtIn
+        ? "官方模板 内置"
+        : template.sourceId
+          ? `外部源 ${template.sourceId} ${options.sourceNames?.[template.sourceId] ?? ""}`
+          : "自定义模板 我的模板";
       const haystack = [
         template.name,
         template.description,
         categoryLabel(effectiveCat),
         ...(template.tags ?? []),
         template.author ?? "",
-        template.builtIn ? "官方模板 内置" : "自定义模板 我的模板",
+        sourceLabel,
         ...templateUsedFonts(template),
       ]
         .join(" ")
