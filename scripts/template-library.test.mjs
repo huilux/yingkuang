@@ -9,7 +9,7 @@ import {
   serializeSingleTemplateExport, serializeTemplateBackup, serializeUserTemplates, templatesKey,
 } from '../src/template-library.ts';
 import {
-  effectiveTemplateCategory, filterAndSortTemplates, isValidTemplateTags,
+  buildInspectorPreviewPhoto, effectiveTemplateCategory, filterAndSortTemplates, isValidTemplateTags,
   normalizeTemplateTags, recordRecentTemplate, templateUsedFonts, toggleFavoriteTemplate,
   defaultTemplatePreferences,
 } from '../src/template-organization.ts';
@@ -329,4 +329,25 @@ test('template diff detects category and tag updates on built-in templates', () 
   const changes = builtInTemplateChanges(edited);
   assert.ok(changes.some((c) => c.group === '基本信息' && c.field === '风格分类' && c.localValue === '杂志展览'));
   assert.ok(changes.some((c) => c.group === '基本信息' && c.field === '标签' && c.localValue === '模糊、测试'));
+});
+
+test('importTemplates strips sourceId so imported templates stay editable local copies', () => {
+  const fromExternal = {
+    ...structuredClone(custom),
+    id: 'src_cdn__film-1',
+    name: '外部胶片框',
+    sourceId: 'cdn',
+  };
+  const imported = importTemplates(builtIns, [{ template: fromExternal, choice: 'copy' }]);
+  const saved = imported.templates.find((item) => item.name === '外部胶片框');
+  assert.ok(saved);
+  assert.equal(saved.sourceId, undefined);
+  assert.equal(saved.builtIn, false);
+});
+
+test('buildInspectorPreviewPhoto returns a cached reference for repeat sample previews', () => {
+  const first = buildInspectorPreviewPhoto('standard', 'landscape', undefined, builtIns[0]);
+  const second = buildInspectorPreviewPhoto('standard', 'landscape', undefined, builtIns[1]);
+  assert.ok(first);
+  assert.strictEqual(first, second);
 });

@@ -8,7 +8,7 @@
 
 日常工作有两种视图。逐张编辑时，画布内只显示作品和必要的编辑标记。最右侧为工具列，左边紧邻当前工具的属性。照片总览按原始比例排布缩略图，选中的照片与右边的拍摄信息同步。两种视图共用照片顺序、勾选、筛选和编辑文档。
 
-标题栏集中管理导入、项目和交付。底栏合并照片条显示、选片、检查、批量复制与缩放，交互范围由键盘焦点确定。进入「模板」才请求该页的排版缩略图，切换「相框」显示当前模板和修改状态，切换「水印」显示图层及其属性。模板页的「更多」菜单收纳另存、更新、批量套用与默认模板，列表底部不再固定额外操作。需要同时浏览资源和修改属性时用「双栏编辑」固定资源面板。按 F 进入专注编辑，保留右侧属性。离开专注模式后恢复用户偏好。
+标题栏集中管理导入、项目和交付。底栏合并照片条显示、选片、检查、批量复制与缩放，交互范围由键盘焦点确定。进入「模板」才请求该页的排版缩略图，提供来源/收藏/分类/搜索筛选，并可打开三栏「模板库」弹窗管理模板与自定义模板源；切换「相框」显示当前模板和修改状态，切换「水印」显示图层及其属性。模板页的「更多」菜单收纳另存、更新、批量套用与默认模板，列表底部不再固定额外操作。需要同时浏览资源和修改属性时用「双栏编辑」固定资源面板。按 F 进入专注编辑，保留右侧属性。离开专注模式后恢复用户偏好。
 
 | 对象 | 标识 | 改动边界 |
 | --- | --- | --- |
@@ -136,7 +136,7 @@
 | 工作区、焦点和快捷键 | [`keyboard-workspace`](../scripts/keyboard-workspace-regression.js)、[`keyboard-help`](../scripts/keyboard-help-regression.js)、[`workspace-focus`](../scripts/workspace-focus-regression.js)、[`theme-layout`](../scripts/theme-layout-regression.js) |
 | 选片及跨区导航 | [`studio-navigation`](../scripts/studio-navigation-regression.js)、[`navigation-feedback`](../scripts/navigation-feedback-regression.js)、[`photo-overview`](../scripts/photo-overview-regression.js)、[`workflow-motion`](../scripts/workflow-motion-regression.js) |
 | 数值输入和裁切 | [`number-fields`](../scripts/number-fields-regression.js)、[`crop-continuity`](../scripts/crop-continuity-regression.js)、[`photo-crop`](../scripts/photo-crop-regression.js) |
-| 水印与模板 | [`template-browse`](../scripts/template-browse-regression.js)、[`template-font-state`](../scripts/template-font-state-regression.js)、[`layout-clipboard`](../scripts/layout-clipboard-regression.js)、[`personal-profile`](../scripts/personal-profile-regression.js) |
+| 水印与模板 | [`template-browse`](../scripts/template-browse-regression.js)、[`template-sources`](../scripts/template-sources-regression.js)、[`template-font-state`](../scripts/template-font-state-regression.js)、[`layout-clipboard`](../scripts/layout-clipboard-regression.js)、[`personal-profile`](../scripts/personal-profile-regression.js) |
 | 拼图草稿与像素 | [`collage-draft-workflow`](../scripts/collage-draft-workflow-regression.js)、[`collage-repair`](../scripts/collage-repair-regression.js)、[`collage-motion`](../scripts/collage-motion-regression.js)、[`collage-editor`](../scripts/collage-editor-regression.js)、[`pixel-readouts`](../scripts/pixel-readouts-regression.js) |
 | 预览和交付 | [`photo-issues`](../scripts/photo-issues-regression.js)、[`preview-navigation`](../scripts/preview-navigation-regression.js)、[`delivery-scope`](../scripts/delivery-scope-regression.js)、[`continuous-proof`](../scripts/continuous-proof-regression.js)、[`export-retry`](../scripts/export-retry-regression.js) |
 | 项目与会话 | [`project-management`](../scripts/project-management-regression.js)、[`project-migration`](../scripts/project-migration-regression.js)、[`draft-and-recovery`](../scripts/draft-and-recovery-regression.js) |

@@ -82,7 +82,7 @@
 }
 .template-batch-action { right: 4px; }
 .template-fav-action { left: 4px; color: var(--text-secondary); }
-.template-fav-action.is-favorited { opacity: 1; color: #e6b44c; border-color: color-mix(in srgb, #e6b44c 45%, var(--line)); }
+.template-fav-action.is-favorited { opacity: 1; color: var(--warning); border-color: color-mix(in srgb, var(--warning) 48%, var(--line)); }
 .template-batch-action svg, .template-fav-action svg { width: 14px; height: 14px; }
 .template-entry:hover .template-batch-action, .template-entry:focus-within .template-batch-action,
 .template-entry:hover .template-fav-action, .template-entry:focus-within .template-fav-action { opacity: 1; }

@@ -728,7 +728,7 @@
   border-radius: 3px;
   background: rgb(22 24 28 / 0.78);
   color: #f2f4f7;
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-text-scale, 1));
   font-weight: 550;
   line-height: 1.5;
   backdrop-filter: blur(4px);
@@ -770,8 +770,8 @@
 
 .template-card-fav[aria-pressed="true"] {
   opacity: 1;
-  color: #f5c96a;
-  border-color: rgb(245 201 106 / 0.45);
+  color: color-mix(in srgb, var(--warning) 85%, #fff);
+  border-color: color-mix(in srgb, var(--warning) 55%, transparent);
 }
 
 .template-manager-row:hover .template-card-fav,
@@ -941,12 +941,23 @@
   min-width: 0;
 }
 
-.template-list-title strong {
-  overflow: hidden;
+.template-list-title strong,
+.template-manager .template-list-select-btn {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
   font-size: var(--body);
   font-weight: 580;
+  text-align: left;
+  justify-content: flex-start;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .template-inline-pill {
@@ -956,7 +967,7 @@
   border-radius: 3px;
   background: var(--selected);
   color: var(--accent);
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-text-scale, 1));
   font-weight: 550;
   flex: none;
   white-space: nowrap;
@@ -1000,7 +1011,7 @@
 }
 
 .template-manager .icon-button.is-favorited {
-  color: #e6b44c;
+  color: var(--warning);
 }
 
 /* Inline rename */
@@ -1545,7 +1556,7 @@
 }
 
 .template-diff-field small {
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-text-scale, 1));
 }
 
 .template-diff-field code {

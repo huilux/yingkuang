@@ -276,6 +276,7 @@ export function importTemplates(existing: TemplateRecord[], decisions: ImportDec
       continue;
     }
     const incoming = structuredClone(template);
+    delete incoming.sourceId;
     if (choice === "overwrite" && conflictId) {
       const index = next.findIndex((item) => item.id === conflictId);
       if (index < 0) continue;

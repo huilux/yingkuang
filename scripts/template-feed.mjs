@@ -4,6 +4,7 @@ import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {parseOfficialCatalog,parseTemplateIndex,unpackOfficialTemplates,prepareOfficialCatalog} from '../src/official-templates.ts';
+import {isValidTemplate,parseBuiltInCatalog} from '../src/builtin-template-catalog.ts';
 import {parseTemplateBackup,sanitizeTemplateForShare,serializeTemplateBackup} from '../src/template-library.ts';
 import {effectiveTemplateCategory} from '../src/template-organization.ts';
 import config from '../src/data/template-update.json' with {type:'json'};
@@ -133,9 +134,18 @@ if(positionals[0]==='prepare') {
   const seen=new Set();
   for(const file of files) {
     const parsed=JSON.parse(read(file));
-    const list=parsed.format==='yingkuang-template-backup'
-      ? parseTemplateBackup(JSON.stringify(parsed)).templates
-      : Array.isArray(parsed.templates) ? parsed.templates : [];
+    let list;
+    if(parsed.format==='yingkuang-template-backup') {
+      list=parseTemplateBackup(JSON.stringify(parsed)).templates;
+    } else if(parsed.format==='yingkuang-builtin-templates') {
+      list=parseBuiltInCatalog(parsed).templates;
+    } else if(Array.isArray(parsed.templates)) {
+      list=parsed.templates;
+      const bad=list.findIndex(item=>!isValidTemplate(item));
+      if(bad>=0) throw new Error(`Invalid template #${bad+1} in ${file}`);
+    } else {
+      throw new Error(`Unsupported template JSON format in ${file}`);
+    }
     for(const item of list) {
       const clean=sanitizeTemplateForShare(item);
       if(!seen.has(clean.id)) {
@@ -147,6 +157,7 @@ if(positionals[0]==='prepare') {
   if(!collected.length) throw new Error('No valid templates found in --source');
   if(collected.length>500) throw new Error('Custom feed supports at most 500 templates');
 
+  const MAX_FEED_BYTES=8*1024*1024;
   const releaseDir=resolve(outDir,'releases',version);
   mkdirSync(releaseDir,{recursive:true});
 
@@ -161,15 +172,19 @@ if(positionals[0]==='prepare') {
     const packsDir=resolve(releaseDir,'packs');
     mkdirSync(packsDir,{recursive:true});
     const packs=[];
+    let totalBytes=0;
     for(const [cat,list] of [...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0]))) {
       const payload=serializeTemplateBackup(list,list[0].id)+'\n';
+      const bytes=Buffer.byteLength(payload);
+      totalBytes+=bytes;
+      if(totalBytes>MAX_FEED_BYTES) throw new Error('Total custom feed payload exceeds 8 MB limit');
       const relPath=`releases/${version}/packs/${cat}.json`;
       writeFileSync(resolve(outDir,relPath),payload);
       packs.push({
         id:cat,
         path:relPath,
         sha256:hash(payload),
-        bytes:Buffer.byteLength(payload),
+        bytes,
         templateCount:list.length,
       });
     }
@@ -185,6 +200,8 @@ if(positionals[0]==='prepare') {
     };
   } else {
     const payload=serializeTemplateBackup(collected,collected[0].id)+'\n';
+    const bytes=Buffer.byteLength(payload);
+    if(bytes>MAX_FEED_BYTES) throw new Error('Custom feed payload exceeds 8 MB limit');
     const relPath=`releases/${version}/templates.json`;
     writeFileSync(resolve(outDir,relPath),payload);
     manifestObj={
@@ -195,7 +212,7 @@ if(positionals[0]==='prepare') {
       minAppVersion,
       path:relPath,
       sha256:hash(payload),
-      bytes:Buffer.byteLength(payload),
+      bytes,
       templateCount:collected.length,
       notes:values.notes ?? '',
     };
@@ -206,6 +223,7 @@ if(positionals[0]==='prepare') {
   let signed=false;
   if(values.key) {
     const priv=createPrivateKey(read(resolve(root,values.key)));
+    if(priv.asymmetricKeyType!=='ed25519') throw new Error('Custom feed signing key must be an Ed25519 private key');
     const sig=sign(null,Buffer.from(indexJson),priv).toString('base64');
     const pubDer=createPublicKey(priv).export({format:'der',type:'spki'});
     const pubB64=pubDer.subarray(pubDer.length-32).toString('base64');

@@ -280,9 +280,13 @@ function App() {
   const [templates, setTemplates] = useState<TemplateRecord[]>(initialLibrary.templates);
   const [officialCatalog,setOfficialCatalog] = useState(initialLibrary.catalog);
   const [overrideBases,setOverrideBases] = useState(initialLibrary.overrideBases);
+  const [initialStoredDefault] = useState<string | null>(() => {
+    try { return localStorage.getItem(defaultTemplateKey); } catch { return null; }
+  });
   const [defaultTemplateId, setDefaultTemplateId] = useState(() => readDefaultTemplateId(initialLibrary.templates,initialLibrary.catalog,initialLibrary.referenceMap));
   const templateReferences=useRef(initialLibrary.referenceMigrations);
   const defaultTemplateRef=useRef(defaultTemplateId);defaultTemplateRef.current=defaultTemplateId;
+  const localTemplatesRef=useRef(templates);localTemplatesRef.current=templates;
   const templateSources = useTemplateSources();
   const allTemplates = useMemo(
     () => mergeTemplatesWithSources(templates, templateSources.sources),
@@ -291,17 +295,18 @@ function App() {
   const templatesRef=useRef(allTemplates);templatesRef.current=allTemplates;
   const restoredSourceDefault = useRef(false);
   useEffect(() => {
-    if (!templateSources.ready || restoredSourceDefault.current) return;
-    restoredSourceDefault.current = true;
-    try {
-      const storedDefault = localStorage.getItem(defaultTemplateKey);
-      if (storedDefault && storedDefault !== defaultTemplateRef.current && allTemplates.some((item) => item.id === storedDefault)) {
-        setDefaultTemplateId(storedDefault);
+    if (!templateSources.ready) return;
+    if (!restoredSourceDefault.current) {
+      restoredSourceDefault.current = true;
+      if (initialStoredDefault && initialStoredDefault !== defaultTemplateRef.current && allTemplates.some((item) => item.id === initialStoredDefault)) {
+        setDefaultTemplateId(initialStoredDefault);
+        return;
       }
-    } catch {
-      // Ignore storage access errors; current default stays intact.
     }
-  }, [templateSources.ready, allTemplates]);
+    if (!allTemplates.some((item) => item.id === defaultTemplateRef.current)) {
+      setDefaultTemplateId(builtInDefaultTemplateId(officialCatalog));
+    }
+  }, [templateSources.ready, allTemplates, initialStoredDefault, officialCatalog]);
   const [templateByPhoto, setTemplateByPhoto] = useState<Record<string, string>>(isNative ? {} : { [demoPhoto.id]: builtInDefaultTemplateId() });
   const [projectInfo,setProjectInfo] = useState<ProjectInfo>();
   const [projectDirty,setProjectDirty] = useState(false);
@@ -539,9 +544,10 @@ function App() {
   }, [templates,officialCatalog,overrideBases,defaultTemplateId]);
 
   useEffect(() => {
+    if (!templateSources.ready) return;
     try { localStorage.setItem(defaultTemplateKey, defaultTemplateId); storageError("defaultTemplate", ""); }
     catch { storageError("defaultTemplate", "默认模板未能保存，下次启动可能恢复旧设置。"); }
-  }, [defaultTemplateId]);
+  }, [defaultTemplateId, templateSources.ready]);
 
   useEffect(() => {
     if (!isNative) return;
@@ -1199,7 +1205,7 @@ function App() {
     : projectBusy ? "正在处理项目，请稍后再拖入"
     : exportRunning || exportChecking ? "正在导出，请完成后再拖入"
     : workspaceCovered ? "请先关闭弹窗，再拖入照片" : "";
-  const photoDragging = usePhotoDrop({ native: isNative, blockedReason: dropBlockedReason,
+  const photoDragging = usePhotoDrop({ native: isNative, paused: showTemplateManager, blockedReason: dropBlockedReason,
     onPaths: paths => { void importNativePhotos(paths); },
     onFiles: files => { void importBrowserPhotos(files); }, onMessage: setMessage });
 
@@ -1426,7 +1432,7 @@ function App() {
   function duplicateTemplate(id: string) {
     const source = allTemplates.find((template) => template.id === id);
     if (!source) return;
-    const name = copyTemplateName(source.name, templates);
+    const name = copyTemplateName(source.name, allTemplates);
     const copy: TemplateRecord = { ...structuredClone(source), id: `template-${crypto.randomUUID()}`, name, builtIn: false, updatedAt: Date.now() };
     delete copy.sourceId;
     setTemplates(current=>[...current,copy]);
@@ -1435,55 +1441,57 @@ function App() {
   }
 
   async function removeCustomSource(sourceId: string, keepFavorites: boolean) {
-    const promotedMap: Record<string, string> = {};
-    if (keepFavorites) {
-      const toKeep = allTemplates.filter(
-        (item) => item.sourceId === sourceId && templatePrefs.favorites.includes(item.id),
-      );
-      if (toKeep.length) {
-        setTemplates((current) => {
-          const next = [...current];
-          for (const item of toKeep) {
-            const copy: TemplateRecord = {
-              ...structuredClone(item),
-              id: `template-${crypto.randomUUID()}`,
-              name: templateNameError(item.name, next) ? copyTemplateName(item.name, next) : item.name,
-              builtIn: false,
-              updatedAt: Date.now(),
-            };
-            delete copy.sourceId;
-            promotedMap[item.id] = copy.id;
-            next.push(copy);
-          }
-          return next;
-        });
-      }
-    }
+    const sourceItems = allTemplates.filter((item) => item.sourceId === sourceId);
+    const toKeep = keepFavorites
+      ? sourceItems.filter((item) => templatePrefs.favorites.includes(item.id))
+      : [];
+    const defaultBelongedToSource = sourceItems.some((item) => item.id === defaultTemplateRef.current);
+
     const removed = await templateSources.removeSource(sourceId);
     if (!removed) return false;
-    if (Object.keys(promotedMap).length) {
+
+    const promotedMap: Record<string, string> = {};
+    if (toKeep.length) {
+      const existing = [...localTemplatesRef.current];
+      const promoted: TemplateRecord[] = [];
+      for (const item of toKeep) {
+        const name = templateNameError(item.name, existing) ? copyTemplateName(item.name, existing) : item.name;
+        const copy: TemplateRecord = {
+          ...structuredClone(item),
+          id: `template-${crypto.randomUUID()}`,
+          name,
+          builtIn: false,
+          updatedAt: Date.now(),
+        };
+        delete copy.sourceId;
+        promotedMap[item.id] = copy.id;
+        existing.push(copy);
+        promoted.push(copy);
+      }
+      setTemplates((current) => [...current, ...promoted]);
       setTemplatePrefs((current) => {
         const remap = (list: string[]) => [...new Set(list.map((item) => promotedMap[item] ?? item))];
         const next = { ...current, favorites: remap(current.favorites), recent: remap(current.recent) };
         saveTemplatePreferences(next);
         return next;
       });
-      if (promotedMap[defaultTemplateId]) setDefaultTemplateId(promotedMap[defaultTemplateId]);
-    } else if (allTemplates.some((item) => item.id === defaultTemplateId && item.sourceId === sourceId)) {
+    }
+    if (promotedMap[defaultTemplateRef.current]) {
+      setDefaultTemplateId(promotedMap[defaultTemplateRef.current]);
+    } else if (defaultBelongedToSource) {
       setDefaultTemplateId(builtInDefaultTemplateId(officialCatalog));
     }
     return true;
   }
 
   function deleteTemplate(id: string) {
-    setTemplates((current) => {
-      const next = current.filter((template) => template.id !== id);
-      setTemplatePrefs((prefs) => {
-        const pruned = pruneTemplatePreferences(prefs, next);
-        if (pruned !== prefs) saveTemplatePreferences(pruned);
-        return pruned;
-      });
-      return next;
+    const remainingLocal = localTemplatesRef.current.filter((template) => template.id !== id);
+    setTemplates(remainingLocal);
+    const allRemaining = [...remainingLocal, ...templateSources.syncedTemplates];
+    setTemplatePrefs((prefs) => {
+      const pruned = pruneTemplatePreferences(prefs, allRemaining);
+      if (pruned !== prefs) saveTemplatePreferences(pruned);
+      return pruned;
     });
     if (defaultTemplateId === id) setDefaultTemplateId(builtInDefaultTemplateId(officialCatalog));
     setTemplateByPhoto((current) => Object.fromEntries(Object.entries(current).filter(([, templateId]) => templateId !== id)));

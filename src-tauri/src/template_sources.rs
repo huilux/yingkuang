@@ -1,6 +1,6 @@
 use crate::templates::{
-    atomic_write, config as official_config, directory, identifier, read_limited, safe_version,
-    short_text, template_http_client_with_options, validate_template_entry,
+    atomic_write, config as official_config, directory, is_loopback_http, read_limited,
+    safe_version, template_http_client_with_options, validate_template_entry,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ring::signature::{ED25519, UnparsedPublicKey};
@@ -210,15 +210,8 @@ fn validate_remote_url(raw: &str, allow_insecure_local: bool) -> Result<String, 
     if trimmed.bytes().any(|b| b <= 0x20 || b == 0x7f) || trimmed.contains('#') {
         return Err("模板源地址包含无效字符".into());
     }
-    let lower = trimmed.to_ascii_lowercase();
-    let is_https = lower.starts_with("https://");
-    let is_local_http = allow_insecure_local
-        && (lower.starts_with("http://localhost:")
-            || lower.starts_with("http://localhost/")
-            || lower == "http://localhost"
-            || lower.starts_with("http://127.0.0.1:")
-            || lower.starts_with("http://127.0.0.1/")
-            || lower == "http://127.0.0.1");
+    let is_https = trimmed.to_ascii_lowercase().starts_with("https://");
+    let is_local_http = allow_insecure_local && is_loopback_http(trimmed);
     if !is_https && !is_local_http {
         return Err(if allow_insecure_local {
             "仅支持 HTTPS 地址，或本机 http://localhost / http://127.0.0.1".into()
@@ -360,27 +353,37 @@ pub(crate) fn effective_official_base_url(dir: &Path) -> String {
         .unwrap_or_else(|| official_config().base_url)
 }
 
-fn read_source_cache(path: &Path) -> Result<SyncedSourceCache, String> {
+fn read_source_cache(
+    path: &Path,
+    expected_source_id: &str,
+    is_remote: bool,
+) -> Result<SyncedSourceCache, String> {
     let raw = read_limited(path, MAX_SOURCE_CACHE)?;
     let cache: SyncedSourceCache =
         serde_json::from_str(&raw).map_err(|_| "自定义模板源缓存损坏")?;
     if cache.format != "yingkuang-source-cache" || cache.version != 1 {
         return Err("自定义模板源缓存格式不支持".into());
     }
-    if !is_valid_sha256(&cache.sha256)
+    if cache.source_id != expected_source_id
+        || !is_valid_sha256(&cache.sha256)
         || cache.template_count == 0
         || cache.template_count > MAX_TEMPLATES_PER_SOURCE
     {
         return Err("自定义模板源缓存校验失败".into());
     }
+    let validated = extract_templates_from_document(&cache.catalog, expected_source_id, is_remote)?;
+    if validated.len() != cache.template_count {
+        return Err("自定义模板源缓存模板数量校验失败".into());
+    }
     Ok(cache)
 }
 
 fn source_state(dir: &Path, config: TemplateSourceConfig) -> SourceState {
+    let is_remote = config.kind == "remote";
     let cache_dir = source_cache_dir(dir, &config.id);
     let current_path = cache_dir.join("current.json");
-    let previous = read_source_cache(&cache_dir.join("previous.json")).ok();
-    match read_source_cache(&current_path) {
+    let previous = read_source_cache(&cache_dir.join("previous.json"), &config.id, is_remote).ok();
+    match read_source_cache(&current_path, &config.id, is_remote) {
         Ok(current) => SourceState {
             config,
             previous_version: previous
@@ -416,16 +419,6 @@ fn snapshot_at(dir: &Path) -> SourcesSnapshot {
         official_mirror_url: reg.official_mirror_url,
         sources,
     }
-}
-
-fn is_loopback_http(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    lower.starts_with("http://localhost:")
-        || lower.starts_with("http://localhost/")
-        || lower == "http://localhost"
-        || lower.starts_with("http://127.0.0.1:")
-        || lower.starts_with("http://127.0.0.1/")
-        || lower == "http://127.0.0.1"
 }
 
 fn download_url(
@@ -609,33 +602,21 @@ fn pack_normalized_catalog(
     serde_json::to_string(&value).map_err(|_| "模板缓存序列化失败".into())
 }
 
-fn sync_remote_feed(
-    config: &TemplateSourceConfig,
-    index_url: &str,
-    index_raw: String,
-    etag: Option<String>,
-) -> Result<SyncedSourceCache, String> {
-    let https_only = !config.allow_insecure_local;
-    let base = parent_base_url(index_url);
-    let verified_signature = if let Some(ref pub_key) = config.public_key {
-        let sig_url = format!("{base}/index.sig");
-        let DownloadOutcome::Body { text: sig_raw, .. } =
-            download_url(&sig_url, 256, https_only, None)?
-        else {
-            return Err("无法读取模板源签名文件 index.sig".into());
-        };
-        verify_ed25519(pub_key, index_raw.as_bytes(), &sig_raw)?;
-        true
-    } else {
-        false
-    };
-
-    let manifest = parse_custom_manifest(&index_raw)?;
+fn load_manifest_templates<F>(
+    manifest: &CustomFeedManifest,
+    source_id: &str,
+    is_remote: bool,
+    mut load_relative: F,
+) -> Result<(Vec<Value>, String), String>
+where
+    F: FnMut(&str, usize) -> Result<String, String>,
+{
     let mut all_templates: Vec<Value> = Vec::new();
     let mut seen_ids = HashSet::new();
     let mut aggregate_hasher = Sha256::new();
+    let mut total_bytes: usize = 0;
 
-    if let Some(packs) = manifest.packs {
+    if let Some(ref packs) = manifest.packs {
         if packs.is_empty() || packs.len() > 64 {
             return Err("模板源分包数量无效".into());
         }
@@ -645,17 +626,16 @@ fn sync_remote_feed(
             {
                 return Err("模板源分包校验参数无效".into());
             }
-            let pack_url = format!("{base}/{rel}");
-            let DownloadOutcome::Body { text: body, .. } =
-                download_url(&pack_url, pack.bytes, https_only, None)?
-            else {
-                return Err("模板源分包下载异常".into());
-            };
+            total_bytes = total_bytes
+                .checked_add(pack.bytes)
+                .filter(|&sum| sum <= MAX_SOURCE_PAYLOAD)
+                .ok_or("模板源总体积超过 8 MB 上限")?;
+            let body = load_relative(rel, pack.bytes)?;
             if body.len() != pack.bytes || sha256_hex(body.as_bytes()) != pack.sha256 {
                 return Err(format!("分包 {rel} 完整性校验失败"));
             }
             aggregate_hasher.update(body.as_bytes());
-            let items = extract_templates_from_document(&body, &config.id, true)?;
+            let items = extract_templates_from_document(&body, source_id, is_remote)?;
             if let Some(expected) = pack.template_count
                 && items.len() != expected
             {
@@ -682,29 +662,58 @@ fn sync_remote_feed(
         {
             return Err("模板清单校验字段无效".into());
         }
-        let payload_url = format!("{base}/{rel}");
-        let DownloadOutcome::Body { text: body, .. } =
-            download_url(&payload_url, expected_bytes, https_only, None)?
-        else {
-            return Err("模板文件下载异常".into());
-        };
+        let body = load_relative(rel, expected_bytes)?;
         if body.len() != expected_bytes || sha256_hex(body.as_bytes()) != expected_sha {
             return Err("模板文件 SHA-256 校验失败，已保留原缓存".into());
         }
         aggregate_hasher.update(body.as_bytes());
-        all_templates = extract_templates_from_document(&body, &config.id, true)?;
+        all_templates = extract_templates_from_document(&body, source_id, is_remote)?;
     }
 
     if all_templates.len() != manifest.template_count {
         return Err("模板实际数量与索引声明不一致".into());
     }
+    Ok((all_templates, format!("{:x}", aggregate_hasher.finalize())))
+}
+
+fn sync_remote_feed(
+    config: &TemplateSourceConfig,
+    index_url: &str,
+    index_raw: String,
+    etag: Option<String>,
+) -> Result<SyncedSourceCache, String> {
+    let https_only = !config.allow_insecure_local;
+    let base = parent_base_url(index_url);
+    let verified_signature = if let Some(ref pub_key) = config.public_key {
+        let sig_url = format!("{base}/index.sig");
+        let DownloadOutcome::Body { text: sig_raw, .. } =
+            download_url(&sig_url, 256, https_only, None)?
+        else {
+            return Err("无法读取模板源签名文件 index.sig".into());
+        };
+        verify_ed25519(pub_key, index_raw.as_bytes(), &sig_raw)?;
+        true
+    } else {
+        false
+    };
+
+    let manifest = parse_custom_manifest(&index_raw)?;
+    let (all_templates, final_sha) =
+        load_manifest_templates(&manifest, &config.id, true, |rel, expected_bytes| {
+            let url = format!("{base}/{rel}");
+            let DownloadOutcome::Body { text, .. } =
+                download_url(&url, expected_bytes, https_only, None)?
+            else {
+                return Err("模板文件下载异常".into());
+            };
+            Ok(text)
+        })?;
     let catalog = pack_normalized_catalog(
         &config.id,
         &manifest.version,
         manifest.revision,
         &all_templates,
     )?;
-    let final_sha = format!("{:x}", aggregate_hasher.finalize());
     Ok(SyncedSourceCache {
         format: "yingkuang-source-cache".into(),
         version: 1,
@@ -732,8 +741,11 @@ fn fetch_remote_source(
 ) -> Result<Option<SyncedSourceCache>, String> {
     let https_only = !config.allow_insecure_local;
     let trimmed = config.url.trim();
-    let probe_url = if trimmed.ends_with(".json") {
+    let path_without_query = trimmed.split('?').next().unwrap_or(trimmed);
+    let probe_url = if path_without_query.to_ascii_lowercase().ends_with(".json") {
         trimmed.to_owned()
+    } else if let Some((base, query)) = trimmed.split_once('?') {
+        format!("{}/index.json?{query}", base.trim_end_matches('/'))
     } else {
         format!("{}/index.json", trimmed.trim_end_matches('/'))
     };
@@ -767,7 +779,10 @@ fn fetch_remote_source(
             let manifest = parse_custom_manifest(index_str)?;
             let expected_sha = manifest.sha256.as_deref().ok_or("离线包索引缺少 sha256")?;
             let expected_bytes = manifest.bytes.ok_or("离线包索引缺少 bytes")?;
-            if catalog_str.len() != expected_bytes
+            if !is_valid_sha256(expected_sha)
+                || expected_bytes == 0
+                || expected_bytes > MAX_SOURCE_PAYLOAD
+                || catalog_str.len() != expected_bytes
                 || sha256_hex(catalog_str.as_bytes()) != expected_sha
             {
                 return Err("模板包内容与索引哈希不一致".into());
@@ -833,8 +848,18 @@ fn fetch_remote_source(
 
 fn read_local_confined(root_canon: &Path, rel: &str, max: usize) -> Result<String, String> {
     let rel = safe_relative_feed_path(rel)?;
-    let candidate = root_canon.join(rel);
-    let canon = fs::canonicalize(&candidate).map_err(|_| format!("本地目录缺少文件：{rel}"))?;
+    let mut cursor = root_canon.to_path_buf();
+    for segment in rel.split('/') {
+        cursor.push(segment);
+        let meta = fs::symlink_metadata(&cursor).map_err(|_| format!("本地目录缺少文件：{rel}"))?;
+        if meta.file_type().is_symlink() {
+            return Err("拒绝读取模板目录中的符号链接".into());
+        }
+    }
+    if !cursor.is_file() {
+        return Err(format!("本地目录缺少文件：{rel}"));
+    }
+    let canon = fs::canonicalize(&cursor).map_err(|_| format!("本地目录缺少文件：{rel}"))?;
     if !canon.starts_with(root_canon) {
         return Err("拒绝读取模板目录之外的文件".into());
     }
@@ -849,7 +874,7 @@ fn fetch_local_source(config: &TemplateSourceConfig) -> Result<SyncedSourceCache
     }
 
     let index_path = root_canon.join("index.json");
-    if index_path.is_file() {
+    if index_path.exists() {
         let index_raw = read_local_confined(&root_canon, "index.json", MAX_SOURCE_INDEX)?;
         let verified_signature = if let Some(ref pub_key) = config.public_key {
             let sig_raw = read_local_confined(&root_canon, "index.sig", 256)?;
@@ -859,49 +884,10 @@ fn fetch_local_source(config: &TemplateSourceConfig) -> Result<SyncedSourceCache
             false
         };
         let manifest = parse_custom_manifest(&index_raw)?;
-        let mut all_templates = Vec::new();
-        let mut seen_ids = HashSet::new();
-        let mut hasher = Sha256::new();
-        if let Some(packs) = manifest.packs {
-            for pack in packs {
-                let body = read_local_confined(
-                    &root_canon,
-                    &pack.path,
-                    pack.bytes.min(MAX_SOURCE_PAYLOAD),
-                )?;
-                if !is_valid_sha256(&pack.sha256)
-                    || body.len() != pack.bytes
-                    || sha256_hex(body.as_bytes()) != pack.sha256
-                {
-                    return Err(format!("本地分包 {} 校验失败", pack.path));
-                }
-                hasher.update(body.as_bytes());
-                for item in extract_templates_from_document(&body, &config.id, false)? {
-                    let id = item["id"].as_str().unwrap().to_owned();
-                    if !seen_ids.insert(id.clone()) {
-                        return Err(format!("本地目录模板 ID 重复：{id}"));
-                    }
-                    all_templates.push(item);
-                }
-            }
-        } else {
-            let rel = manifest.path.as_deref().ok_or("本地索引缺少 path")?;
-            let expected_sha = manifest.sha256.as_deref().ok_or("本地索引缺少 sha256")?;
-            let expected_bytes = manifest.bytes.ok_or("本地索引缺少 bytes")?;
-            let body =
-                read_local_confined(&root_canon, rel, expected_bytes.min(MAX_SOURCE_PAYLOAD))?;
-            if !is_valid_sha256(expected_sha)
-                || body.len() != expected_bytes
-                || sha256_hex(body.as_bytes()) != expected_sha
-            {
-                return Err("本地模板文件 SHA-256 校验失败".into());
-            }
-            hasher.update(body.as_bytes());
-            all_templates = extract_templates_from_document(&body, &config.id, false)?;
-        }
-        if all_templates.len() != manifest.template_count {
-            return Err("本地模板数量与 index.json 不一致".into());
-        }
+        let (all_templates, final_sha) =
+            load_manifest_templates(&manifest, &config.id, false, |rel, expected_bytes| {
+                read_local_confined(&root_canon, rel, expected_bytes.min(MAX_SOURCE_PAYLOAD))
+            })?;
         let catalog = pack_normalized_catalog(
             &config.id,
             &manifest.version,
@@ -915,7 +901,7 @@ fn fetch_local_source(config: &TemplateSourceConfig) -> Result<SyncedSourceCache
             feed_version: manifest.version,
             revision: manifest.revision,
             notes: manifest.notes,
-            sha256: format!("{:x}", hasher.finalize()),
+            sha256: final_sha,
             etag: None,
             synced_at: now_ms(),
             verified_signature,
@@ -959,12 +945,17 @@ fn fetch_local_source(config: &TemplateSourceConfig) -> Result<SyncedSourceCache
     let mut seen_ids = HashSet::new();
     let mut hasher = Sha256::new();
     let mut skipped_non_templates = 0usize;
+    let mut total_bytes: usize = 0;
     for file in json_files {
         let body = read_limited(&file, MAX_SOURCE_PAYLOAD)?;
         let Ok(items) = extract_templates_from_document(&body, &config.id, false) else {
             skipped_non_templates += 1;
             continue;
         };
+        total_bytes = total_bytes
+            .checked_add(body.len())
+            .filter(|&sum| sum <= MAX_SOURCE_PAYLOAD)
+            .ok_or("本地模板文件夹总体积超过 8 MB 上限")?;
         hasher.update(body.as_bytes());
         for item in items {
             let id = item["id"].as_str().unwrap().to_owned();
@@ -1004,16 +995,23 @@ fn fetch_local_source(config: &TemplateSourceConfig) -> Result<SyncedSourceCache
     })
 }
 
-fn persist_synced_cache(dir: &Path, cache: SyncedSourceCache) -> Result<SyncedSourceCache, String> {
+fn persist_synced_cache(
+    dir: &Path,
+    cache: SyncedSourceCache,
+    is_remote: bool,
+) -> Result<SyncedSourceCache, String> {
+    let bytes = serde_json::to_vec(&cache).map_err(|_| "无法序列化源缓存")?;
+    if bytes.len() > MAX_SOURCE_CACHE {
+        return Err("模板源缓存体积超过 12 MB 上限".into());
+    }
     let cache_dir = source_cache_dir(dir, &cache.source_id);
     let current_path = cache_dir.join("current.json");
-    if let Ok(existing) = read_source_cache(&current_path)
+    if let Ok(existing) = read_source_cache(&current_path, &cache.source_id, is_remote)
         && existing.sha256 != cache.sha256
     {
         let prev_bytes = serde_json::to_vec(&existing).map_err(|_| "无法保存源回退记录")?;
         atomic_write(&cache_dir.join("previous.json"), &prev_bytes)?;
     }
-    let bytes = serde_json::to_vec(&cache).map_err(|_| "无法序列化源缓存")?;
     atomic_write(&current_path, &bytes)?;
     Ok(cache)
 }
@@ -1027,7 +1025,13 @@ fn sync_source_at(dir: &Path, id: &str) -> Result<SourceState, String> {
             .into_iter()
             .find(|item| item.id == id)
             .ok_or("找不到指定的模板源")?;
-        let existing = read_source_cache(&source_cache_dir(dir, id).join("current.json")).ok();
+        let is_remote = cfg.kind == "remote";
+        let existing = read_source_cache(
+            &source_cache_dir(dir, id).join("current.json"),
+            id,
+            is_remote,
+        )
+        .ok();
         (cfg, existing)
     };
 
@@ -1041,14 +1045,28 @@ fn sync_source_at(dir: &Path, id: &str) -> Result<SourceState, String> {
     };
 
     let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
+    let latest_reg = read_registry(dir);
+    let current_cfg = latest_reg
+        .sources
+        .into_iter()
+        .find(|item| item.id == id)
+        .ok_or("模板源在同步期间已被移除")?;
+    if current_cfg.kind != config.kind
+        || current_cfg.url != config.url
+        || current_cfg.public_key != config.public_key
+        || current_cfg.allow_insecure_local != config.allow_insecure_local
+    {
+        return Err("模板源配置在同步期间已变更，请重新同步".into());
+    }
+    let is_remote = current_cfg.kind == "remote";
     if let Some(cache) = fetched {
-        persist_synced_cache(dir, cache)?;
+        persist_synced_cache(dir, cache, is_remote)?;
     } else if let Some(mut existing) = existing_cache {
         existing.synced_at = now_ms();
         let bytes = serde_json::to_vec(&existing).map_err(|_| "无法更新同步时间")?;
         atomic_write(&source_cache_dir(dir, id).join("current.json"), &bytes)?;
     }
-    Ok(source_state(dir, config))
+    Ok(source_state(dir, current_cfg))
 }
 
 fn test_source_config(raw: TemplateSourceConfig) -> Result<SourceTestResult, String> {
@@ -1095,18 +1113,16 @@ fn save_source_at(dir: &Path, raw: TemplateSourceConfig) -> Result<SourcesSnapsh
         return Err("已有同名模板源，请换一个名称".into());
     }
     if let Some(existing) = reg.sources.iter_mut().find(|item| item.id == config.id) {
-        let url_or_key_changed = existing.url != config.url
+        let target_changed = existing.url != config.url
             || existing.kind != config.kind
-            || existing.public_key != config.public_key;
+            || existing.public_key != config.public_key
+            || existing.allow_insecure_local != config.allow_insecure_local;
         *existing = config.clone();
-        if url_or_key_changed {
-            // Clear stale ETag so next sync always validates the new target
-            let current_path = source_cache_dir(dir, &config.id).join("current.json");
-            if let Ok(mut cache) = read_source_cache(&current_path) {
-                cache.etag = None;
-                if let Ok(bytes) = serde_json::to_vec(&cache) {
-                    let _ = atomic_write(&current_path, &bytes);
-                }
+        if target_changed {
+            // Drop stale/unverified caches when source URL, type or signing key changes.
+            let cache_dir = source_cache_dir(dir, &config.id);
+            if cache_dir.exists() {
+                let _ = fs::remove_dir_all(&cache_dir);
             }
         }
     } else {
@@ -1141,8 +1157,9 @@ fn rollback_source_at(dir: &Path, id: &str) -> Result<SourceState, String> {
         .into_iter()
         .find(|item| item.id == id)
         .ok_or("找不到指定的模板源")?;
+    let is_remote = config.kind == "remote";
     let cache_dir = source_cache_dir(dir, id);
-    let previous = read_source_cache(&cache_dir.join("previous.json"))?;
+    let previous = read_source_cache(&cache_dir.join("previous.json"), id, is_remote)?;
     let bytes = serde_json::to_vec(&previous).map_err(|_| "模板源回退失败")?;
     atomic_write(&cache_dir.join("current.json"), &bytes)?;
     Ok(SourceState {
@@ -1235,12 +1252,6 @@ pub(crate) async fn test_template_source(
     tauri::async_runtime::spawn_blocking(move || test_source_config(config))
         .await
         .map_err(|_| "测试模板源连接失败")?
-}
-
-// Keep unused imports clean in case templates.rs helpers are exercised here too
-#[allow(dead_code)]
-fn _check_helpers(v: &Value) -> bool {
-    identifier(v) && short_text(v, 10)
 }
 
 #[cfg(test)]
@@ -1497,5 +1508,129 @@ mod tests {
         assert!(validate_source_id("personal").is_err());
         assert!(validate_source_id("bad/id").is_err());
         assert!(validate_source_id("my-cdn_1").is_ok());
+    }
+
+    #[test]
+    fn direct_json_query_url_and_cache_invalidation_on_edit() {
+        let root = tempfile::tempdir().unwrap();
+        let body = sample_backup_json("query-tpl");
+        let (base, handle) = spawn_http_server(vec![("/templates.json?v=2".into(), body, None)], 1);
+        let cfg = TemplateSourceConfig {
+            id: "query-src".into(),
+            name: "带参数直链".into(),
+            kind: "remote".into(),
+            url: format!("{base}/templates.json?v=2"),
+            public_key: None,
+            enabled: true,
+            allow_insecure_local: true,
+        };
+        save_source_at(root.path(), cfg.clone()).unwrap();
+        let synced = sync_source_at(root.path(), "query-src").unwrap();
+        assert_eq!(synced.current.as_ref().unwrap().template_count, 1);
+        handle.join().unwrap();
+
+        // Changing URL/key must purge stale cache so old templates are not served under new trust config.
+        let mut updated = cfg;
+        updated.url = format!("{base}/other.json");
+        let snap = save_source_at(root.path(), updated).unwrap();
+        let state = snap
+            .sources
+            .iter()
+            .find(|s| s.config.id == "query-src")
+            .unwrap();
+        assert!(state.current.is_none());
+    }
+
+    #[test]
+    fn tampered_disk_cache_and_bad_local_cover_are_rejected() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let mut bad_doc: Value = serde_json::from_str(&sample_backup_json("bad-cover")).unwrap();
+        bad_doc["templates"][0]["cover"] = Value::String("/bad cover name.jpg".into());
+        fs::write(
+            folder.path().join("bad.json"),
+            serde_json::to_string(&bad_doc).unwrap(),
+        )
+        .unwrap();
+        let cfg = TemplateSourceConfig {
+            id: "bad-local".into(),
+            name: "错误封面目录".into(),
+            kind: "local".into(),
+            url: folder.path().to_string_lossy().into(),
+            public_key: None,
+            enabled: true,
+            allow_insecure_local: false,
+        };
+        assert!(test_source_config(cfg).is_err());
+
+        // Write valid source, then tamper sourceId in current.json on disk
+        let good_folder = tempfile::tempdir().unwrap();
+        fs::write(
+            good_folder.path().join("ok.json"),
+            sample_backup_json("ok-tpl"),
+        )
+        .unwrap();
+        let good_cfg = TemplateSourceConfig {
+            id: "tamper-test".into(),
+            name: "防篡改缓存".into(),
+            kind: "local".into(),
+            url: good_folder.path().to_string_lossy().into(),
+            public_key: None,
+            enabled: true,
+            allow_insecure_local: false,
+        };
+        save_source_at(root.path(), good_cfg).unwrap();
+        sync_source_at(root.path(), "tamper-test").unwrap();
+        let cache_path = source_cache_dir(root.path(), "tamper-test").join("current.json");
+        let mut cache_json: Value =
+            serde_json::from_str(&fs::read_to_string(&cache_path).unwrap()).unwrap();
+        cache_json["sourceId"] = Value::String("other-source".into());
+        fs::write(&cache_path, serde_json::to_vec(&cache_json).unwrap()).unwrap();
+        let snap = snapshot_at(root.path());
+        let state = snap
+            .sources
+            .iter()
+            .find(|s| s.config.id == "tamper-test")
+            .unwrap();
+        assert!(state.current.is_none());
+        assert!(state.issue.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_feed_rejects_symlink_inside_root() {
+        let folder = tempfile::tempdir().unwrap();
+        let payload = sample_backup_json("sym-tpl");
+        fs::write(folder.path().join("real.json"), &payload).unwrap();
+        std::os::unix::fs::symlink(
+            folder.path().join("real.json"),
+            folder.path().join("link.json"),
+        )
+        .unwrap();
+        let index = serde_json::to_string_pretty(&json!({
+            "format": "yingkuang-template-feed",
+            "schemaVersion": 2,
+            "revision": 1,
+            "version": "2026.12.2",
+            "minAppVersion": "0.6.0-beta.1",
+            "path": "link.json",
+            "sha256": sha256_hex(payload.as_bytes()),
+            "bytes": payload.len(),
+            "templateCount": 1,
+            "notes": ""
+        }))
+        .unwrap();
+        fs::write(folder.path().join("index.json"), index).unwrap();
+        let cfg = TemplateSourceConfig {
+            id: "sym-local".into(),
+            name: "符号链接拒绝测试".into(),
+            kind: "local".into(),
+            url: folder.path().to_string_lossy().into(),
+            public_key: None,
+            enabled: true,
+            allow_insecure_local: false,
+        };
+        let err = test_source_config(cfg).unwrap_err();
+        assert!(err.contains("符号链接"));
     }
 }

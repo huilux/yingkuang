@@ -3,6 +3,7 @@ import { listen, TauriEvent } from "@tauri-apps/api/event";
 
 type PhotoDropOptions = {
   native: boolean;
+  paused?: boolean;
   blockedReason: string;
   onPaths: (paths: string[]) => void;
   onFiles: (files: File[]) => void;
@@ -20,6 +21,7 @@ export function usePhotoDrop(options: PhotoDropOptions): boolean {
     const reset = () => setDragging(false);
     const accept = () => {
       reset();
+      if (latest.current.paused) return false;
       if (latest.current.blockedReason) {
         latest.current.onMessage(latest.current.blockedReason);
         return false;
@@ -36,7 +38,7 @@ export function usePhotoDrop(options: PhotoDropOptions): boolean {
         if (cancelled) unlisten(); else disposers.push(unlisten);
       };
       void Promise.all([
-        register(TauriEvent.DRAG_ENTER, () => setDragging(true)),
+        register(TauriEvent.DRAG_ENTER, () => { if (!latest.current.paused) setDragging(true); }),
         register(TauriEvent.DRAG_LEAVE, reset),
         register(TauriEvent.DRAG_DROP, paths => { if (accept()) latest.current.onPaths(paths); }),
       ]).catch(error => {
@@ -46,13 +48,13 @@ export function usePhotoDrop(options: PhotoDropOptions): boolean {
       let depth = 0;
       const isFileDrag = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
       const enter = (event: DragEvent) => {
-        if (!isFileDrag(event)) return;
+        if (latest.current.paused || !isFileDrag(event)) return;
         event.preventDefault();
         depth++;
         setDragging(true);
       };
       const over = (event: DragEvent) => {
-        if (!isFileDrag(event)) return;
+        if (latest.current.paused || !isFileDrag(event)) return;
         event.preventDefault();
         if (event.dataTransfer) event.dataTransfer.dropEffect = latest.current.blockedReason ? "none" : "copy";
       };
@@ -61,7 +63,7 @@ export function usePhotoDrop(options: PhotoDropOptions): boolean {
         if (!depth) reset();
       };
       const drop = (event: DragEvent) => {
-        if (!isFileDrag(event)) return;
+        if (latest.current.paused || !isFileDrag(event)) return;
         // Prevent the webview from navigating to the dropped image.
         event.preventDefault();
         depth = 0;

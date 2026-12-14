@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { Modal } from "./Modal";
 import {
   ArrowCounterClockwise,
   ArrowLeft,
@@ -662,7 +663,7 @@ export function TemplateSourcesPanel({
       </div>
 
       {pendingDelete && (
-        <div className="template-confirm">
+        <Modal className="template-confirm" onClose={() => setPendingDelete(null)}>
           <div role="alertdialog" aria-modal="true" aria-labelledby="source-delete-title">
             <strong id="source-delete-title">移除模板源“{pendingDelete.config.name}”？</strong>
             <p>移除后会清理该源的本机缓存；已套用到照片的排版内容保持不变。</p>
@@ -682,6 +683,7 @@ export function TemplateSourcesPanel({
               <button
                 className="button secondary"
                 type="button"
+                data-modal-initial
                 onClick={() => setPendingDelete(null)}
               >
                 取消
@@ -695,7 +697,7 @@ export function TemplateSourcesPanel({
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

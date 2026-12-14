@@ -195,6 +195,47 @@ pub(crate) fn validate_optional_metadata(template: &Value) -> Result<(), String>
     Ok(())
 }
 
+pub(crate) fn is_loopback_http(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("http://localhost:")
+        || lower.starts_with("http://localhost/")
+        || lower == "http://localhost"
+        || lower.starts_with("http://127.0.0.1:")
+        || lower.starts_with("http://127.0.0.1/")
+        || lower == "http://127.0.0.1"
+}
+
+fn is_valid_local_cover(cover: &str) -> bool {
+    if cover.len() > 2_000_000 {
+        return false;
+    }
+    if let Some(rest) = cover.strip_prefix('/') {
+        let Some((stem, ext)) = rest.rsplit_once('.') else {
+            return false;
+        };
+        return !stem.is_empty()
+            && !stem.starts_with('/')
+            && !stem.contains("//")
+            && stem
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"/_-".contains(&c))
+            && matches!(ext, "jpg" | "jpeg" | "png" | "webp");
+    }
+    for prefix in [
+        "data:image/jpeg;base64,",
+        "data:image/png;base64,",
+        "data:image/webp;base64,",
+    ] {
+        if let Some(payload) = cover.strip_prefix(prefix) {
+            return !payload.is_empty()
+                && payload
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c));
+        }
+    }
+    false
+}
+
 pub(crate) fn validate_template_entry(
     template: &Value,
     require_builtin: bool,
@@ -204,19 +245,7 @@ pub(crate) fn validate_template_entry(
     let cover_ok = if require_demo_cover {
         template["cover"] == "/demo.jpg"
     } else {
-        template["cover"].as_str().is_some_and(|c| {
-            c.len() <= 2_000_000
-                && (c == "/demo.jpg"
-                    || (c.starts_with('/')
-                        && !c.contains("..")
-                        && (c.ends_with(".jpg")
-                            || c.ends_with(".jpeg")
-                            || c.ends_with(".png")
-                            || c.ends_with(".webp")))
-                    || c.starts_with("data:image/jpeg;base64,")
-                    || c.starts_with("data:image/png;base64,")
-                    || c.starts_with("data:image/webp;base64,"))
-        })
+        template["cover"].as_str().is_some_and(is_valid_local_cover)
     };
     if !identifier(&template["id"])
         || !short_text(&template["name"], 120)
@@ -594,8 +623,11 @@ pub(crate) fn template_http_client_with_options(
         if attempt.previous().len() >= 3 {
             return attempt.error("重定向次数过多");
         }
-        if https_only && attempt.url().scheme() != "https" {
-            return attempt.error("拒绝降级到非 HTTPS 地址");
+        let target = attempt.url();
+        let allowed_scheme =
+            target.scheme() == "https" || (!https_only && is_loopback_http(target.as_str()));
+        if !allowed_scheme {
+            return attempt.error("拒绝重定向到不受信任的非 HTTPS 地址");
         }
         attempt.follow()
     });

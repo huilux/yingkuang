@@ -243,15 +243,29 @@ function navigateTemplates(event: KeyboardEvent<HTMLDivElement>) {
   cards[Math.max(0, Math.min(cards.length - 1, index + delta[event.key]))].focus();
 }
 
+const emptySources: readonly SourceState[] = [];
+
 export function TemplateBrowser(props: TemplateProps) {
-  const { source, rows } = props.view;
+  const { source: rawSource, rows } = props.view;
   const list = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<TemplateCategory | "all">("all");
 
-  const sourceList = props.sources ?? [];
+  const sourceList = props.sources ?? emptySources;
+  const source = useMemo(() => {
+    if (rawSource.startsWith("source:")) {
+      const sourceId = rawSource.slice("source:".length);
+      if (!sourceList.some((item) => item.config.enabled && item.config.id === sourceId)) {
+        return "all" as const;
+      }
+    }
+    return rawSource;
+  }, [rawSource, sourceList]);
+  useEffect(() => {
+    if (source !== rawSource) props.onView({ ...props.view, source });
+  }, [source, rawSource, props.view, props.onView]);
   const sourceNames = useMemo(
     () => Object.fromEntries(sourceList.map((item) => [item.config.id, item.config.name])),
     [sourceList],
@@ -484,7 +498,9 @@ export function TemplateBrowser(props: TemplateProps) {
                   ? "没有匹配的模板。"
                   : source === "favorites"
                     ? "还没有收藏模板，点模板左上角星标即可收藏。"
-                    : "还没有个人模板。调整好照片后，点「另存为模板」。"}
+                    : source.startsWith("source:")
+                      ? "该外部模板源尚未同步或暂无模板，请在「模板库 → 模板源管理」中同步。"
+                      : "还没有个人模板。调整好照片后，点「另存为模板」。"}
               </p>
               {filterActive && (
                 <button

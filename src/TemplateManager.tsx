@@ -11,6 +11,7 @@ import {
   type DragEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, TauriEvent } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   ArrowCounterClockwise,
@@ -41,7 +42,7 @@ import {
 } from "@phosphor-icons/react";
 import { Modal } from "./Modal";
 import { TemplatePreview, TemplatePreviewRetry, TemplatePreviewScope } from "./TemplatePreview";
-import { builtInTemplateChanges, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
+import { builtInDefaultTemplateId, builtInTemplateChanges, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import type { TemplateUpdates } from "./use-template-updates";
 import type { OverrideBases } from "./template-library";
 import { diffTemplates, type TemplateChange } from "./template-diff";
@@ -117,6 +118,49 @@ type Props = {
 };
 
 const isNative = "__TAURI_INTERNALS__" in window;
+
+function InlineRenameField({
+  inputRef,
+  value,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  value: string;
+  onChange: (next: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="template-rename" onClick={(event) => event.stopPropagation()}>
+      <input
+        ref={inputRef}
+        className="text-input"
+        aria-label="模板名称"
+        maxLength={maxTemplateNameLength}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) onCommit();
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+      />
+      <button className="icon-button" type="button" aria-label="保存名称" onClick={onCommit}>
+        <FloppyDisk />
+      </button>
+    </div>
+  );
+}
 
 function TemplateChanges({
   changes,
@@ -283,11 +327,20 @@ export function TemplateManager({
     return map;
   }, [templates, officialCatalog, overrideBases]);
 
+  const localTemplates = useMemo(() => templates.filter((item) => !item.sourceId), [templates]);
   const sourceList = sources?.sources ?? [];
   const sourceNamesMap = useMemo(
     () => Object.fromEntries(sourceList.map((item) => [item.config.id, item.config.name])),
     [sourceList],
   );
+
+  useEffect(() => {
+    if (!filter.startsWith("source:")) return;
+    const activeId = filter.slice("source:".length);
+    if (!sourceList.some((item) => item.config.enabled && item.config.id === activeId)) {
+      setFilter("all");
+    }
+  }, [filter, sourceList]);
 
   const scopeCounts = useMemo(() => {
     let official = 0;
@@ -396,6 +449,44 @@ export function TemplateManager({
     };
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
+
+  useEffect(() => {
+    if (!isNative) return;
+    let cancelled = false;
+    const disposers: Array<() => void> = [];
+    const register = async (name: string, handler: (paths: string[]) => void) => {
+      const unlisten = await listen<{ paths?: string[] }>(name, (event) => {
+        if (!cancelled) handler(event.payload?.paths ?? []);
+      });
+      if (cancelled) unlisten();
+      else disposers.push(unlisten);
+    };
+    void Promise.all([
+      register(TauriEvent.DRAG_ENTER, () => setDraggingFile(true)),
+      register(TauriEvent.DRAG_LEAVE, () => setDraggingFile(false)),
+      register(TauriEvent.DRAG_DROP, (paths) => {
+        setDraggingFile(false);
+        const jsonPath = paths.find((item) => item.toLocaleLowerCase().endsWith(".json"));
+        if (!jsonPath) {
+          setError("请拖入 .json 格式的映框模板文件");
+          return;
+        }
+        void invoke<string>("read_template_backup", { path: jsonPath })
+          .then((text) => {
+            if (!cancelled) receiveBackup(text);
+          })
+          .catch((cause) => {
+            if (!cancelled) setError(`读取备份失败：${String(cause)}`);
+          });
+      }),
+    ]).catch(() => {
+      // Ignore native drag listener errors under minimal test harnesses
+    });
+    return () => {
+      cancelled = true;
+      disposers.forEach((dispose) => dispose());
+    };
   }, []);
 
   function flashNotice(text: string) {
@@ -519,11 +610,21 @@ export function TemplateManager({
   async function exportBackup() {
     setError("");
     try {
+      const backupDefaultId = localTemplates.some((item) => item.id === defaultTemplateId)
+        ? defaultTemplateId
+        : builtInDefaultTemplateId(officialCatalog);
       const saved = await saveJson(
-        serializeTemplateBackup(templates, defaultTemplateId),
+        serializeTemplateBackup(localTemplates, backupDefaultId),
         `映框-模板备份-${new Date().toISOString().slice(0, 10)}.json`,
       );
-      if (saved) flashNotice(`已导出 ${templates.length} 个模板的完整备份`);
+      if (saved) {
+        const hasExternal = templates.length > localTemplates.length;
+        flashNotice(
+          hasExternal
+            ? `已导出 ${localTemplates.length} 个本机模板备份（外部源模板通过订阅同步，未包含在备份中）`
+            : `已导出 ${localTemplates.length} 个模板的完整备份`,
+        );
+      }
     } catch (cause) {
       setError(`备份失败：${String(cause)}`);
     }
@@ -542,7 +643,7 @@ export function TemplateManager({
 
   function commitRename(template: TemplateRecord) {
     const name = editingName.trim();
-    const issue = templateNameError(name, templates, template.id);
+    const issue = templateNameError(name, localTemplates, template.id);
     if (issue) {
       setError(issue);
       return;
@@ -587,7 +688,7 @@ export function TemplateManager({
   function applyImport() {
     if (!backup) return;
     const decisions: ImportDecision[] = backup.templates.map((template, index) => {
-      const conflict = findTemplateConflict(templates, template);
+      const conflict = findTemplateConflict(localTemplates, template);
       return { template, conflictId: conflict?.id, choice: conflict ? (choices[index] as ImportChoice) : "copy" };
     });
     if (decisions.some((decision) => !decision.choice)) {
@@ -603,7 +704,7 @@ export function TemplateManager({
     if (!backup) return;
     const next: Record<number, ImportChoice> = {};
     backup.templates.forEach((template, index) => {
-      if (findTemplateConflict(templates, template)) next[index] = choice;
+      if (findTemplateConflict(localTemplates, template)) next[index] = choice;
     });
     setChoices((current) => ({ ...current, ...next }));
     setError("");
@@ -612,6 +713,7 @@ export function TemplateManager({
   function handleDragEnter(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
+    event.stopPropagation();
     dragDepth.current++;
     setDraggingFile(true);
   }
@@ -619,17 +721,20 @@ export function TemplateManager({
   function handleDragOver(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
+    event.stopPropagation();
   }
 
   function handleDragLeave(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
+    event.stopPropagation();
     dragDepth.current = Math.max(0, dragDepth.current - 1);
     if (dragDepth.current === 0) setDraggingFile(false);
   }
 
   function handleDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
+    event.stopPropagation();
     dragDepth.current = 0;
     setDraggingFile(false);
     const file = Array.from(event.dataTransfer.files).find((item) =>
@@ -643,10 +748,12 @@ export function TemplateManager({
   }
 
   const backupConflicts = useMemo(
-    () => (backup ? backup.templates.filter((template) => !!findTemplateConflict(templates, template)).length : 0),
-    [backup, templates],
+    () => (backup ? backup.templates.filter((template) => !!findTemplateConflict(localTemplates, template)).length : 0),
+    [backup, localTemplates],
   );
-  const unresolved = backup?.templates.some((template, index) => findTemplateConflict(templates, template) && !choices[index]);
+  const unresolved = backup?.templates.some(
+    (template, index) => findTemplateConflict(localTemplates, template) && !choices[index],
+  );
   const defaultName = templates.find((template) => template.id === defaultTemplateId)?.name;
   const viewMode: TemplateManagerView = effectivePrefs.managerView;
   const hasActiveFilter = filter !== "all" || categoryFilter !== "all" || query.trim().length > 0;
@@ -914,7 +1021,7 @@ export function TemplateManager({
               <div className="template-import-body" ref={library} data-preview-scroll>
                 <div className="template-import-list">
                   {backup.templates.map((template, index) => {
-                    const conflict = findTemplateConflict(templates, template);
+                    const conflict = findTemplateConflict(localTemplates, template);
                     return (
                       <div className="template-import-row" key={`${template.id}-${index}`}>
                         <TemplatePreview template={template} photo={photo} defer={backup.templates.length > 12} />
@@ -1231,42 +1338,19 @@ export function TemplateManager({
                               <div className="template-card-footer">
                                 <div className="template-card-title-row">
                                   {isEditing ? (
-                                    <div className="template-rename">
-                                      <input
-                                        ref={renameInput}
-                                        className="text-input"
-                                        aria-label="模板名称"
-                                        maxLength={maxTemplateNameLength}
-                                        value={editingName}
-                                        onChange={(event) => setEditingName(event.currentTarget.value)}
-                                        onKeyDown={(event) => {
-                                          if (event.nativeEvent.isComposing) return;
-                                          if (event.key === "Enter") {
-                                            event.preventDefault();
-                                            event.stopPropagation();
-                                            if (!event.repeat) commitRename(template);
-                                          }
-                                          if (event.key === "Escape") {
-                                            event.preventDefault();
-                                            event.stopPropagation();
-                                            setEditingId("");
-                                          }
-                                        }}
-                                      />
-                                      <button
-                                        className="icon-button"
-                                        type="button"
-                                        aria-label="保存名称"
-                                        onClick={() => commitRename(template)}
-                                      >
-                                        <FloppyDisk />
-                                      </button>
-                                    </div>
+                                    <InlineRenameField
+                                      inputRef={renameInput}
+                                      value={editingName}
+                                      onChange={setEditingName}
+                                      onCommit={() => commitRename(template)}
+                                      onCancel={() => setEditingId("")}
+                                    />
                                   ) : (
                                     <>
                                       <button
                                         type="button"
                                         className="template-card template-card-select-btn"
+                                        aria-pressed={isSelected}
                                         onClick={() => setSelectedId(template.id)}
                                         onDoubleClick={() => {
                                           if (photo && onApply) {
@@ -1349,40 +1433,29 @@ export function TemplateManager({
                             </div>
                             <div className="template-manager-copy">
                               {isEditing ? (
-                                <div className="template-rename" onClick={(event) => event.stopPropagation()}>
-                                  <input
-                                    ref={renameInput}
-                                    className="text-input"
-                                    aria-label="模板名称"
-                                    maxLength={maxTemplateNameLength}
-                                    value={editingName}
-                                    onChange={(event) => setEditingName(event.currentTarget.value)}
-                                    onKeyDown={(event) => {
-                                      if (event.nativeEvent.isComposing) return;
-                                      if (event.key === "Enter") {
-                                        event.preventDefault();
-                                        event.stopPropagation();
-                                        if (!event.repeat) commitRename(template);
-                                      }
-                                      if (event.key === "Escape") {
-                                        event.preventDefault();
-                                        event.stopPropagation();
-                                        setEditingId("");
-                                      }
-                                    }}
-                                  />
-                                  <button
-                                    className="icon-button"
-                                    type="button"
-                                    aria-label="保存名称"
-                                    onClick={() => commitRename(template)}
-                                  >
-                                    <FloppyDisk />
-                                  </button>
-                                </div>
+                                <InlineRenameField
+                                  inputRef={renameInput}
+                                  value={editingName}
+                                  onChange={setEditingName}
+                                  onCommit={() => commitRename(template)}
+                                  onCancel={() => setEditingId("")}
+                                />
                               ) : (
                                 <div className="template-list-title">
-                                  <strong>{template.name}</strong>
+                                  <button
+                                    type="button"
+                                    className="template-list-select-btn"
+                                    aria-pressed={isSelected}
+                                    onClick={() => setSelectedId(template.id)}
+                                    onDoubleClick={() => {
+                                      if (photo && onApply) {
+                                        onApply(template);
+                                        onClose();
+                                      }
+                                    }}
+                                  >
+                                    {template.name}
+                                  </button>
                                   {isDefault && <span className="template-inline-pill">默认</span>}
                                   {upstream.length > 0 && <span className="template-inline-pill">有新版</span>}
                                   {template.builtIn && (changes.length > 0 || overrideBases[template.id]) && (
@@ -1750,7 +1823,7 @@ export function TemplateManager({
                           {selectedTemplate.tags.map((tag) => (
                             <span key={tag} className="template-tag-editable">
                               <span>{tag}</span>
-                              {onUpdateMeta && (
+                              {onUpdateMeta && !selectedTemplate.sourceId && (
                                 <button
                                   type="button"
                                   aria-label={`移除标签 ${tag}`}

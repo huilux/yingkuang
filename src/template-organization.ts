@@ -324,6 +324,8 @@ function syntheticBackdropDataUrl(kind: "dark", landscape: boolean): string {
   return url;
 }
 
+const sampleAssetCache = new Map<string, PhotoAsset>();
+
 /** Build a clean PhotoAsset for the inspector preview stage without mutating any workspace photo. */
 export function buildInspectorPreviewPhoto(
   mode: PreviewSampleMode,
@@ -359,10 +361,17 @@ export function buildInspectorPreviewPhoto(
     };
   }
 
+  const profileKey = activePhoto?.profile
+    ? `${activePhoto.profile.name}|${activePhoto.profile.copyright}|${activePhoto.profile.signatureDataUrl?.slice(-16) ?? ""}`
+    : "";
+  const cacheKey = `${mode}:${desiredLandscape ? "l" : "p"}:${profileKey}`;
+  const cached = sampleAssetCache.get(cacheKey);
+  if (cached) return cached;
+
   const width = desiredLandscape ? 1500 : 1000;
   const height = desiredLandscape ? 1000 : 1500;
   const thumbnailDataUrl = mode === "dark" ? syntheticBackdropDataUrl("dark", desiredLandscape) : "/demo.jpg";
-  return {
+  const asset: PhotoAsset = {
     id: `preview-sample-${mode}-${desiredLandscape ? "l" : "p"}`,
     path: "",
     fileName: mode === "no-exif" ? "NO_EXIF.JPG" : mode === "dark" ? "NIGHT_SAMPLE.JPG" : "SAMPLE.JPG",
@@ -373,4 +382,7 @@ export function buildInspectorPreviewPhoto(
     metadata: mode === "no-exif" ? {} : sampleMetadata,
     profile: activePhoto?.profile,
   };
+  if (sampleAssetCache.size >= 24) sampleAssetCache.delete(sampleAssetCache.keys().next().value!);
+  sampleAssetCache.set(cacheKey, asset);
+  return asset;
 }
