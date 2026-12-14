@@ -63,7 +63,10 @@ export function FrameInspector({
   );
   const [photoPalette, setPhotoPalette] = useState<string[]>([]);
   useEffect(() => {
-    if (frame.type !== "solid" || !photo.thumbnailDataUrl) return;
+    if (frame.type !== "solid" || !photo.thumbnailDataUrl) {
+      setPhotoPalette([]);
+      return;
+    }
     let active = true;
     void extractPhotoPalette(photo, 4).then((colors) => {
       if (active) setPhotoPalette(colors);
@@ -300,6 +303,7 @@ export function FrameInspector({
                   if (!draft.frame.photoBorderColor) draft.frame.photoBorderColor = "#FFFFFF";
                 } else {
                   delete draft.frame.photoBorderWidth;
+                  delete draft.frame.photoBorderColor;
                 }
               }, false);
             }}

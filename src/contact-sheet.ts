@@ -102,6 +102,8 @@ export function contactSheetDocument(source: EditorDocument, useTemplate = true)
     ...document.frame,
     type: "solid",
     canvasRatio: undefined,
+    photoBorderWidth: undefined,
+    photoBorderColor: undefined,
     paddingX: 0,
     paddingY: 0,
     radius: 0,

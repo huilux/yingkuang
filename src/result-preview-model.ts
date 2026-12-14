@@ -4,6 +4,8 @@ export function originalPreviewDocument(document: EditorDocument): EditorDocumen
   const result=structuredClone(document);
   Object.assign(result.frame,{type:"solid",color:"#000000",paddingX:0,paddingY:0,radius:0,shadow:0});
   delete result.frame.canvasRatio;
+  delete result.frame.photoBorderWidth;
+  delete result.frame.photoBorderColor;
   for(const region of Object.values(result.regions)){region.enabled=false;region.extra=0;}
   result.layers=[];delete result.distributions;delete result.alignments;
   return result;

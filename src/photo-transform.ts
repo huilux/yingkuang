@@ -1,4 +1,4 @@
-import { rotationDimensions } from "./photo-crop";
+import { rotationDimensions } from "./photo-crop.ts";
 
 type Bitmap = (HTMLImageElement | HTMLCanvasElement);
 

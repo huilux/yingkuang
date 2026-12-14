@@ -119,8 +119,13 @@ export function mergeTemplatesWithSources(
   localTemplates: readonly TemplateRecord[],
   sources: readonly SourceState[],
 ): TemplateRecord[] {
-  const seen = new Set(localTemplates.map((item) => item.id));
-  const merged: TemplateRecord[] = [...localTemplates];
+  const seen = new Set<string>();
+  const merged: TemplateRecord[] = [];
+  for (const template of localTemplates) {
+    if (seen.has(template.id)) continue;
+    seen.add(template.id);
+    merged.push(template);
+  }
   for (const state of sources) {
     if (!state.config.enabled) continue;
     for (const template of unpackSourceTemplates(state)) {

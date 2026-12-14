@@ -20,8 +20,16 @@ export function applyTemplateMode(
   if (mode === "full") return incoming;
   const base = cloneDocument(current);
   if (mode === "frame") {
+    const previousRegions = base.regions;
     base.frame = incoming.frame;
     base.regions = incoming.regions;
+    // Keep any margin region enabled if the user's preserved visible layers live there.
+    for (const regionId of ["top", "bottom", "left", "right"] as const) {
+      const needed = base.layers.some((layer) => layer.visible && layer.region === regionId);
+      if (needed && !base.regions[regionId].enabled && previousRegions[regionId].enabled) {
+        base.regions[regionId] = structuredClone(previousRegions[regionId]);
+      }
+    }
     return base;
   }
   // mode === "layers": keep user's frame aesthetics, replace layers & rules,
@@ -80,7 +88,7 @@ export function deriveOppositeOrientationLayout(
         p.gap = Math.round(clamp(p.gap * scale, 0, 60));
       }
     }
-    if (layer.textOptions?.maxWidth !== undefined) {
+    if (layer.textOptions?.maxWidth !== undefined && layer.textOptions.maxWidth > 0) {
       if (toPortrait && layer.textOptions.maxWidth > 76) {
         layer.textOptions.maxWidth = round2(clamp(layer.textOptions.maxWidth * 0.85, 20, 92));
       } else if (!toPortrait && layer.textOptions.maxWidth < 75) {

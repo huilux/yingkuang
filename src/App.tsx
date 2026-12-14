@@ -102,7 +102,7 @@ import type { UiPreferences } from "./ui-preferences";
 import { builtInDefaultTemplateId, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import {useTemplateUpdates} from "./use-template-updates";
 import { useTemplateSources } from "./use-template-sources";
-import { mergeTemplatesWithSources } from "./template-sources";
+import { CURATED_SOURCE_ID, mergeTemplatesWithSources } from "./template-sources";
 import type { EditorCanvasHandle } from "./EditorCanvas";
 import { LayerInspector, type LayerView } from "./LayerInspector";
 import { SliderRow, Segmented } from "./EditorControls";
@@ -282,15 +282,15 @@ function App() {
   const [templates, setTemplates] = useState<TemplateRecord[]>(initialLibrary.templates);
   const [officialCatalog,setOfficialCatalog] = useState(initialLibrary.catalog);
   const [overrideBases,setOverrideBases] = useState(initialLibrary.overrideBases);
+  const curatedList = useMemo(() => curatedTemplates(), []);
   const [initialStoredDefault] = useState<string | null>(() => {
     try { return localStorage.getItem(defaultTemplateKey); } catch { return null; }
   });
-  const [defaultTemplateId, setDefaultTemplateId] = useState(() => readDefaultTemplateId(initialLibrary.templates,initialLibrary.catalog,initialLibrary.referenceMap));
+  const [defaultTemplateId, setDefaultTemplateId] = useState(() => readDefaultTemplateId([...initialLibrary.templates, ...curatedList],initialLibrary.catalog,initialLibrary.referenceMap));
   const templateReferences=useRef(initialLibrary.referenceMigrations);
   const defaultTemplateRef=useRef(defaultTemplateId);defaultTemplateRef.current=defaultTemplateId;
   const localTemplatesRef=useRef(templates);localTemplatesRef.current=templates;
   const templateSources = useTemplateSources();
-  const curatedList = useMemo(() => curatedTemplates(), []);
   const allTemplates = useMemo(
     () => mergeTemplatesWithSources([...templates, ...curatedList], templateSources.sources),
     [templates, curatedList, templateSources.sources],
@@ -449,7 +449,7 @@ function App() {
     // Persist the baseline and edits as one snapshot before changing the UI.
     localStorage.setItem(templatesKey,serializeUserTemplates(result.templates,catalog,result.overrideBases,persistedDefault,references));
     templateReferences.current=references;
-    defaultTemplateRef.current=nextDefault;templatesRef.current=mergeTemplatesWithSources(result.templates, templateSources.sources);
+    defaultTemplateRef.current=nextDefault;templatesRef.current=mergeTemplatesWithSources([...result.templates, ...curatedList], templateSources.sources);
     setTemplates(result.templates);setOfficialCatalog(catalog);setOverrideBases(result.overrideBases);
     if(nextDefault!==defaultTemplateId)setDefaultTemplateId(nextDefault);
     if(Object.keys(result.idMap).length) {
@@ -1306,12 +1306,14 @@ function App() {
     commitTransaction();
     const base = currentDocument.current ?? activeDocument;
     const nextDoc = applyTemplateMode(base, template, activePhoto, mode);
-    if (sameLayoutValue(base, nextDoc)) {
+    if (sameLayoutValue(resolveBrowserLayout(base, activePhoto), resolveBrowserLayout(nextDoc, activePhoto))) {
       setMessage(`当前照片的${mode === "frame" ? "相框" : "水印"}已与“${template.name}”一致`);
       return;
     }
     pushHistory(captureHistory([activeId]));
     preparePhotoEdit(appShell.current);
+    setCaptionDraft(null);
+    setEditingGroupId(undefined);
     currentDocument.current = nextDoc;
     setSelectedLayerIds([]);
     setDocuments((current) => ({ ...current, [activeId]: nextDoc }));
@@ -1417,7 +1419,11 @@ function App() {
   function updateCurrentTemplate() {
     if (!activePhoto || !activeDocument) return;
     if (activeTemplateRecord?.sourceId) {
-      setMessage("外部源模板为只读，请使用「另存为模板」保存你的修改");
+      setMessage(
+        activeTemplateRecord.sourceId === CURATED_SOURCE_ID
+          ? "内置精选模板为只读，请使用「另存为模板」保存你的修改"
+          : "外部源模板为只读，请使用「另存为模板」保存你的修改",
+      );
       return;
     }
     const orientation = photoOrientation(activePhoto);
@@ -1552,7 +1558,7 @@ function App() {
   }
 
   function restoreTemplates(decisions: ImportDecision[], backupDefaultId: string, restoreDefault: boolean) {
-    const result = importTemplates(templates, decisions);
+    const result = importTemplates(templates, decisions, new Set(curatedList.map((item) => item.id)));
     setTemplates(result.templates);
     if (restoreDefault && result.idMap[backupDefaultId]) setDefaultTemplateId(result.idMap[backupDefaultId]);
     setMessage(`已导入 ${result.imported} 个模板`);

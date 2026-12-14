@@ -1561,13 +1561,21 @@ fn draw_layers_with_palette(
             } else {
                 let total_chars: usize = runs.iter().map(|(t, _)| t.chars().count()).sum();
                 let mut seen_chars = 0usize;
+                let probe_height = base_px.ceil() as u32 + padding * 2;
                 for ((text, index), (run_scale, _)) in runs.iter().zip(sizes) {
                     let face = &faces[*index];
                     let full_advance = text_advance(face, run_scale, text);
-                    let mut probe_image = RgbaImage::new(
-                        full_advance.ceil() as u32 + 1 + padding * 2,
-                        base_px.ceil() as u32 + padding * 2,
-                    );
+                    let probe_width = full_advance.ceil() as u32 + 1 + padding * 2;
+                    if probe_width > 30_000
+                        || probe_height > 30_000
+                        || u64::from(probe_width) * u64::from(probe_height) > MAX_TEXT_PIXELS
+                    {
+                        return Err(format!(
+                            "文字图层“{}”尺寸过大，请缩小字号或内容",
+                            layer.name
+                        ));
+                    }
+                    let mut probe_image = RgbaImage::new(probe_width, probe_height);
                     draw_text_mut(
                         &mut probe_image,
                         color,
@@ -1583,10 +1591,8 @@ fn draw_layers_with_palette(
                         let ch_str = ch.encode_utf8(&mut buf);
                         let ch_advance = text_advance(face, run_scale, ch_str);
                         if let Some(middle) = run_middle {
-                            let mut ch_image = RgbaImage::new(
-                                ch_advance.ceil() as u32 + 1 + padding * 2,
-                                base_px.ceil() as u32 + padding * 2,
-                            );
+                            let ch_width = ch_advance.ceil() as u32 + 1 + padding * 2;
+                            let mut ch_image = RgbaImage::new(ch_width, probe_height);
                             draw_text_mut(
                                 &mut ch_image,
                                 color,
@@ -1599,11 +1605,6 @@ fn draw_layers_with_palette(
                             let top = (padding as f32 + (line_index as f32 + 0.5) * line_step
                                 - middle)
                                 .round() as i64;
-                            if opacity < 1.0 {
-                                for pixel in ch_image.pixels_mut() {
-                                    pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
-                                }
-                            }
                             imageops::overlay(
                                 &mut text_image,
                                 &ch_image,
@@ -1618,6 +1619,11 @@ fn draw_layers_with_palette(
                         }
                     }
                 }
+            }
+        }
+        if has_tracking && opacity < 1.0 {
+            for pixel in text_image.pixels_mut() {
+                pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
             }
         }
         let text_image = match layer.rotation {
@@ -6203,7 +6209,7 @@ mod tests {
         };
 
         let render_ids = [
-            "curated-minimal-leica-bar",
+            "curated-minimal-classic-bar",
             "curated-film-35mm-contact",
             "curated-editorial-jp-vertical",
             "curated-editorial-pantone-card",

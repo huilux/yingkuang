@@ -1,4 +1,5 @@
 import { bitmapCrop } from "./photo-crop.ts";
+import { rotatedPhotoBitmap } from "./photo-transform.ts";
 import type { PhotoAsset } from "./types";
 
 export function hexColor(value:string):string|null {
@@ -106,20 +107,6 @@ export function adaptiveFrameSwatches(palette: readonly string[]): AdaptiveFrame
 
 const photoPaletteCache = new Map<string, string[]>();
 
-export function extractPhotoPaletteFromCanvas(
-  source: HTMLImageElement | HTMLCanvasElement,
-  count = 5,
-): string[] {
-  if (typeof document === "undefined") return [];
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return [];
-  ctx.drawImage(source, 0, 0, 64, 64);
-  return photoPalette(ctx.getImageData(0, 0, 64, 64).data, count);
-}
-
 export async function extractPhotoPalette(
   photo: Pick<PhotoAsset, "thumbnailDataUrl" | "width" | "height" | "crop">,
   count = 5,
@@ -138,8 +125,13 @@ export async function extractPhotoPalette(
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return [];
     if (photo.crop && photo.width && photo.height) {
-      const crop = bitmapCrop(photo, img.naturalWidth || photo.width, img.naturalHeight || photo.height);
-      ctx.drawImage(img, crop.x, crop.y, crop.width, crop.height, 0, 0, 64, 64);
+      const source = photo.crop.rotation
+        ? rotatedPhotoBitmap(img, photo.width, photo.height, photo.crop.rotation)
+        : img;
+      const sourceW = source instanceof HTMLImageElement ? source.naturalWidth || photo.width : source.width;
+      const sourceH = source instanceof HTMLImageElement ? source.naturalHeight || photo.height : source.height;
+      const crop = bitmapCrop(photo, sourceW, sourceH);
+      ctx.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, 64, 64);
     } else {
       ctx.drawImage(img, 0, 0, 64, 64);
     }

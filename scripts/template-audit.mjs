@@ -180,7 +180,6 @@ export function auditTemplate(template, file = '') {
 
     // Bounds & long-EXIF overflow audit (after resolving alignment/distribution rules)
     const resolvedLong = resolveDocumentLayout(doc, longP, estimateLayerSize);
-    let visibleOnNoExif = 0;
     for (const layer of resolvedLong.layers) {
       if (!isVisible(layer, resolvedLong.regions)) continue;
       const pos = layerPosition(layer, geom);
@@ -206,11 +205,6 @@ export function auditTemplate(template, file = '') {
       if (emptyContent.issues.length) {
         warnings.push(`${orientation} 图层「${layer.name}」在无 EXIF 照片下触发错误：${emptyContent.issues.join('；')}`);
       }
-      if (isGraphicSource(layer.source) || emptyContent.text.trim()) visibleOnNoExif++;
-    }
-
-    if (doc.layers.some((l) => isVisible(l, doc.regions)) && visibleOnNoExif === 0) {
-      // Pure EXIF templates becoming blank on no-EXIF photos is common; keep as informational only if all layers vanish
     }
   }
 
@@ -235,7 +229,7 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-function renderWireframeSvg(doc, landscape, photo) {
+function renderWireframeSvg(doc, photo) {
   const geom = calculateGeometry(photo, doc);
   const bg = doc.frame.type === 'blur' ? '#2c3138' : doc.frame.color;
   const parts = [
@@ -289,8 +283,8 @@ export function writeProofSheet(entries, results, outDir) {
   mkdirSync(dir, { recursive: true });
   const cards = entries.map(({ template }, index) => {
     const res = results[index];
-    const lSvg = template.layouts.landscape ? renderWireframeSvg(template.layouts.landscape, true, standardPhoto(true)) : '<em>无横图</em>';
-    const pSvg = template.layouts.portrait ? renderWireframeSvg(template.layouts.portrait, false, standardPhoto(false)) : '<em>无竖图</em>';
+    const lSvg = template.layouts.landscape ? renderWireframeSvg(template.layouts.landscape, standardPhoto(true)) : '<em>无横图</em>';
+    const pSvg = template.layouts.portrait ? renderWireframeSvg(template.layouts.portrait, standardPhoto(false)) : '<em>无竖图</em>';
     const badge = res.errors.length
       ? `<span class="badge err">${res.errors.length} 错误</span>`
       : res.warnings.length

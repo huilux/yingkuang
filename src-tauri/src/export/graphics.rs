@@ -536,6 +536,26 @@ const FALLBACK_PALETTE: &[[u8; 3]] = &[
     [0xD9, 0xD2, 0xC5],
 ];
 
+fn resolve_mark_primitives(layer: &super::WatermarkLayer) -> &[VectorPrimitive] {
+    let custom_prims = layer
+        .mark_options
+        .as_ref()
+        .and_then(|m| m.primitives.as_deref());
+    let preset_name = layer
+        .mark_options
+        .as_ref()
+        .and_then(|m| m.preset.as_deref())
+        .unwrap_or("aperture");
+    match custom_prims {
+        Some(list) if !list.is_empty() => list,
+        _ => preset_marks()
+            .get(preset_name)
+            .or_else(|| preset_marks().get("aperture"))
+            .map(|d| d.primitives.as_slice())
+            .unwrap_or(&[]),
+    }
+}
+
 pub(super) fn render_graphic_layer(
     layer: &super::WatermarkLayer,
     scale: f32,
@@ -573,7 +593,21 @@ pub(super) fn render_graphic_layer(
         _ => return Err("不支持的图形图层类型".into()),
     };
 
-    let pad = 2_u32;
+    let pad = if layer.source == "vectorMark" {
+        let avg = ((width_f / 100.0) + (height_f / 100.0)) * 0.5;
+        let max_sw = resolve_mark_primitives(layer)
+            .iter()
+            .filter_map(|p| match p {
+                VectorPrimitive::Rect { stroke_width, .. }
+                | VectorPrimitive::Circle { stroke_width, .. }
+                | VectorPrimitive::Polygon { stroke_width, .. } => *stroke_width,
+                VectorPrimitive::Line { stroke_width, .. } => Some(*stroke_width),
+            })
+            .fold(0.0_f32, f32::max);
+        ((max_sw * avg * 0.5).ceil() as u32).saturating_add(2)
+    } else {
+        2_u32
+    };
     let base_w = width_f.ceil().max(1.0) as u32;
     let base_h = height_f.ceil().max(1.0) as u32;
     let img_w = base_w.saturating_add(pad * 2);
@@ -713,23 +747,7 @@ pub(super) fn render_graphic_layer(
             let sx = width_f / 100.0;
             let sy = height_f / 100.0;
             let avg = (sx + sy) * 0.5;
-            let custom_prims = layer
-                .mark_options
-                .as_ref()
-                .and_then(|m| m.primitives.as_deref());
-            let preset_name = layer
-                .mark_options
-                .as_ref()
-                .and_then(|m| m.preset.as_deref())
-                .unwrap_or("aperture");
-            let prims: &[VectorPrimitive] = match custom_prims {
-                Some(list) if !list.is_empty() => list,
-                _ => preset_marks()
-                    .get(preset_name)
-                    .or_else(|| preset_marks().get("aperture"))
-                    .map(|d| d.primitives.as_slice())
-                    .unwrap_or(&[]),
-            };
+            let prims = resolve_mark_primitives(layer);
 
             for prim in prims {
                 match prim {

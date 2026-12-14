@@ -266,7 +266,7 @@ export function findTemplateConflict(existing: TemplateRecord[], incoming: Templ
     existing.find((item) => item.name.trim().toLocaleLowerCase() === incoming.name.trim().toLocaleLowerCase());
 }
 
-export function importTemplates(existing: TemplateRecord[], decisions: ImportDecision[]): { templates: TemplateRecord[]; imported: number; idMap: Record<string, string> } {
+export function importTemplates(existing: TemplateRecord[], decisions: ImportDecision[], reservedIds?: ReadonlySet<string>): { templates: TemplateRecord[]; imported: number; idMap: Record<string, string> } {
   const next = [...existing];
   let imported = 0;
   const idMap: Record<string, string> = Object.create(null);
@@ -283,7 +283,7 @@ export function importTemplates(existing: TemplateRecord[], decisions: ImportDec
       next[index] = { ...incoming, id: conflictId, builtIn: next[index].builtIn };
       idMap[template.id] = conflictId;
     } else {
-      incoming.id = (conflictId || next.some((item) => item.id === incoming.id)) ? `template-${crypto.randomUUID()}` : incoming.id;
+      incoming.id = (conflictId || reservedIds?.has(incoming.id) || next.some((item) => item.id === incoming.id)) ? `template-${crypto.randomUUID()}` : incoming.id;
       if (conflictId) {
         incoming.name = copyTemplateName(incoming.name, next);
       }

@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { curatedTemplates } from '../src/curated-templates.ts';
-import { CURATED_SOURCE_ID, sourceDisplayName } from '../src/template-sources.ts';
-import { isValidEditorDocument } from '../src/builtin-template-catalog.ts';
+import { CURATED_SOURCE_ID, mergeTemplatesWithSources, sourceDisplayName } from '../src/template-sources.ts';
+import { isValidEditorDocument, parseBuiltInCatalog } from '../src/builtin-template-catalog.ts';
 import { applyTemplateMode, deriveOppositeOrientationLayout } from '../src/template-layout.ts';
 import { adaptiveFrameSwatches } from '../src/photo-colors.ts';
 import { prepareOfficialCatalog } from '../src/official-templates.ts';
 import { builtInTemplates } from '../src/editor-model.ts';
 import { filterAndSortTemplates } from '../src/template-organization.ts';
+import { contactSheetDocument } from '../src/contact-sheet.ts';
+import { originalPreviewDocument } from '../src/result-preview-model.ts';
+import { importTemplates } from '../src/template-library.ts';
 import { auditTemplate } from './template-audit.mjs';
 
 const samplePhoto = {
@@ -41,6 +45,15 @@ test('curated gallery pack ships 24 dual-orientation templates across all 6 core
     assert.equal(tpl.sourceId, CURATED_SOURCE_ID);
     assert.equal(sourceDisplayName(tpl), '精选扩展库');
     assert.ok(tpl.layouts.landscape && tpl.layouts.portrait, `${tpl.id} must include both landscape and portrait`);
+    // Multi-parameter EXIF bars must be individual native layers rather than combined smart-text templates.
+    for (const layout of [tpl.layouts.landscape, tpl.layouts.portrait]) {
+      for (const layer of layout.layers) {
+        if (layer.source === 'custom' && layer.textOptions?.variables) {
+          const refs = [...layer.customValue.matchAll(/\{([a-zA-Z0-9:]+)(?:\|[^}]+)?\}/g)].map((m) => m[1]);
+          assert.ok(refs.length <= 1, `${tpl.id} still combines multiple EXIF fields in one layer: ${layer.customValue}`);
+        }
+      }
+    }
     byCategory.set(tpl.category, (byCategory.get(tpl.category) ?? 0) + 1);
     const report = auditTemplate(tpl);
     assert.deepEqual(report.errors, [], `Errors in ${tpl.id}: ${report.errors.join('; ')}`);
@@ -68,6 +81,13 @@ test('applyTemplateMode supports frame-only and layers-only partial application 
   assert.deepEqual(frameOnly.layers.map((l) => l.id), current.layers.map((l) => l.id));
   assert.equal(isValidEditorDocument(frameOnly), true);
 
+  // Frame-only preserves enabled margin regions that host existing visible layers
+  const bottomCanvas = structuredClone(builtInTemplates().find((t) => t.id === 'solid-white').layouts.landscape);
+  const canvasOnlyTpl = builtInTemplates().find((t) => t.id === 'blur-bottom');
+  const keepBottom = applyTemplateMode(bottomCanvas, canvasOnlyTpl, samplePhoto, 'frame');
+  assert.equal(keepBottom.frame.type, 'blur');
+  assert.equal(keepBottom.regions.bottom.enabled, true);
+
   // Layers-only keeps current blur frame, replaces layers, and auto-enables bottom region needed by incoming layers
   const layersOnly = applyTemplateMode(current, pantone, samplePhoto, 'layers');
   assert.equal(layersOnly.frame.type, 'blur');
@@ -88,6 +108,48 @@ test('deriveOppositeOrientationLayout scales wide shapes, palette strips, and te
   assert.equal(isValidEditorDocument(derivedLandscape), true);
   const wideLine = derivedLandscape.layers.find((l) => l.id === 'hairline');
   assert.ok(wideLine.shapeOptions.width >= 1400, `Divider did not expand for landscape: ${wideLine.shapeOptions.width}`);
+
+  // maxWidth: 0 ("unlimited") must stay 0 and never be clamped to 20 when deriving landscape
+  const unlimited = structuredClone(splitRule.layouts.portrait);
+  unlimited.layers[1].textOptions = { maxWidth: 0 };
+  const derivedUnlimited = deriveOppositeOrientationLayout(unlimited, 'landscape');
+  assert.equal(derivedUnlimited.layers[1].textOptions.maxWidth, 0);
+});
+
+test('contactSheetDocument and originalPreviewDocument strip photo inner borders', () => {
+  const bordered = structuredClone(curatedTemplates().find((t) => t.id === 'curated-dark-obsidian-gold').layouts.landscape);
+  assert.equal(bordered.frame.photoBorderWidth, 2);
+  const sheetDoc = contactSheetDocument(bordered, false);
+  assert.equal(sheetDoc.frame.photoBorderWidth, undefined);
+  assert.equal(sheetDoc.frame.photoBorderColor, undefined);
+  const origDoc = originalPreviewDocument(bordered);
+  assert.equal(origDoc.frame.photoBorderWidth, undefined);
+  assert.equal(origDoc.frame.photoBorderColor, undefined);
+});
+
+test('re-importing a curated template avoids ID collisions and mergeTemplatesWithSources deduplicates', () => {
+  const curated = curatedTemplates();
+  const sample = structuredClone(curated[0]);
+  const reserved = new Set(curated.map((t) => t.id));
+  const imported = importTemplates(builtInTemplates(), [{ template: sample, choice: 'copy' }], reserved);
+  const copy = imported.templates.at(-1);
+  assert.notEqual(copy.id, sample.id);
+  const merged = mergeTemplatesWithSources([...imported.templates, ...curated, curated[0]], []);
+  assert.equal(new Set(merged.map((t) => t.id)).size, merged.length);
+});
+
+test('upgraded official v4 template draft passes schema and strict audit with zero issues', () => {
+  const raw = JSON.parse(readFileSync(new URL('../templates/official-v4-draft.json', import.meta.url), 'utf8'));
+  const catalog = parseBuiltInCatalog(raw);
+  assert.equal(catalog.templates.length, 5);
+  assert.equal(catalog.defaultTemplateId, 'wide-float');
+  for (const tpl of catalog.templates) {
+    assert.ok(tpl.layouts.landscape.distributions?.length >= 1);
+    assert.ok(tpl.layouts.portrait.distributions?.length >= 1);
+    const report = auditTemplate(tpl);
+    assert.deepEqual(report.errors, [], `${tpl.id} errors: ${report.errors.join('; ')}`);
+    assert.deepEqual(report.warnings, [], `${tpl.id} warnings: ${report.warnings.join('; ')}`);
+  }
 });
 
 test('adaptiveFrameSwatches derives 4 valid harmonized museum/Morandi matte colors', () => {

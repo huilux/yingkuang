@@ -22,7 +22,7 @@ import {
   filterAndSortTemplates,
   templateCategories,
 } from "../template-organization";
-import { sourceDisplayName, type SourceState } from "../template-sources";
+import { CURATED_SOURCE_ID, sourceDisplayName, type SourceState } from "../template-sources";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "../types";
 
 export type TemplateView = {
@@ -166,7 +166,13 @@ function TemplateMenu(props: TemplateProps) {
             hide(true);
             props.onUpdate();
           }}
-          title={active?.sourceId ? "外部源模板为只读，请另存为我的模板" : "只更新当前方向，不改动其他照片"}
+          title={
+            active?.sourceId === CURATED_SOURCE_ID
+              ? "内置精选模板为只读，请另存为我的模板"
+              : active?.sourceId
+                ? "外部源模板为只读，请另存为我的模板"
+                : "只更新当前方向，不改动其他照片"
+          }
         >
           <FloppyDisk />
           更新原模板

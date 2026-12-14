@@ -504,8 +504,14 @@ export function TemplateManager({
   function copy(id: string) {
     const result = onDuplicate(id);
     if (!result) return;
-    // A personal copy must be reachable even from official/favorites/recent/source filters.
-    if (filter === "official" || filter === "favorites" || filter === "recent" || filter.startsWith("source:")) {
+    // A personal copy must be reachable even from official/curated/favorites/recent/source filters.
+    if (
+      filter === "official" ||
+      filter === "curated" ||
+      filter === "favorites" ||
+      filter === "recent" ||
+      filter.startsWith("source:")
+    ) {
       setFilter("personal");
     }
     if (categoryFilter !== "all") setCategoryFilter("all");
@@ -625,11 +631,11 @@ export function TemplateManager({
         `映框-模板备份-${new Date().toISOString().slice(0, 10)}.json`,
       );
       if (saved) {
-        const hasExternal = templates.length > localTemplates.length;
+        const hasExternal = templates.some((item) => !!item.sourceId && item.sourceId !== CURATED_SOURCE_ID);
         flashNotice(
           hasExternal
-            ? `已导出 ${localTemplates.length} 个本机模板备份（外部源模板通过订阅同步，未包含在备份中）`
-            : `已导出 ${localTemplates.length} 个模板的完整备份`,
+            ? `已导出 ${localTemplates.length} 个本机模板备份（外部源与精选扩展模板未包含在备份中）`
+            : `已导出 ${localTemplates.length} 个本机模板备份`,
         );
       }
     } catch (cause) {

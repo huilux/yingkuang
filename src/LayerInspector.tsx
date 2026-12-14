@@ -271,9 +271,13 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
             </SelectControl></label>
             <ColorControl label="文字颜色" value={styleLayer.color} mixed={mixed("color")} onChange={color=>patch({color})} />
           </div><PhotoColorPicker photo={photo} onChange={color=>patch({color})} /></>}
+          {!single && allNonText && !allImages && layers.every(layer => layer.source === "shape" || layer.source === "vectorMark") && <>
+            <ColorControl label="图形颜色" value={first.color} mixed={mixed("color")} onChange={color => patch({ color })} />
+            <PhotoColorPicker photo={photo} onChange={color => patch({ color })} />
+          </>}
           <SliderRow label="透明度" value={Number((first.opacity * 100).toFixed(6))} mixed={mixed("opacity")} min={0} max={100} step={0.1} suffix="%" onStart={onStart} onEnd={onEnd} onChange={value => patch({ opacity: value / 100 }, false)} />
           {!allNonText && (
-            <details className="typography-controls" open={((styleLayer.letterSpacing ?? 0) !== 0 || (styleLayer.lineHeight ?? 1) !== 1 || (styleLayer.textAlign ?? "left") !== "left") || undefined}>
+            <details className="typography-controls">
               <summary>字距与行高</summary>
               <SliderRow label="字距" value={styleLayer.letterSpacing ?? 0} mixed={mixed("letterSpacing")} min={-0.1} max={1.5} step={0.02} suffix="em" onStart={onStart} onEnd={onEnd} onChange={letterSpacing => patch({ letterSpacing: Math.abs(letterSpacing) < 1e-4 ? undefined : letterSpacing }, false)} />
               <SliderRow label="行高" value={styleLayer.lineHeight ?? 1} mixed={mixed("lineHeight")} min={0.8} max={3} step={0.05} suffix="×" onStart={onStart} onEnd={onEnd} onChange={lineHeight => patch({ lineHeight: Math.abs(lineHeight - 1) < 1e-4 ? undefined : lineHeight }, false)} />
