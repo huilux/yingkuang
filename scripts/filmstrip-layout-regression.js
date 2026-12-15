@@ -24,6 +24,22 @@
     if (!q('.filmstrip-body').hidden) {
       const marker = box('.strip-cursor');
       const thumb = box('.photo-row.active img');
+      const rail = box('.filmstrip-scrollbar');
+      const checkBox = box('.photo-row.active .photo-check-button');
+      const caption = box('.photo-row.active .photo-row-copy');
+      const markerButton = q('.photo-row.active .photo-check-button');
+      if (!markerButton.closest('[inert]')) {
+        const hit = document.elementFromPoint(checkBox.left + checkBox.width / 2, checkBox.bottom - 2);
+        t.assert(markerButton.contains(hit), 'Photo check hit target is obstructed');
+      }
+      if (caption.height) t.assert(checkBox.right <= caption.left + 1 && caption.top >= thumb.bottom,
+        'Caption overlaps the checkbox or image');
+      t.assert(rail.top >= Math.max(checkBox.bottom, caption.bottom, marker.bottom) - 1,
+        'Native overlay scrollbar can cover the photo selection controls');
+      t.assert(getComputedStyle(q('.strip-thumbnail')).backgroundColor === 'rgba(0, 0, 0, 0)',
+        'A thumbnail well is visible around the original image');
+      t.near(marker.width, thumb.width + 4, 'Current frame did not fit the photo width', 1);
+      t.near(marker.height, thumb.height + 4, 'Current frame did not fit the photo height', 1);
       t.assert(marker.left >= strip.left && marker.right <= strip.right + 1, 'Lost current thumbnail');
       t.assert(marker.top < thumb.top && marker.bottom > thumb.bottom, 'Cursor does not enclose image');
     }
@@ -51,9 +67,16 @@
     check('full');
     const current = q('.photo-row.active .photo-open-button');
     const list = q('.photo-list');
-    list.scrollLeft = 0;
+    const rail = q('.filmstrip-scrollbar');
+    t.near(rail.scrollWidth, list.scrollWidth, 'Scrollbar range differs from the thumbnail row', 1);
+    rail.scrollLeft = 0;
+    await t.waitFor(() => list.scrollLeft === 0, 'Scrollbar did not move thumbnails');
+    rail.dispatchEvent(new WheelEvent('wheel', {deltaY: 56, bubbles: true, cancelable: true}));
+    await t.waitFor(() => rail.scrollLeft === 56 && list.scrollLeft === 56, 'Wheel over the track lost sync');
     await press(q('.design-canvas'), '.');
     await t.waitFor(() => document.activeElement === current && list.scrollLeft > 0, 'Shortcut missed last photo');
+    await t.waitFor(() => rail.scrollLeft === list.scrollLeft && list.scrollLeft === list.scrollWidth - list.clientWidth,
+      'Scrollbar did not follow keyboard navigation to the last photo');
     await click(byLabel('收起胶片栏'));
     await press(q('.design-canvas'), '。');
     await t.waitFor(() => !q('.filmstrip-body').hidden && document.activeElement === current, 'Shortcut did not unfold and focus strip');
@@ -103,6 +126,7 @@
     check('full');
     t.assert(JSON.stringify(stored().documentsByPath) === original &&
       JSON.stringify(stored().checkedPaths) === selected, 'Layout changed photos or checks');
-    return { fourLayouts: true, edges: true, collapse: true, previewCancelAndSave: true, restart: true };
+    return { fourLayouts: true, edges: true, collapse: true, previewCancelAndSave: true, restart: true,
+      separateScrollbar: true, checkHitTarget: true, fittedOutline: true };
   } finally { cleanup(); }
 })()

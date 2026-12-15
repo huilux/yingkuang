@@ -1,13 +1,14 @@
-export const photoCardWidth = 136;
+export const photoCardWidth = 116;
 export const virtualPhotoThreshold = 100;
 
 // The filmstrip has a caption except in the compact, image-only layout.
 // Keep a 3:2 print usable when the user pulls the strip taller. All virtual
 // slots and keyboard scroll offsets must use the same measured width.
 export function filmstripCardWidth(height: number, textScale: number) {
-  if (height > 0 && height <= 72) return Math.max(96, Math.round((height - 13) * 1.5 + 14));
+  if (height > 0 && height <= 72) return Math.max(80, Math.round((height - 23) * 1.5 + 18));
   const captionWidth = photoCardWidth + Math.round((textScale - 1) * 100);
-  return Math.max(captionWidth, Math.round((height - 37) * 1.5 + 14));
+  // 8px top inset, 14px scrollbar clearance and a 23px caption with a 4px gap.
+  return Math.max(captionWidth, Math.round((height - 49) * 1.5 + 18));
 }
 
 export function firstPhotoIndex(count: number, scrollLeft: number, cardWidth: number) {

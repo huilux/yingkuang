@@ -37,6 +37,9 @@ export function PhotoList({
   onCheck: (id: string, extend: boolean) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const scrollbar = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const lastSyncedLeft = useRef(0);
   const [view, setView] = useState({ left: 0, width: 0, height: 0 });
   const [focusedId, setFocusedId] = useState<string>();
   const inset = useRef(0);
@@ -57,18 +60,43 @@ export function PhotoList({
   function updateView() {
     const node = list.current;
     if (!node) return;
-    const { scrollLeft: left, clientWidth: width, clientHeight: height } = node;
+    const { scrollLeft: left, clientWidth: width } = node;
+    const height = node.parentElement!.clientHeight;
     setView((previous) =>
       previous.left === left && previous.width === width && previous.height === height
         ? previous
         : { left, width, height },
     );
   }
+  // WebKit's overlay scrollbar can intercept clicks well above its visible
+  // thumb. Keep the native scrollbar in a separate row. Mirror offsets in
+  // the DOM so dragging it never requires a React render per pixel.
+  useLayoutEffect(() => {
+    const node = list.current!;
+    const rail = scrollbar.current!;
+    track.current!.style.width = `${node.scrollWidth}px`;
+    lastSyncedLeft.current = node.scrollLeft;
+    rail.scrollLeft = lastSyncedLeft.current;
+  }, [photos.length, photoCardWidth, view.width]);
+
+  function onScrollbarScroll() {
+    const left = scrollbar.current!.scrollLeft;
+    if (left === lastSyncedLeft.current) return;
+    const node = list.current!;
+    stopReveal(node);
+    lastSyncedLeft.current = left;
+    node.scrollLeft = left;
+  }
+
   // Native scroll already moves the cards. Only recycle them when the
   // virtual window changes, keeping the offscreen indicator pixel-accurate.
   function onScroll() {
     const node = list.current!;
     const left = node.scrollLeft;
+    if (left !== lastSyncedLeft.current) {
+      lastSyncedLeft.current = left;
+      scrollbar.current!.scrollLeft = left;
+    }
     if (activeIndex >= 0) {
       onPositionChange(filmstripTarget(activeIndex, photoCardWidth, inset.current, view.width, left).side);
     }
@@ -98,6 +126,7 @@ export function PhotoList({
     const resize = new ResizeObserver(measure);
     resize.observe(node);
     measure();
+    const rail = scrollbar.current!;
     const wheel = (event: WheelEvent) => {
       if (
         event.ctrlKey ||
@@ -117,14 +146,17 @@ export function PhotoList({
       );
       if (next !== node.scrollLeft) {
         event.preventDefault();
+        stopReveal(node);
         node.scrollLeft = next;
       }
     };
     node.addEventListener("wheel", wheel, { passive: false });
+    rail.addEventListener("wheel", wheel, { passive: false });
     return () => {
       stopReveal(node);
       resize.disconnect();
       node.removeEventListener("wheel", wheel);
+      rail.removeEventListener("wheel", wheel);
     };
   }, []);
   useLayoutEffect(() => {
@@ -135,7 +167,7 @@ export function PhotoList({
     if (lastLocate.current !== locateRequest && activeId) {
       // A shortcut can unfold the strip. Wait for its measured card width,
       // then focus the current item even if the virtual window has to move.
-      if (view.height !== node.clientHeight || view.width !== node.clientWidth) return;
+      if (view.height !== node.parentElement!.clientHeight || view.width !== node.clientWidth) return;
       lastLocate.current = locateRequest;
       const { center } = filmstripTarget(activeIndex, photoCardWidth, inset.current, node.clientWidth, node.scrollLeft);
       pendingFocus.current = { id: activeId, part: "photo-open-button", locate: true };
@@ -237,7 +269,7 @@ export function PhotoList({
     show(index);
     restoreFocus();
   }
-  return (
+  return (<>
     <div
       className="photo-list"
       ref={list}
@@ -282,5 +314,9 @@ export function PhotoList({
         </div>
       )}
     </div>
-  );
+    <div className="filmstrip-scrollbar" ref={scrollbar} aria-hidden="true" tabIndex={-1}
+      onPointerDown={() => stopReveal(list.current!)} onScroll={onScrollbarScroll}>
+      <div ref={track} />
+    </div>
+  </>);
 }

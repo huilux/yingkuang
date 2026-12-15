@@ -78,6 +78,11 @@
     );
     const original = JSON.stringify(session().documentsByPath);
     const row = (id) => q(`[data-photo-id="grid-${id}"] .photo-open-button`);
+    for (const i of [0, 1, 2, 3]) {
+      const image = row(i).querySelector("img").getBoundingClientRect();
+      const ratio = photos[i].width / photos[i].height;
+      t.near(image.width, image.height * ratio, "Filmstrip reserved space outside the photograph", 2);
+    }
     const serial = row(1).querySelector(".filename-number");
     const caption = row(1).querySelector(".photo-row-copy");
     t.assert(
