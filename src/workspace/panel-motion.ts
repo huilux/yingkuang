@@ -108,13 +108,14 @@ export function useTemplateMotion(ref: RefObject<HTMLDivElement | null>, rows: b
     positions.current = undefined;
     if (motionFor(list) !== "smooth") return;
     const moves: Move[] = [];
+    const bounds = list.getBoundingClientRect();
     for (const card of list.querySelectorAll<HTMLElement>("[data-template-key]")) {
       const from = old.get(card.dataset.templateKey!);
       if (!from) continue;
       const thumb = card.querySelector<HTMLElement>(".template-preview");
       if (!thumb) continue;
       const to = thumb.getBoundingClientRect();
-      if (!to.width || !to.height || Math.abs(from.y - to.y) > list.clientHeight) continue;
+      if (!to.width || !to.height || to.bottom < bounds.top || to.top > bounds.bottom) continue;
       const dx = from.x - to.x + (from.width - to.width) / 2,
         dy = from.y - to.y + (from.height - to.height) / 2;
       const zoom = Math.min(from.width / to.width, from.height / to.height);

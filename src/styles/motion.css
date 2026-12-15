@@ -3,12 +3,12 @@
 .app-shell {
   --motion-in: cubic-bezier(.18, .76, .22, 1);
   --motion-out: cubic-bezier(.36, 0, .64, 1);
-  --surface-time: 195ms;
-  --popup-time: 148ms;
-  --surface-x: 12px;
-  --surface-y: 9px;
+  --surface-time: 170ms;
+  --popup-time: 120ms;
+  --surface-x: 8px;
+  --surface-y: 6px;
   --menu-y: -5px;
-  --indicator-time: 200ms;
+  --indicator-time: 160ms;
 }
 .app-shell[data-motion="quiet"] {
   --surface-time: 112ms;
@@ -19,11 +19,11 @@
   --indicator-time: 0ms;
 }
 @keyframes panel-arrive {
-  from { opacity: .12; transform: translateX(var(--surface-x)); }
+  from { opacity: .48; transform: translateX(var(--surface-x)); }
   to { opacity: 1; transform: none; }
 }
 @keyframes lift-tools {
-  from { opacity: .15; transform: translateY(var(--surface-y)); }
+  from { opacity: .42; transform: translateY(var(--surface-y)); }
   to { opacity: 1; transform: none; }
 }
 @keyframes unfold-menu {
@@ -64,7 +64,8 @@
   transition: transform var(--popup-time) var(--motion-in);
 }
 .app-shell :is(.current-photo-menu,.select-trigger)[aria-expanded=true] > svg { transform:rotate(180deg); }
-.app-shell .frame-section[open] > :not(summary),
+/* The frame panel enters as one surface. Native disclosure clicks move
+   neighbouring sections through useDisclosureMotion. */
 .app-shell :is(.raw-exif,.smart-text-controls,.photo-color-picker,.contact-custom-settings)[open] > :not(summary) {
   animation:show-tools var(--popup-time) var(--motion-in);
 }
@@ -101,16 +102,16 @@
 .app-shell .watermark-panel > :is(.template-section,.watermark-layers,#panel-elements) {
   animation:panel-arrive var(--surface-time) var(--motion-in);
 }
-.app-shell[data-motion=smooth] .watermark-panel { --surface-x:-11px; }
-.app-shell :is(.selected-layer-panel,.inspector-property-page,.contact-settings-page):not([hidden]) {
+.app-shell[data-motion=smooth] .watermark-panel { --surface-x:-8px; }
+.app-shell :is(.inspector-property-page,.contact-settings-page):not([hidden]) {
   animation:lift-tools var(--surface-time) var(--motion-in);
 }
 .app-shell .contact-settings-page:has(.select-menu),.app-shell .watermark-layers:has(.layer-add-menu) { animation-duration:0s; }
 .app-shell .selected-layer-panel > .selected-layer-header + .group-controls,
-.app-shell :is(.frame-ink,.filmstrip-notice,.photo-grid-head,.import-progress,.contact-preview-message,.field-message,.loading-message) {
+.app-shell :is(.filmstrip-notice,.import-progress,.contact-preview-message,.field-message,.loading-message) {
   animation:show-tools var(--popup-time) var(--motion-in);
 }
-.app-shell .photo-grid,.app-shell .filmstrip-body:not([hidden]),.app-shell .result-preview-dialog:not(.is-fullscreen) > footer {
+.app-shell .collage-chooser .photo-grid,.app-shell .filmstrip-body:not([hidden]),.app-shell .result-preview-dialog:not(.is-fullscreen) > footer {
   animation:lift-tools var(--surface-time) var(--motion-in);
 }
 .app-shell .result-preview-dialog:not(.is-fullscreen) > .result-preview-header {
@@ -118,7 +119,9 @@
 }
 .app-shell .comparison-labels, .app-shell .template-preview img { animation:show-tools var(--popup-time) var(--motion-in); }
 .app-shell .result-preview-dialog:has(.select-menu) > footer { animation-duration:0s; }
-.app-shell .editor-panel > .design-canvas { transition:opacity var(--popup-time) var(--motion-in); }
+/* A fitted photo already travels between the grid and the canvas. Fading
+   either parent as well would briefly blank the photograph in mid-move. */
+.app-shell[data-motion=quiet] .editor-panel > .design-canvas { transition:opacity var(--popup-time) var(--motion-in); }
 .app-shell.is-browsing .editor-panel > .design-canvas { opacity:0; transition:none; }
 .design-canvas > .konva-stage { transform-origin:0 0; }
 .app-shell :is(.current-photo-menu,.layout-menu button,.photo-row,.layer-row,.template-card,.grid-name,.check-control,.frame-swatches button,.region-grid button,
@@ -191,7 +194,8 @@
 .grid-shot img {transform-origin:top left;}
 .grid-shot[data-arriving] img {position:relative;z-index:5;}
 .grid-shot[data-arriving] > :is(.grid-check,.grid-cursor) {opacity:0;}
-.app-shell .editor-panel > .photo-grid {animation:show-tools var(--popup-time) var(--motion-in);}
+.app-shell[data-motion=quiet] .editor-panel > .photo-grid {animation:show-tools var(--popup-time) var(--motion-in);}
+.app-shell[data-motion=smooth] .editor-panel .photo-grid-head {animation:show-tools var(--popup-time) var(--motion-in);}
 .app-shell .shot-file,.app-shell .batch-copy-summary,.app-shell .batch-sync-fields,
 .app-shell .template-update-heading,.app-shell .project-feedback,
 .app-shell .export-section:not([hidden]),.app-shell #export-panel-naming:not([hidden]),

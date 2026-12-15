@@ -63,7 +63,7 @@ export function finishReframe(viewport: HTMLElement | null, from: Camera, to: Ca
   playSurfaceMotion(
     viewport,
     node.animate([{ transform: `translate(${x}px,${y}px) scale(${ratio})` }, { transform: "none" }], {
-      duration: 210,
+      duration: 185,
       easing: "cubic-bezier(.2,.78,.24,1)",
     }),
   );
@@ -89,7 +89,7 @@ export function useFittedView(
       edits.delete(node);
       const now = photograph(node);
       if (now && origin.id === photoId && performance.now() - origin.at < 400)
-        movePrint(node, origin.rect, now, 235);
+        movePrint(node, origin.rect, now, 200);
     }
     finishPhotoRoute(node);
     return () => {
@@ -197,11 +197,9 @@ export function useTabMarker(ref: RefObject<HTMLDivElement | null>, active: stri
     }
     const update = () => {
       const pos = vertical ? selected.offsetTop : selected.offsetLeft;
+      const size = vertical ? selected.offsetHeight : selected.offsetWidth;
       root.style.setProperty("--indicator-start", `${pos}px`);
-      root.style.setProperty(
-        "--indicator-size",
-        `${vertical ? selected.offsetHeight : selected.offsetWidth}px`,
-      );
+      root.style.setProperty("--indicator-size", `${size}px`);
       root.dataset.indicator = vertical ? "vertical" : "horizontal";
     };
     update();
@@ -294,7 +292,7 @@ export function finishPhotoRoute(element: HTMLElement) {
     const target = photograph(viewport);
     if (!target) return;
     routes.delete(panel);
-    return movePrint(viewport, route.rect, target, 255);
+    return movePrint(viewport, route.rect, target, 210);
   }
   const destination = gridShot(panel, route.id);
   if (!destination) return;
@@ -315,7 +313,7 @@ export function finishPhotoRoute(element: HTMLElement) {
   shot.dataset.arriving = "true";
   const animation = image.animate(
     [{ transform: `translate(${dx}px,${dy}px) scale(${scale})` }, { transform: "none" }],
-    { duration: 245, easing: "cubic-bezier(.21,.72,.2,1)" },
+    { duration: 210, easing: "cubic-bezier(.22,.74,.19,1)" },
   );
   const events = ["pointerdown", "wheel", "keydown", "blur", "resize"] as const;
   function stop() {

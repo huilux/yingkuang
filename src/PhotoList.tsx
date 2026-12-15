@@ -10,7 +10,7 @@ import {
 import { motionFor } from "./workspace/motion";
 import { reveal, stopReveal, useSelectionMotion } from "./workspace/navigation-motion";
 import type { PhotoAsset } from "./types";
-import { photoListWindow, filmstripCardWidth, filmstripTarget, virtualPhotoThreshold, type FilmstripSide } from "./photo-list-window";
+import { firstPhotoIndex, photoListWindow, filmstripCardWidth, filmstripTarget, virtualPhotoThreshold, type FilmstripSide } from "./photo-list-window";
 
 /** Only cards in the viewport own image elements; the complete photo data stays in App. */
 export function PhotoList({
@@ -63,6 +63,20 @@ export function PhotoList({
         ? previous
         : { left, width, height },
     );
+  }
+  // Native scroll already moves the cards. Only recycle them when the
+  // virtual window changes, keeping the offscreen indicator pixel-accurate.
+  function onScroll() {
+    const node = list.current!;
+    const left = node.scrollLeft;
+    if (activeIndex >= 0) {
+      onPositionChange(filmstripTarget(activeIndex, photoCardWidth, inset.current, view.width, left).side);
+    }
+    if (!virtual) return;
+    setView((previous) => {
+      const first = (offset: number) => firstPhotoIndex(photos.length, offset, photoCardWidth);
+      return first(left) === first(previous.left) ? previous : { ...previous, left };
+    });
   }
   const lastShown = useRef<number | undefined>(undefined);
   function show(index: number, nearby = false) {
@@ -134,8 +148,8 @@ export function PhotoList({
   useLayoutEffect(() => {
     const node = list.current;
     if (!node || !view.width || activeIndex < 0) return;
-    onPositionChange(filmstripTarget(activeIndex, photoCardWidth, inset.current, view.width, view.left).side);
-  }, [activeIndex, photoCardWidth, view.width, view.left, onPositionChange]);
+    onPositionChange(filmstripTarget(activeIndex, photoCardWidth, inset.current, view.width, node.scrollLeft).side);
+  }, [activeIndex, photoCardWidth, view.width, onPositionChange]);
   useSelectionMotion(list, activeId, ".strip-cursor", photoCardWidth);
   function restoreFocus() {
     const target = pendingFocus.current;
@@ -228,7 +242,7 @@ export function PhotoList({
       className="photo-list"
       ref={list}
       style={{ "--photo-card-width": `${photoCardWidth}px` } as CSSProperties}
-      onScroll={updateView}
+      onScroll={onScroll}
       onKeyDown={onKeyDown}
       onFocusCapture={(event) => {
         if (virtual)

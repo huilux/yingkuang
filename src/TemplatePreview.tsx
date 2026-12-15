@@ -58,15 +58,22 @@ type QueuedTask = {
   run: () => void;
 };
 let activePreviewTasks = 0;
+let previewFrame: number | undefined;
 const previewQueue: QueuedTask[] = [];
 
+// Stagger thumbnail starts so opening a panel doesn't land a whole batch
+// of SVG filters, text layout and JPEG encodes on its first animation frame.
 function drainPreviewQueue(): void {
-  while (activePreviewTasks < MAX_CONCURRENT_PREVIEWS && previewQueue.length > 0) {
-    const next = previewQueue.shift()!;
-    if (next.signal.aborted) continue;
-    activePreviewTasks++;
-    next.run();
-  }
+  if (previewFrame !== undefined || activePreviewTasks >= MAX_CONCURRENT_PREVIEWS || !previewQueue.length) return;
+  previewFrame = requestAnimationFrame(() => {
+    previewFrame = undefined;
+    const next = previewQueue.shift();
+    if (next && !next.signal.aborted) {
+      activePreviewTasks++;
+      next.run();
+    }
+    drainPreviewQueue();
+  });
 }
 
 function enqueuePreview<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T | null> {
@@ -237,6 +244,7 @@ export async function documentPreviewImage(
       .filter((layer) => !isNonTextSource(layer.source) && isVisible(layer, sourceDocument.regions))
       .map((layer) => layer.fontFamily),
   );
+  if (signal.aborted) return null;
   const document = resolveBrowserLayout(sourceDocument, photo);
   const geometry = calculateGeometry(photo, document);
   const detail = warmFrame && maxSize > 720 ? cachedEditorPhoto(photo) : undefined;

@@ -158,6 +158,69 @@
     t.near(ctx.world.scaleX(), scale, "Grid round-trip reset the manual zoom", 0.001);
     q('[aria-label="照片总览"]').click();
     await t.waitFor(() => q(".grid-cell"), "Grid button failed");
+    viewport().scrollTop = 1650;
+    await t.frame();
+    const scroll = viewport().scrollTop;
+    const area = viewport().getBoundingClientRect();
+    const target = all(".grid-cell").find((cell) => {
+      const rect = cell.getBoundingClientRect();
+      return rect.top >= area.top + 12 && rect.bottom < area.bottom - 12;
+    });
+    const name = target.getAttribute("aria-label");
+    const y = target.getBoundingClientRect().top;
+    // Checking a thumbnail leaves the editing target above the viewport.
+    // Reopening must keep the browsed rows even in that case.
+    target.querySelector(".grid-check").click();
+    await press(viewport(), "Escape");
+    q('[aria-label="照片总览"]').click();
+    await t.waitFor(() => q(".grid-cell"), "Checked grid did not reopen");
+    await t.frame();
+    t.near(viewport().scrollTop, scroll, "Reopening after a check lost the browsed rows");
+    await press(viewport(), "Home");
+    t.near(viewport().scrollTop, 0, "Home left the already active first photo offscreen");
+    viewport().scrollTop = scroll;
+    await t.frame();
+    const checked = all(".grid-cell").find(cell => cell.getAttribute("aria-label") === name);
+    t.assert(checked?.getAttribute("aria-selected") === "true", "Checked photo lost its mark");
+    checked.querySelector(".grid-check").click();
+    await t.frame();
+    checked.click();
+    await t.frame();
+    checked.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await t.waitFor(() => !viewport() && q(".design-canvas"), "Double click did not open the editor");
+    await press(q(".design-canvas"), "g");
+    const reopened = q(".grid-cell[aria-current=true]");
+    t.assert(reopened?.getAttribute("aria-label") === name, "Reopening selected a different photo");
+    t.near(viewport().scrollTop, scroll, "Reopening moved the overview");
+    t.near(reopened.getBoundingClientRect().top, y, "Selected photo changed rows on screen");
+    await press(viewport(), "Enter");
+    await press(q(".design-canvas"), "End");
+    q('[aria-label="照片总览"]').click();
+    await t.waitFor(() => q(".grid-cell[aria-current=true]")?.textContent.includes("359"),
+      "Editing another photo lost the current item");
+    const last = q(".grid-cell[aria-current=true]").getBoundingClientRect();
+    t.assert(last.top >= area.top - 1 && last.bottom <= area.bottom + 1,
+      "Restored scroll hid a new photo selected outside the overview");
+    viewport().scrollTop = scroll;
+    await t.frame();
+    await press(viewport(), "End");
+    t.near(viewport().scrollTop, viewport().scrollHeight - viewport().clientHeight,
+      "End left the already active last photo offscreen", 1);
+    await press(viewport(), "Home");
+    // Enter before the adjacent-row scroll finishes. Reopening should use
+    // the final keyboard target instead of an intermediate animation frame.
+    for (let step = 0; step < 8; step++) {
+      const nextRow = q(".grid-cell[aria-current=true]").closest('[role="row"]').nextElementSibling;
+      const beyond = nextRow.getBoundingClientRect().bottom > area.bottom;
+      await press(viewport(), "ArrowDown");
+      if (beyond) break;
+    }
+    await press(viewport(), "Enter");
+    await press(q(".design-canvas"), "g");
+    const settled = q(".grid-cell[aria-current=true]").getBoundingClientRect();
+    t.assert(settled.top >= area.top - 1 && settled.bottom <= area.bottom + 1,
+      "Fast Enter retained an incomplete keyboard scroll");
+    await press(viewport(), "Home");
     const loads = fullLoads;
     await press(viewport(), "End");
     await t.waitFor(
@@ -225,6 +288,7 @@
     return {
       photos: 360,
       virtual: true,
+      restoredScroll: true,
       keyboard: true,
       hiddenSelection: true,
       manualZoom: true,

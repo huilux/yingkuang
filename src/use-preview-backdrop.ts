@@ -25,7 +25,8 @@ async function embeddedSource(source: string, signal: AbortSignal): Promise<stri
 // A template already paints a small, accurate background before adding
 // the picture and its lettering. Hand that layer to this photo's editor so
 // switching to a blur does not show an unrelated solid border while decoding.
-type Samples = { users: number; frames: Map<string, HTMLCanvasElement> };
+type Backdrops = Map<string, { source: string; bitmap: HTMLCanvasElement }>;
+type Samples = { users: number; frames: Map<string, HTMLCanvasElement>; recent: Backdrops };
 const samples = new WeakMap<PhotoAsset, Samples>();
 function backdropKey(frame: FrameSettings, geometry: CanvasGeometry, photo?: PhotoAsset) {
   return JSON.stringify([
@@ -37,6 +38,18 @@ function backdropKey(frame: FrameSettings, geometry: CanvasGeometry, photo?: Pho
     photo?.width,
     photo?.height,
   ]);
+}
+
+// Only the soft background is rendered here. The editor draws the sharp
+// photograph, border and lettering separately. Preserve at least three
+// samples per blur sigma, up to the long edge of the source thumbnail.
+function backdropSize(frame: FrameSettings, geometry: CanvasGeometry) {
+  const sigma = Math.min(
+    frame.type === "blur" ? frame.blur : Infinity,
+    frame.shadow ? frame.shadow * 0.42 : Infinity,
+  );
+  const edge = Math.max(geometry.width, geometry.height);
+  return Math.max(384, Math.min(720, Math.ceil(3 * edge / Math.max(1, sigma))));
 }
 function warmBackdrop(
   photo: PhotoAsset,
@@ -69,10 +82,16 @@ export async function rasterize(
   warmFrame = false,
   detail?: HTMLImageElement | HTMLCanvasElement,
 ) {
-  let embedded = await embeddedSource(source, signal);
+  if (signal.aborted) return null;
+  const cached = warmFrame && photoSource
+    ? samples.get(photoSource)?.recent.get(backdropKey(frame, geometry, photoSource))
+    : undefined;
+  const background = cached?.source === source ? cached.bitmap : undefined;
+  const needsBlur = !background && frame.type === "blur";
+  let embedded = needsBlur ? await embeddedSource(source, signal) : source;
   let photograph: HTMLImageElement | HTMLCanvasElement | undefined;
   if (signal.aborted) return null;
-  if (photoSource?.crop) {
+  if (photoSource?.crop && (needsBlur || (includePhoto && !detail))) {
     const original = new Image();
     original.src = embedded;
     await original.decode();
@@ -90,7 +109,7 @@ export async function rasterize(
     const context = cropped.getContext("2d");
     if (!context) throw new Error("无法生成裁切预览");
     context.drawImage(rotated, crop.x, crop.y, crop.width, crop.height, 0, 0, cropped.width, cropped.height);
-    embedded = cropped.toDataURL("image/png");
+    if (needsBlur) embedded = cropped.toDataURL("image/png");
     photograph = cropped;
   }
   if (includePhoto && !photograph && !detail) {
@@ -98,13 +117,84 @@ export async function rasterize(
     photograph.src = embedded;
     await photograph.decode();
   }
-  const href = escapeXml(embedded);
   if (signal.aborted) return null;
   const { width, height, photo } = geometry;
   const scale = Math.min(1, maxDimension / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("无法生成相框预览");
+  if (frame.type === "solid" && !frame.shadow) {
+    context.fillStyle = frame.color;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  } else if (background) {
+    context.drawImage(background, 0, 0, canvas.width, canvas.height);
+  } else {
+    const limit = warmFrame ? backdropSize(frame, geometry) : maxDimension;
+    const buffer = limit < maxDimension ? document.createElement("canvas") : canvas;
+    if (buffer !== canvas) {
+      buffer.width = Math.max(1, Math.round(width * limit / Math.max(width, height)));
+      buffer.height = Math.max(1, Math.round(height * limit / Math.max(width, height)));
+    }
+    await drawFilteredFrame(buffer, frame, geometry, needsBlur ? escapeXml(embedded) : "", signal);
+    if (signal.aborted) return null;
+    if (buffer !== canvas) context.drawImage(buffer, 0, 0, canvas.width, canvas.height);
+  }
+  if (!background && warmFrame && photoSource && maxDimension >= 280 && maxDimension <= 560)
+    warmBackdrop(photoSource, frame, geometry, canvas);
+  // SVG image decoding in WebKit does not reliably make embedded JPEG pixels
+  // available for concurrent snapshots. Composite the decoded photo directly.
+  if (includePhoto && (detail || photograph)) {
+    context.save();
+    context.scale(canvas.width / width, canvas.height / height);
+    const photoRadius = Math.min(frame.radius * 2, photo.width / 2, photo.height / 2);
+    context.beginPath();
+    context.roundRect(
+      photo.x,
+      photo.y,
+      photo.width,
+      photo.height,
+      photoRadius,
+    );
+    context.clip();
+    context.imageSmoothingQuality = "high";
+    // Keep blur generation on the small image. Composite the sharp image
+    // directly into the frame, with the same crop and rotation as the editor.
+    if (detail && photoSource) {
+      const bitmap = rotatedPhotoBitmap(detail, photoSource.width, photoSource.height, photoSource.crop?.rotation);
+      const crop = bitmapCrop(photoSource, bitmap.width, bitmap.height);
+      context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, photo.x, photo.y, photo.width, photo.height);
+    } else if (photograph) {
+      context.drawImage(photograph, photo.x, photo.y, photo.width, photo.height);
+    }
+    const borderWidth = frame.photoBorderWidth ?? 0;
+    if (borderWidth > 0) {
+      const bw = Math.min(borderWidth, photo.width / 2, photo.height / 2);
+      context.strokeStyle = frame.photoBorderColor || "#FFFFFF";
+      context.lineWidth = bw;
+      context.beginPath();
+      context.roundRect(
+        photo.x + bw / 2,
+        photo.y + bw / 2,
+        Math.max(0, photo.width - bw),
+        Math.max(0, photo.height - bw),
+        Math.max(0, photoRadius - bw / 2),
+      );
+      context.stroke();
+    }
+    context.restore();
+  }
+  return canvas;
+}
+
+async function drawFilteredFrame(
+  canvas: HTMLCanvasElement,
+  frame: FrameSettings,
+  { width, height, photo }: CanvasGeometry,
+  href: string,
+  signal: AbortSignal,
+) {
   const overscan = Math.min(
     Math.min(width, height) * 0.25,
     Math.max(Math.min(width, height) * 0.08, frame.blur * 3),
@@ -130,55 +220,10 @@ export async function rasterize(
     image.src = url;
     await loaded;
     await image.decode();
-    if (signal.aborted) return null;
+    if (signal.aborted) return;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("无法生成相框预览");
     context.drawImage(image, 0, 0);
-    if (warmFrame && photoSource && maxDimension >= 280 && maxDimension <= 560)
-      warmBackdrop(photoSource, frame, geometry, canvas);
-    // SVG image decoding in WebKit does not reliably make embedded JPEG pixels
-    // available for concurrent snapshots. Composite the decoded photo directly.
-    if (includePhoto && (detail || photograph)) {
-      context.save();
-      context.scale(canvas.width / width, canvas.height / height);
-      const photoRadius = Math.min(frame.radius * 2, photo.width / 2, photo.height / 2);
-      context.beginPath();
-      context.roundRect(
-        photo.x,
-        photo.y,
-        photo.width,
-        photo.height,
-        photoRadius,
-      );
-      context.clip();
-      context.imageSmoothingQuality = "high";
-      // Keep blur generation on the small image. Composite the sharp image
-      // directly into the frame, with the same crop and rotation as the editor.
-      if (detail && photoSource) {
-        const bitmap = rotatedPhotoBitmap(detail, photoSource.width, photoSource.height, photoSource.crop?.rotation);
-        const crop = bitmapCrop(photoSource, bitmap.width, bitmap.height);
-        context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, photo.x, photo.y, photo.width, photo.height);
-      } else if (photograph) {
-        context.drawImage(photograph, photo.x, photo.y, photo.width, photo.height);
-      }
-      const borderWidth = frame.photoBorderWidth ?? 0;
-      if (borderWidth > 0) {
-        const bw = Math.min(borderWidth, photo.width / 2, photo.height / 2);
-        context.strokeStyle = frame.photoBorderColor || "#FFFFFF";
-        context.lineWidth = bw;
-        context.beginPath();
-        context.roundRect(
-          photo.x + bw / 2,
-          photo.y + bw / 2,
-          Math.max(0, photo.width - bw),
-          Math.max(0, photo.height - bw),
-          Math.max(0, photoRadius - bw / 2),
-        );
-        context.stroke();
-      }
-      context.restore();
-    }
-    return canvas;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -192,16 +237,17 @@ export function usePreviewBackdrop(
 ) {
   const [image, setImage] = useState<HTMLCanvasElement | null>(null);
   const [error, setError] = useState(false);
+  const local = useRef<Backdrops>(new Map());
+  const recent = (photo && samples.get(photo)?.recent) ?? local.current;
   useEffect(() => {
     if (!photo) return;
-    const record = samples.get(photo) ?? { users: 0, frames: new Map<string, HTMLCanvasElement>() };
+    const record = samples.get(photo) ?? { users: 0, frames: new Map<string, HTMLCanvasElement>(), recent };
     record.users++;
     samples.set(photo, record);
     return () => {
       if (!--record.users) samples.delete(photo);
     };
   }, [photo]);
-  const recent = useRef(new Map<string, { source: string; bitmap: HTMLCanvasElement }>());
   const solid = frame.type === "solid" && !frame.shadow;
   // Switching away from a blur used to stretch the previous backdrop below
   // the new photo for a few frames. A flat colour never needs an SVG decode.
@@ -218,7 +264,7 @@ export function usePreviewBackdrop(
   }, [color]);
   const key = backdropKey(frame, geometry, photo);
   const sample = photo ? samples.get(photo)?.frames.get(key) : undefined;
-  const cached = recent.current.get(key);
+  const cached = recent.get(key);
   const hit = cached?.source === source ? cached.bitmap : null;
   useEffect(() => {
     setError(false);
@@ -226,14 +272,13 @@ export function usePreviewBackdrop(
     const controller = new AbortController();
     const timer = window.setTimeout(
       () => {
-        void rasterize(source, frame, geometry, controller.signal, false, 1600, photo)
+        void rasterize(source, frame, geometry, controller.signal, false, backdropSize(frame, geometry), photo)
           .then((bitmap) => {
             if (!bitmap || controller.signal.aborted) return;
-            recent.current.delete(key);
-            recent.current.set(key, { source, bitmap });
-            // Two local previews allow switching back and forth. The cache goes
-            // away with this photograph and never holds the full-size original.
-            while (recent.current.size > 2) recent.current.delete(recent.current.keys().next().value!);
+            recent.delete(key);
+            recent.set(key, { source, bitmap });
+            // The editor and proof can use the same two filtered backgrounds.
+            while (recent.size > 2) recent.delete(recent.keys().next().value!);
             setImage(bitmap);
           })
           .catch(() => {
@@ -246,6 +291,6 @@ export function usePreviewBackdrop(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [key, source, plain, hit]);
+  }, [key, source, plain, hit, recent]);
   return { image: plain ?? hit ?? sample ?? image, error };
 }

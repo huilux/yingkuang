@@ -26,13 +26,16 @@ export function useSelectionMotion(
     previous.current = { item, key, time: now };
     const mode = motionFor(marker);
     if (!marker.animate || !before || before.key === key || mode === "off") return;
-    const next = item.getBoundingClientRect();
-    const old = before.item.isConnected ? before.item.getBoundingClientRect() : null;
-    const dx = old ? old.left - next.left : 0;
-    const dy = old ? old.top - next.top : 0;
     const quick = now - before.time < 95;
+    // Held keys and quiet mode only fade the marker. Reading bounds after
+    // each virtual row update would force synchronous layout for no move.
+    const old = !quick && mode === "smooth" && before.item.isConnected
+      ? before.item.getBoundingClientRect() : null;
+    const next = old && item.getBoundingClientRect();
+    const dx = old && next ? old.left - next.left : 0;
+    const dy = old && next ? old.top - next.top : 0;
     const adjacent =
-      old &&
+      old && next &&
       next.width &&
       next.height &&
       old.width &&
@@ -40,7 +43,7 @@ export function useSelectionMotion(
       Math.abs(dx) < parent.clientWidth * 0.85 &&
       Math.abs(dy) < parent.clientHeight * 0.92;
     let animation: Animation;
-    if (adjacent && mode === "smooth" && !quick) {
+    if (adjacent) {
       const x = old.width / next.width,
         y = old.height / next.height;
       animation = marker.animate(
@@ -67,9 +70,12 @@ export function useSelectionMotion(
 }
 
 type Axis = "scrollTop" | "scrollLeft";
-const scrolling = new WeakMap<HTMLElement, () => void>();
+const scrolling = new WeakMap<HTMLElement, { stop: () => void; target: number }>();
+export function pendingRevealTarget(node: HTMLElement) {
+  return scrolling.get(node)?.target;
+}
 export function stopReveal(node: HTMLElement) {
-  scrolling.get(node)?.();
+  scrolling.get(node)?.stop();
 }
 
 // A short nearby step gets eased scrolling. Home, End, resize and large
@@ -80,8 +86,8 @@ export function reveal(node: HTMLElement, axis: Axis, to: number, nearby: boolea
   stopReveal(node);
   const start = node[axis];
   const distance = to - start;
-  const dimension = axis === "scrollTop" ? node.clientHeight : node.clientWidth;
   if (!distance) return;
+  const dimension = axis === "scrollTop" ? node.clientHeight : node.clientWidth;
   if (!nearby || Math.abs(distance) > dimension * 0.85 || motionFor(node) !== "smooth") {
     node[axis] = to;
     reflect?.();
@@ -114,6 +120,6 @@ export function reveal(node: HTMLElement, axis: Axis, to: number, nearby: boolea
   node.addEventListener("wheel", stop, { passive: true });
   node.addEventListener("pointerdown", stop);
   media.addEventListener("change", finish);
-  scrolling.set(node, stop);
+  scrolling.set(node, { stop, target: to });
   frame = requestAnimationFrame(advance);
 }

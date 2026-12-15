@@ -23,12 +23,12 @@
   const disk=new Map([['/projects/B.yingkuang.json',JSON.stringify(projectB)],['/projects/bad.yingkuang.json','{broken'],['/projects/slow.yingkuang.json',JSON.stringify(projectSlow)]]);
   localStorage.setItem(keys[0],JSON.stringify({paths:[a],activePath:a,checkedPaths:[a],documentsByPath:{[a]:docA},templateIdsByPath:{[a]:global.id},exportSettings:settings}));
   localStorage.setItem(keys[1],JSON.stringify({version:2,overrides:[global],custom:[]}));localStorage.setItem(keys[2],global.id);localStorage.removeItem(keys[3]);
-  let openPath=null,savePath='/projects/A.yingkuang.json',failWrite=false,releaseSlow,exported;const writes=[];
+  let openPath=null,savePath='/projects/A.yingkuang.json',failWrite=false,releaseSlow,exported,holdWrite;const writes=[];
   mockIPC((command,args)=>{
     if(command==='plugin:dialog|save')return savePath;
     if(command==='plugin:dialog|open')return openPath;
     if(command==='read_project_file'){if(!disk.has(args.path))throw new Error('Missing project');return disk.get(args.path);}
-    if(command==='write_project_file'){if(failWrite)throw new Error('Disk full');parsePhotoProject(args.content);disk.set(args.path,args.content);writes.push(args.path);return;}
+    if(command==='write_project_file'){if(failWrite)throw new Error('Disk full');parsePhotoProject(args.content);disk.set(args.path,args.content);writes.push(args.path);return holdWrite;}
     if(command==='inspect_images_resilient'){
       if(args.paths[0]==='/photos/slow.jpg')return new Promise(resolve=>{releaseSlow=()=>resolve({items:[photo(args.paths[0])],failures:[]});});
       return {items:args.paths.filter(path=>path!==missing).map(photo),failures:args.paths.filter(path=>path===missing).map(path=>({path,reason:'Moved original'}))};
@@ -110,8 +110,37 @@
     t.assert(disk.get('/projects/C.yingkuang.json')===originalC,'Save As overwrote the source project');
     t.assert(parsePhotoProject(disk.get('/projects/D.yingkuang.json')).id!==parsePhotoProject(originalC).id,'Save As reused the source project identity');
     openPath='/projects/A.yingkuang.json';keydown(host.querySelector('.app-shell'),'o',{ctrlKey:true});await t.waitFor(()=>session().projectInfo?.name==='A旅行','Ctrl+O did not open project');
-    const savedCount=writes.length;keydown(host.querySelector('.app-shell'),'s',{ctrlKey:true});await t.waitFor(()=>writes.length===savedCount+1&&!host.querySelector('.project-dialog'),'Ctrl+S did not save project');
+    const savedCount=writes.length,canvas=host.querySelector('.design-canvas');
+    let releaseWrite;
+    holdWrite=new Promise(resolve=>{releaseWrite=resolve;});
+    canvas.focus();
+    keydown(canvas,'s',{ctrlKey:true});
+    await t.waitFor(()=>writes.length===savedCount+1,'Ctrl+S did not save project');
+    await t.frame();
+    const dialogDuringSave=host.querySelector('.project-dialog');
+    const retainedFocus=document.activeElement===canvas;
+    // Keep editing while the native writer owns the earlier snapshot.
+    host.querySelector('[aria-label="展开胶片栏"]')?.click();
+    await t.frame();
+    const savedChecks=JSON.parse(disk.get(writes.at(-1))).session.checkedPaths;
+    host.querySelector('.photo-check-button').click();
+    await t.waitFor(()=>session().checkedPaths.includes(a)!==savedChecks.includes(a),'Could not change a check during save');
+    releaseWrite();
+    holdWrite=undefined;
+    await t.waitFor(()=>!host.querySelector('[aria-label="保存当前项目文件"]').disabled,'Save did not finish');
+    t.assert(!dialogDuringSave && retainedFocus,'Ctrl+S opened project management or took focus during the write');
+    t.assert(host.querySelector('.project-save-action .dirty') && session().checkedPaths.includes(a)!==savedChecks.includes(a),
+      'An older save reported a newer change as saved');
     t.assert(writes.at(-1)==='/projects/A.yingkuang.json'&&session().documentsByPath[a].layers[0].locked,'Shortcut save lost original groups or locks');
+    failWrite=true;
+    keydown(canvas,'s',{ctrlKey:true});
+    await t.waitFor(()=>host.querySelector('.project-dialog [role="alert"]')?.textContent.includes('Disk full'),'Quick save failure did not offer retry');
+    failWrite=false;
+    button('保存项目').click();
+    await t.waitFor(()=>writes.length===savedCount+2&&!host.querySelector('.project-dialog'),'Quick save retry failed');
+    t.assert(!host.querySelector('.project-save-action .dirty') &&
+      JSON.parse(disk.get(writes.at(-1))).session.checkedPaths.includes(a)===session().checkedPaths.includes(a),
+      'Retry did not save the change made during the first write');
     releaseSlow=undefined;openPath='/projects/slow.yingkuang.json';keydown(host.querySelector('.app-shell'),'o',{ctrlKey:true});await t.waitFor(()=>releaseSlow&&host.querySelector('.project-dialog'),'Shortcut read did not begin');
     t.assert(host.querySelector('.project-dialog').contains(document.activeElement),'Busy project dialog did not focus an available control');
     button('停止读取项目').click();releaseSlow();await t.waitFor(()=>host.querySelector('.project-dialog').getAttribute('aria-busy')==='false','Shortcut read did not cancel');

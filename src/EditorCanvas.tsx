@@ -86,6 +86,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   const { image, error } = usePreviewBackdrop(photo.thumbnailDataUrl, design.frame, geometry, photo);
   const { image: originalPhoto, error: photoError, loading: photoLoading, retry: retryPhoto } = useEditorPhoto(photo);
   const editorPhoto = useMemo(() => originalPhoto && rotatedPhotoBitmap(originalPhoto, photo.width, photo.height, photo.crop?.rotation), [originalPhoto, photo.width, photo.height, photo.crop?.rotation]);
+  const photoCrop = useMemo(() => editorPhoto ? bitmapCrop(photo, editorPhoto.width, editorPhoto.height) : undefined, [photo, editorPhoto]);
   const clipPhoto = useCallback((context: Konva.Context) => {
     context.beginPath();
     context.roundRect(0, 0, geometry.photo.width, geometry.photo.height,
@@ -104,7 +105,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
     : 0;
   const [photoPaletteColors, setPhotoPaletteColors] = useState<string[]>([]);
   useEffect(() => {
-    if (!maxPaletteCount) { setPhotoPaletteColors([]); return; }
+    if (!maxPaletteCount) { setPhotoPaletteColors(colors => colors.length ? [] : colors); return; }
     let alive = true;
     void extractPhotoPalette(photo, maxPaletteCount).then((colors) => {
       if (alive) setPhotoPaletteColors(colors);
@@ -184,7 +185,10 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   useLayoutEffect(() => {
     const element = viewportRef.current;
     if (!element) return;
-    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = element;
+      setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -456,7 +460,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
           <Rect visible={!!editorPhoto || !!image} width={geometry.width} height={geometry.height} fill={design.frame.color} />
           {image && <CanvasImage name="preview-backdrop" image={image} width={geometry.width} height={geometry.height} />}
           {editorPhoto && <Group x={geometry.photo.x} y={geometry.photo.y} clipFunc={clipPhoto}>
-            <CanvasImage name="preview-photo" image={editorPhoto} crop={bitmapCrop(photo, editorPhoto.width, editorPhoto.height)} width={geometry.photo.width} height={geometry.photo.height} />
+            <CanvasImage name="preview-photo" image={editorPhoto} crop={photoCrop} width={geometry.photo.width} height={geometry.photo.height} />
             {(design.frame.photoBorderWidth ?? 0) > 0 && (() => {
               const photoRadius = Math.min(design.frame.radius * 2, geometry.photo.width / 2, geometry.photo.height / 2);
               const bw = Math.min(design.frame.photoBorderWidth!, geometry.photo.width / 2, geometry.photo.height / 2);

@@ -102,6 +102,8 @@
       editor.viewport.focus();keydown(editor.viewport,'ArrowRight');await t.frame(); // Real undoable edit.
       const before=JSON.stringify(snapshot()),originalCamera=camera(editor),selected=selection();
       const undo=button('撤销').disabled,redo=button('重做').disabled,preview=await open();
+      t.assert(preview.stage.findOne('.preview-backdrop').image()===editor.stage.findOne('.preview-backdrop').image(),
+        'Opening the same proof rebuilt the filtered background');
       t.assert(preview.viewport.clientWidth>editor.viewport.clientWidth,'Preview did not gain display space');
       t.assert(!preview.stage.findOne('.overlay-world').visible(),'Preview displays edit guides');
       t.assert(preview.world.find('.watermark-layer').every(node=>!node.draggable()&&!node.isListening()),'Preview permits watermark editing');

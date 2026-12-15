@@ -40,7 +40,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useReducer,
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { createPhotoProject, migrateNavigationDigest, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, type PhotoProject } from "./project-files";
+import { createPhotoProject, migrateNavigationDigest, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, savedProjectDigest, type PhotoProject } from "./project-files";
 import { inspectPhotoBatches, inspectPhotoPaths, type InspectReport } from "./photo-inspection";
 import { PhotoList } from "./PhotoList";
 import { PhotoName } from "./workspace/PhotoName";
@@ -94,7 +94,7 @@ import { ImportNotice, ImportProgress, ImportReport, type ImportSummary } from "
 import { reviewSets, type ReviewRange } from "./photo-scope";
 import { SourceReview } from "./workspace/SourceReview";
 import { HeaderImport } from "./workspace/HeaderImport";
-import { PhotoGrid } from "./workspace/PhotoGrid";
+import { PhotoGrid, type GridPosition } from "./workspace/PhotoGrid";
 import { ShotSummary, ShotDetails } from "./workspace/ShotDetails";
 import { Status } from "./workspace/Status";
 import { usePhotoSelection } from "./workspace/usePhotoSelection";
@@ -328,9 +328,12 @@ function App() {
   const [sessionStore] = useState(() => createSessionStore(sessionKey, invoke));
   const [snapshotSaving, setSnapshotSaving] = useState(false);
   const [showProjectDialog,setShowProjectDialog] = useState(false);
+  const [quickSaveFailed, setQuickSaveFailed] = useState(false);
   const [projectBusy,setProjectBusy] = useState(false);
   const [projectReading,setProjectReading] = useState(false);
   const [workspaceEpoch,setWorkspaceEpoch] = useState(0);
+  const overviewScroll = useRef<GridPosition | undefined>(undefined);
+  useLayoutEffect(() => { overviewScroll.current = undefined; }, [workspaceEpoch, photoFilter]);
   const projectFonts=useSyncExternalStore(subscribeFonts,fontSnapshot);
   const [directoryRelink,setDirectoryRelink]=useState<{pairs:{oldPath:string;photo:PhotoAsset}[];unresolved:number}>();
   const [projectStatus,setProjectStatus] = useState("");
@@ -438,6 +441,7 @@ function App() {
   const pendingSessionSave = useRef<(() => void) | null>(null);
   const sessionSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sessionDigestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const digestTarget = useRef<{ revision: symbol; info?: ProjectInfo } | null>(null);
   const sessionSaveEpoch = useRef(0);
   const [missingPhotos, setMissingPhotos] = useState<Array<{ path: string; reason: string }>>([]);
   const [pendingRelink, setPendingRelink] = useState<{ oldPath: string; photo: PhotoAsset } | null>(null);
@@ -667,20 +671,34 @@ function App() {
     persist?.();
   }
 
+  // Photo and draft navigation is recoverable, but excluded from projectDigest.
+  // A navigation write must neither restart nor invalidate an edit's pending check.
+  const projectRevision = useMemo(() => Symbol(), [
+    checkedIds, documents, exportSettings, photos, templateByPhoto, missingPhotos, collageLibrary.entries,
+  ]);
+  const latestProjectRevision = useRef(projectRevision);
+  useLayoutEffect(() => { latestProjectRevision.current = projectRevision; }, [projectRevision]);
+
   // Install the save for this exact commit before another input can relocate
   // paths or switch projects. Expensive batches are coalesced outside paint.
   useLayoutEffect(() => {
     if (!isNative || !sessionReady || loadState === "loading" || sessionWriteBlocked.current) return;
+    const navigationOnly = digestTarget.current?.revision === projectRevision && digestTarget.current.info === projectInfo;
     pendingSessionSave.current = () => {
       const snapshot = captureSession();
       const epoch = ++sessionSaveEpoch.current;
-      clearTimeout(sessionDigestTimer.current);
-      if (projectInfo?.savedDigest) sessionDigestTimer.current = setTimeout(() => {
-        void projectDigest(snapshot).then(digest => {
-          if (epoch === sessionSaveEpoch.current) setProjectDirty(digest !== projectInfo.savedDigest);
-        }).catch(() => { if (epoch === sessionSaveEpoch.current) setProjectDirty(true); });
-      }, 300);
-      else setProjectDirty(snapshot.paths.length > 0 || !!snapshot.collages?.length);
+      if (!navigationOnly) {
+        const target = { revision: projectRevision, info: projectInfo };
+        digestTarget.current = target;
+        clearTimeout(sessionDigestTimer.current);
+        if (projectInfo?.savedDigest) sessionDigestTimer.current = setTimeout(() => {
+          if (digestTarget.current !== target) return;
+          void projectDigest(snapshot).then(digest => {
+            if (digestTarget.current === target) setProjectDirty(digest !== projectInfo.savedDigest);
+          }).catch(() => { if (digestTarget.current === target) setProjectDirty(true); });
+        }, 300);
+        else setProjectDirty(snapshot.paths.length > 0 || !!snapshot.collages?.length);
+      }
       function settled(error?: string) {
         if (sessionSaveEpoch.current !== epoch) return;
         setSnapshotSaving(false);
@@ -706,14 +724,16 @@ function App() {
     scheduledLibrary.current = collageLibrary;
     if (!changedDrafts && (transactionStart.current || photos.length >= 250)) {
       clearTimeout(sessionSaveTimer.current);
-      sessionSaveTimer.current = setTimeout(flushSessionSave, transactionStart.current ? 400 : 120);
+      // Large navigation-only snapshots can wait until the camera settles.
+      sessionSaveTimer.current = setTimeout(flushSessionSave, transactionStart.current ? 400 : navigationOnly ? 250 : 120);
     } else flushSessionSave();
     return () => clearTimeout(sessionSaveTimer.current);
-  }, [activePhoto?.path, checkedIds, documents, exportSettings, photos, sessionReady, loadState, templateByPhoto, missingPhotos,projectInfo,collageLibrary]);
+  }, [activePhoto?.path, projectRevision, projectInfo, collageLibrary.current, sessionReady, loadState]);
 
   useEffect(() => () => {
     flushSessionSave();
     clearTimeout(sessionDigestTimer.current);
+    digestTarget.current = null;
     sessionSaveEpoch.current++;
   }, []);
 
@@ -1213,6 +1233,17 @@ function App() {
     showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync ||
     interfaceSettings.open || closeDialog || pendingProjectSwitch || pendingRemoval || pendingRelink ||
     pendingStorageRecovery || projectBusy || exportRunning || exportChecking || closeSaving);
+  // A close request or another dialog can take focus while a quick save is
+  // writing. The close guard can display the error itself. Otherwise defer
+  // the retry UI until the workspace is available again.
+  useLayoutEffect(() => {
+    if (!quickSaveFailed) return;
+    if (closeDialog || showProjectDialog || !projectError) setQuickSaveFailed(false);
+    else if (!workspaceCovered) {
+      setQuickSaveFailed(false);
+      setShowProjectDialog(true);
+    }
+  }, [quickSaveFailed, closeDialog, showProjectDialog, projectError, workspaceCovered]);
   // A fullscreen restore and the following React commit can finish in either
   // order. Target the newly mounted editor, after the dialog releases focus.
   const pendingCanvasFocus = useRef<string | undefined>(undefined);
@@ -1694,7 +1725,7 @@ function App() {
 
   async function saveCurrentProject(name: string, asNew=false): Promise<boolean> {
     if(!isNative || importBusy.current || exportBusy.current || loadState==="loading" || sessionWriteBlocked.current)return false;
-    importBusy.current=true;setProjectBusy(true);if(!pendingProjectSwitch && !closeDialog)setShowProjectDialog(true);setProjectError("");setProjectStatus("正在准备项目文件…");
+    importBusy.current=true;setProjectBusy(true);setProjectError("");setProjectStatus("正在准备项目文件…");
     try {
       commitTransaction();
       const project=createPhotoProject(captureSession(),name,asNew?undefined:projectInfo?.id);
@@ -1706,13 +1737,26 @@ function App() {
         destination=projectFilePath(chosen);
       }
       project.savedAt=Date.now();
-      const digest=await projectDigest(project.session);
+      const digest=await savedProjectDigest(project);
       await invoke("write_project_file",{path:destination,content:JSON.stringify(project,null,2)});
       const info={id:project.id,name:project.name,path:destination,savedDigest:digest};
-      restoredSession.current={...project.session,projectInfo:info};
-      setProjectInfo(info);setProjectDirty(false);rememberProject(destination,project.name,activePhoto,activeDocument);setShowProjectDialog(false);setProjectStatus("");
-      setMessage(`已保存项目“${project.name}”`);return true;
-    }catch(error){setProjectError(`保存项目失败：${String(error)}`);setProjectStatus("");return false;}
+      const hasLaterEdits = latestProjectRevision.current !== projectRevision;
+      digestTarget.current = { revision: projectRevision, info };
+      restoredSession.current={...restoredSession.current,projectInfo:info};
+      setProjectInfo(info);
+      setProjectDirty(hasLaterEdits);
+      rememberProject(destination,project.name,activePhoto,activeDocument);
+      setShowProjectDialog(false);
+      setProjectStatus("");
+      setMessage(hasLaterEdits ? "已保存上一次修改，后续更改尚未保存" : `已保存项目“${project.name}”`);
+      return true;
+    } catch (error) {
+      setProjectError(`保存项目失败：${String(error)}`);
+      setProjectStatus("");
+      // Quick saves stay in the editor. Only open the retry UI on failure.
+      if (!showProjectDialog && !pendingProjectSwitch && !closeDialog) setQuickSaveFailed(true);
+      return false;
+    }
     finally{importBusy.current=false;setProjectBusy(false);}
   }
 
@@ -2677,7 +2721,7 @@ function App() {
           <span className="header-divider" />
           {activePhoto && <HeaderImport busy={loadState==="loading"} onImport={handleImport}
             onReview={isNative ? () => setReviewPhoto(activePhoto) : undefined} />}
-          <button className="tool-button project-button" type="button" aria-label="项目管理" title="项目管理 (Ctrl/⌘+O 打开项目)" disabled={!isNative || !sessionReady || loadState==="loading" || !!sessionWriteBlocked.current}
+          <button className="tool-button project-button" type="button" aria-label="项目管理" title="项目管理 (Ctrl/⌘+O 打开项目)" disabled={!isNative || !sessionReady || projectBusy || loadState==="loading" || !!sessionWriteBlocked.current}
             onClick={() => { if (editorRef.current?.isInteracting()) return; commitTransaction(); setProjectError(""); setProjectStatus(""); setShowProjectDialog(true); }}>
             <FolderOpen /><span>项目</span>
           </button>
@@ -2743,7 +2787,7 @@ function App() {
               busy={!sessionReady || loadState === "loading" || projectBusy}
               onOpen={isNative ? path => void openPhotoProject(path) : undefined} />}
             focusMode={focusMode} onFocusMode={toggleFocusMode}
-            overview={overview ? <PhotoGrid photos={visiblePhotos} active={activeId} checked={checkedSet} total={photos.length}
+            overview={overview ? <PhotoGrid scrollMemory={overviewScroll} photos={visiblePhotos} active={activeId} checked={checkedSet} total={photos.length}
               size={tileSize} textScale={ui.textScale} query={photoFilter.query} onQuery={query => setPhotoFilter(filter => ({ ...filter, query }))}
               onClear={() => setPhotoFilter(emptyPhotoFilter)} onActivate={activatePhoto} onCheck={toggleChecked} onExtend={extendChecked}
               onSelectAll={selectAllVisible} onEdit={id => switchView(false,id)} /> : undefined}

@@ -68,6 +68,10 @@
     await click(q(".template-view"));
     await click(q("#tab-frame"));
     t.assert(marker !== tabs.style.getPropertyValue("--indicator-start"), "Tab marker stayed at templates");
+    t.assert(
+      !q("#panel-frame").getAnimations({subtree:true}).some(effect => effect.animationName === "show-tools"),
+      "Frame controls replayed individual fades inside the sliding panel",
+    );
     await click(control("同步调节留白"));
     const panel = q("#panel-frame");
     panel.scrollTop = panel.scrollHeight;
@@ -147,6 +151,9 @@
     await click(q("#tab-watermark"));
     const firstVisible = ctx.world.findOne(".watermark-layer").id();
     await click(q(`[data-layer-id="${CSS.escape(firstVisible)}"] .layer-main`));
+    const arrivals = q(".selected-layer-panel").getAnimations({ subtree: true })
+      .filter(effect => effect.animationName === "lift-tools");
+    t.assert(arrivals.length <= 1, "Layer properties moved twice during the same transition");
     await t.waitFor(() => overlay.findOne(".selection-box"), "First selection after zoom was missing");
     for (const key of ["scaleX", "x", "y"])
       t.near(overlay[key](), ctx.world[key](), "Selection overlay lost " + key, 0.0001);

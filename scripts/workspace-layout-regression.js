@@ -10,7 +10,9 @@
   design.layers=Array.from({length:40},(_,i)=>({...design.layers[0],id:`workspace-${i}`,name:i===39?'LongElementNameWithoutSpaces'.repeat(3):`元素${i}`,source:'custom',customValue:`Text ${i}`,fontFamily:'Space Mono',fontSize:22,region:'canvas',x:.2+(i%8)*.08,y:.5,visible:true,locked:false}));
   const photos=Array.from({length:20},(_,i)=>({id:`layout-${i}`,path:`layout-${i}.jpg`,fileName:`layout-${i}.jpg`,width:i%2?400:600,height:i%2?600:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}}));
   localStorage.setItem(key,JSON.stringify({paths:photos.map(p=>p.path),activePath:photos[0].path,checkedPaths:[photos[0].path],documentsByPath:Object.fromEntries(photos.map(p=>[p.path,design]))}));
+  let cancelChooser;
   mockIPC((command,args)=>{
+    if(command==='plugin:dialog|save')return new Promise(resolve=>{cancelChooser=()=>resolve(null);});
     if(command==='inspect_images_resilient')return {items:photos.filter(p=>args.paths.includes(p.path)),failures:[]};
     if(command==='load_editor_photo')return '/demo.jpg';if(command==='list_fonts')return {fonts:[],errors:[]};
   },{shouldMockEvents:true});
@@ -44,9 +46,14 @@
     t.assert(document.activeElement===host.querySelector('summary[aria-label="更多照片移除操作"]'),'Cancelling clear lost keyboard focus');
     for(const command of [{ctrlKey:true},{metaKey:true}]){
       const trigger=host.querySelector('summary[aria-label="更多照片移除操作"]');trigger.focus();
+      const beforeSave=localStorage.getItem(key);
       trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'s',...command,bubbles:true,cancelable:true}));
-      await t.waitFor(()=>host.querySelector('.project-dialog'),'Photo menu swallowed the save shortcut');
-      host.querySelector('[aria-label="关闭项目窗口"]').click();await t.frame();
+      await t.waitFor(()=>cancelChooser,'Photo menu swallowed the save shortcut');
+      await t.frame();
+      t.assert(!host.querySelector('.project-dialog'),'First save opened the manager behind the file chooser');
+      cancelChooser();cancelChooser=undefined;
+      await t.waitFor(()=>!host.querySelector('.project-save-action').disabled,'Save cancellation did not finish');
+      t.assert(document.activeElement===trigger && localStorage.getItem(key)===beforeSave,'Cancelling the first save changed focus or work');
     }
     t.assert(host.querySelector('.inspector-panel #tab-template')&&!host.querySelector('.watermark-panel'),'Initial workspace did not use a single inspector');
     host.querySelector('[aria-label="展开左侧面板"]').click();await t.frame();

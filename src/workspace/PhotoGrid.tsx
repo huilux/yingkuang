@@ -1,15 +1,20 @@
 import { pixelDetail } from "../pixels";
 import { finishPhotoRoute } from "./motion";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import { gridStep, gridViewport, layoutPhotoGrid } from "../photo-grid-layout";
 import type { PhotoAsset } from "../types";
 import { directions } from "./commands";
-import { reveal, stopReveal, useSelectionMotion } from "./navigation-motion";
+import { pendingRevealTarget, reveal, stopReveal, useSelectionMotion } from "./navigation-motion";
 import { PhotoName } from "./PhotoName";
+
+export type GridPosition = {
+  active: string; top: number; width: number; height: number; row?: number; rowTop?: number; caption: number;
+};
 
 type Props = {
   picking?: boolean;
+  scrollMemory?: RefObject<GridPosition | undefined>;
   photos: PhotoAsset[];
   total: number;
   active: string;
@@ -29,6 +34,7 @@ type Props = {
 // Keep DOM focus on the viewport even when a fast scroll recycles the active row.
 export function PhotoGrid({
   picking,
+  scrollMemory,
   photos,
   total,
   active,
@@ -47,7 +53,7 @@ export function PhotoGrid({
   const id = useId();
   const viewport = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const lastRow = useRef<number | undefined>(undefined);
+  const lastView = useRef<GridPosition | undefined>(undefined);
   const [view, setView] = useState({ width: 0, height: 0, top: 0 });
   const caption = Math.ceil(23 * textScale);
   const inset = 12;
@@ -64,31 +70,50 @@ export function PhotoGrid({
 
   useLayoutEffect(() => {
     const node = viewport.current!;
-    const resize = () => setView({ width: node.clientWidth, height: node.clientHeight, top: node.scrollTop });
+    const resize = () => {
+      const { clientWidth: width, clientHeight: height } = node;
+      const top = lastView.current ? node.scrollTop : scrollMemory?.current?.top ?? 0;
+      setView((v) => v.width === width && v.height === height && v.top === top ? v : { width, height, top });
+    };
     const observer = new ResizeObserver(resize);
     resize();
     observer.observe(node);
     node.focus({ preventScroll: true });
     return () => {
+      // Enter can unmount the grid before a keyboard scroll has settled.
+      if (scrollMemory && lastView.current) {
+        scrollMemory.current = { ...lastView.current, top: pendingRevealTarget(node) ?? node.scrollTop };
+      }
       stopReveal(node);
       observer.disconnect();
     };
-  }, []);
+  }, [scrollMemory]);
   useLayoutEffect(() => {
+    if (!view.width) return;
     const node = viewport.current!;
+    // Restore only after the spacer has its full height. A checkbox changes
+    // the batch without moving the active photo, which may be far offscreen.
+    const previous = lastView.current;
+    const saved = !previous ? scrollMemory?.current : undefined;
     const row = layout.rows[rowIndex];
-    const nearby = lastRow.current !== undefined && Math.abs(rowIndex - lastRow.current) <= 1;
-    lastRow.current = rowIndex;
+    lastView.current = { active, row: rowIndex, rowTop: row?.y, caption, ...view };
+    if (saved?.active === active && saved.rowTop === row?.y && saved.caption === caption &&
+        saved.width === view.width && saved.height === view.height) {
+      node.scrollTop = saved.top;
+      return;
+    }
+    const previousTop = saved?.top ?? node.scrollTop;
+    const nearby = previous?.row !== undefined && Math.abs(rowIndex - previous.row) <= 1;
     if (!row) {
       stopReveal(node);
       node.scrollTop = 0;
       return;
     }
     const bottom = row.y + row.height + caption + inset * 2;
-    const top = row.y < node.scrollTop ? row.y : Math.max(node.scrollTop, bottom - node.clientHeight);
+    const top = row.y < previousTop ? row.y : Math.max(previousTop, bottom - node.clientHeight);
     reveal(node, "scrollTop", top, nearby);
     setView((v) => (v.top === node.scrollTop ? v : { ...v, top: node.scrollTop }));
-  }, [layout, current, rowIndex, caption, view.height]);
+  }, [layout, active, rowIndex, caption, view.height, scrollMemory]);
   useSelectionMotion(viewport, active, ".grid-cursor", layout);
   useLayoutEffect(()=>{
     if(!picking && view.width && viewport.current)finishPhotoRoute(viewport.current);
@@ -116,6 +141,9 @@ export function PhotoGrid({
       if (next >= 0 && next !== current) {
         if (event.shiftKey && current >= 0) onExtend(active, photos[next].id);
         onActivate(photos[next].id);
+      } else if (next >= 0 && (key === "Home" || key === "End")) {
+        const node = event.currentTarget;
+        reveal(node, "scrollTop", key === "Home" ? 0 : node.scrollHeight - node.clientHeight, false);
       }
     } else if (event.key === " " || event.key === "Enter" || (vim && key === "v")) {
       event.preventDefault();
@@ -191,7 +219,11 @@ export function PhotoGrid({
         onKeyDown={onKey}
         onScroll={(event) => {
           const top = event.currentTarget.scrollTop;
-          setView((prev) => ({ ...prev, top }));
+          const next = gridViewport(layout.rows, top, view.height);
+          setView((prev) => {
+            const before = prev === view ? range : gridViewport(layout.rows, prev.top, prev.height);
+            return next.start === before.start && next.end === before.end ? prev : { ...prev, top };
+          });
         }}
       >
         {!photos.length ? (

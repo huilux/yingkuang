@@ -12,7 +12,8 @@
  const photo={id:'close.jpg',path:'close.jpg',fileName:'close.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{}};
  let destroyed=0,written=0,failWrite=false,savePath='/projects/close.yingkuang.json',finishExport;
  const reports=[];
- for(const scenario of ['discard','save','clean','export']){
+ for(const scenario of ['discard','save','clean','export','quick-save-failure']){
+  let rejectWrite;
   localStorage.setItem(key,JSON.stringify({paths:[photo.path],activePath:photo.path,checkedPaths:[photo.path],documentsByPath:{[photo.path]:design},exportSettings:{directory:'/output',range:'current'}}));
   destroyed=0;written=0;failWrite=false;savePath='/projects/close.yingkuang.json';
   mockWindows('main');mockIPC((command,args)=>{
@@ -20,7 +21,10 @@
    if(command==='load_editor_photo')return '/demo.jpg';if(command==='list_fonts')return {fonts:[],errors:[]};
    if(command==='plugin:window|destroy'){destroyed++;return;}
    if(command==='plugin:dialog|save')return savePath;
-   if(command==='write_project_file'){if(failWrite)throw Error('Test disk full');written++;return;}
+   if(command==='write_project_file'){
+    if(scenario==='quick-save-failure')return new Promise((_,reject)=>{rejectWrite=reject;});
+    if(failWrite)throw Error('Test disk full');written++;return;
+   }
    if(command==='preflight_export')return {ready:true,total:1,errors:[],warnings:[]};
    if(command==='export_images')return new Promise(resolve=>{finishExport=()=>resolve({elapsedMs:1,total:1,succeeded:1,failed:0,skipped:0,cancelled:false,outputDirectory:'/output',failures:[],warnings:[]});});
   },{shouldMockEvents:true});
@@ -29,7 +33,17 @@
   try{
    const {default:App}=await import(`/src/App.tsx?close-protection=${Date.now()}-${scenario}`);root.render(React.createElement(App));
    await t.waitFor(()=>host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Close fixture did not restore');
-   if(scenario==='clean'){
+   if(scenario==='quick-save-failure'){
+    host.querySelector('.project-save-action').click();
+    await t.waitFor(()=>rejectWrite,'Quick save did not begin');
+    await emit('tauri://close-requested');await t.waitFor(dialog,'Close guard missing during quick save');
+    rejectWrite(Error('Test disk full'));
+    await t.waitFor(()=>dialog()?.querySelector('[role="alert"]')?.textContent.includes('Test disk full'),'Quick save failure missing from close guard');
+    t.assert(!dialog().closest('[inert]') && dialog().contains(document.activeElement) && !host.querySelector('.project-dialog'),
+      'Quick save failure stole focus from the close guard');
+    button('返回应用').click();await t.frame();
+    t.assert(!dialog()&&!destroyed,'Cannot return to the workspace after a failed save');
+   }else if(scenario==='clean'){
     host.querySelector('[aria-label="项目管理"]').click();await t.frame();button('保存项目').click();await t.waitFor(()=>written===1&&!host.querySelector('.project-dialog'),'Initial save failed');
     await emit('tauri://close-requested');await t.waitFor(()=>destroyed===1,'System close did not exit a clean project');
     t.assert(!dialog(),'Clean saved project asked to save again');

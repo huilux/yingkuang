@@ -10,13 +10,17 @@ export function filmstripCardWidth(height: number, textScale: number) {
   return Math.max(captionWidth, Math.round((height - 37) * 1.5 + 14));
 }
 
+export function firstPhotoIndex(count: number, scrollLeft: number, cardWidth: number) {
+  return Math.max(0, Math.min(count, Math.floor(scrollLeft / cardWidth)));
+}
+
 export function photoListWindow(
   count: number,
   scrollLeft: number,
   width: number,
   cardWidth = photoCardWidth,
 ) {
-  const first = Math.max(0, Math.min(count, Math.floor(Math.max(0, scrollLeft) / cardWidth)));
+  const first = firstPhotoIndex(count, scrollLeft, cardWidth);
   return {
     start: Math.max(0, first - 4),
     end: Math.min(count, first + Math.max(1, Math.ceil(width / cardWidth)) + 4),

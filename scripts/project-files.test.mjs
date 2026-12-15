@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {builtInTemplates,cloneDocument} from '../src/editor-model.ts';
-import {createPhotoProject,parsePhotoProject,projectDigest,projectFilePath} from '../src/project-files.ts';
+import {createPhotoProject,parsePhotoProject,projectDigest,projectFilePath,savedProjectDigest} from '../src/project-files.ts';
 import {parseSession,relocateSessionPath} from '../src/session-storage.ts';
 import {buildExportPlan} from '../src/export-workflow.ts';
 
@@ -62,6 +62,10 @@ test('export uses the current library name while saved photo layouts remain inde
 test('project digest is stable across JSON key order and ignores local association and retired template copies',async()=>{
   const {templates,session}=fixture(),project=createPhotoProject(session,'Trip A','trip-a');
   const expected=await projectDigest(project.session);
+  assert.equal(await savedProjectDigest(project),expected);
+  assert.equal(project.session.activePath,session.activePath);
+  session.documentsByPath[session.activePath].frame.paddingX+=1;
+  assert.equal(await savedProjectDigest(project),expected,'An edit mutated the in-flight project');
   const reversed=Object.fromEntries(Object.entries(structuredClone(project.session)).reverse());reversed.projectInfo={id:'other',name:'Other',path:'/different'};
   reversed.templateSnapshots={unused:templates[0]};reversed.templateSnapshotByPath={};
   assert.equal(await projectDigest(reversed),expected);

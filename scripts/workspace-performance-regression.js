@@ -10,13 +10,16 @@
   delete design.distributions;delete design.alignments;
   design.layers=design.layers.map((layer,i)=>({...layer,source:'custom',customValue:`Caption ${i}`}));
   const paths=Array.from({length:1000},(_,i)=>`/generated/perf-${i}.jpg`);
-  localStorage.setItem(key,JSON.stringify({paths,activePath:paths[0],checkedPaths:paths,documentsByPath:Object.fromEntries(paths.map(path=>[path,design]))}));
+  const projectInfo={id:'perf',path:'/generated/perf.yingkuang.json',name:'Perf',savedDigest:'0'.repeat(64)};
+  localStorage.setItem(key,JSON.stringify({paths,activePath:paths[0],checkedPaths:paths,projectInfo,documentsByPath:Object.fromEntries(paths.map(path=>[path,design]))}));
   mockIPC((command,args)=>command==='inspect_images_resilient'?{items:args.paths.map(path=>({id:path,path,fileName:path.split('/').pop(),width:6000,height:4000,megapixels:24,thumbnailDataUrl:'/demo.jpg',metadata:{}})),failures:[]}:command==='load_editor_photo'?'/demo.jpg':undefined,{shouldMockEvents:true});
   const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2500';document.body.append(host);
   const root=createRoot(host),clone=window.structuredClone,write=Storage.prototype.setItem;
-  let clones=0,writes=0;
+  let clones=0,writes=0,commits=0,digests=0;
+  const digest=crypto.subtle.digest;
   try {
-    const {default:App}=await import(`/src/App.tsx?workspace-performance=${Date.now()}`);root.render(React.createElement(App));
+    const {default:App}=await import(`/src/App.tsx?workspace-performance=${Date.now()}`);
+    root.render(React.createElement(React.Profiler,{id:'workspace',onRender:()=>commits++},React.createElement(App)));
     await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='1000'&&!host.querySelector('[aria-label="项目管理"]').disabled,'Thousand-photo workspace did not restore',15000);
     host.querySelector('#tab-frame').click();await t.frame();
     const slider=host.querySelector('[aria-label="模糊程度"]'),original=Number(slider.value),direction=original<Number(slider.max)-10?1:-1;
@@ -33,6 +36,34 @@
     host.querySelector('[aria-label="撤销"]').click();await t.frame();
     t.assert(Number(slider.value)===original,'Undo did not restore the complete gesture in the inspector');
     await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).documentsByPath[paths[0]].frame.blur===original,'Undo was not saved after the coalescing interval');
-    return {photos:1000,documentClones:clones,writesDuringGesture,editMs:Math.round(editMs),finalStateSaved:true,undoGrouped:true};
-  }finally{window.structuredClone=clone;Storage.prototype.setItem=write;root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
+    const ctx=await t.context(host);
+    const background=()=>ctx.stage.findOne('.preview-backdrop')?.image();
+    await t.waitFor(background,'Missing frame preview');
+    const backdropEdge=Math.max(background().width,background().height);
+    const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    await pause(500);
+    async function scroll(node,axis) {
+      node[axis]=15;
+      await t.frame();
+      const before=commits;
+      for(let i=1;i<=8;i++){node[axis]=15+i*2;await t.frame();}
+      t.assert(node[axis]===31,'Scroll fixture did not move');
+      return commits-before;
+    }
+    const stripUpdates=await scroll(host.querySelector('.photo-list'),'scrollLeft');
+    host.querySelector('[aria-label="照片总览"]').click();
+    await t.frame();
+    const grid=host.querySelector('.grid-viewport');
+    const gridUpdates=await scroll(grid,'scrollTop');
+    crypto.subtle.digest=function(...args){digests++;return digest.apply(this,args);};
+    grid.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+    await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).activePath===paths[1],'Navigation was not saved');
+    await pause(450);
+    const counts={stripUpdates,gridUpdates,backdropEdge,digests};
+    t.assert(stripUpdates<4 && gridUpdates<4 && backdropEdge<=560 && digests===0,
+      'Extra work during photo navigation: '+JSON.stringify(counts));
+    grid.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
+    await t.waitFor(()=>digests>0,'Changing the checked set did not check for unsaved changes');
+    return {photos:1000,...counts,documentClones:clones,writesDuringGesture,editMs:Math.round(editMs),finalStateSaved:true,undoGrouped:true};
+  }finally{crypto.subtle.digest=digest;window.structuredClone=clone;Storage.prototype.setItem=write;root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();

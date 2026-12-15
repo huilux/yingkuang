@@ -16,7 +16,7 @@
 .grid-search button { background: transparent; border: 0; width: 24px; height: 24px; padding: 0; cursor: pointer; }
 .grid-search svg { width: 16px; height: 16px; }
 .grid-shortcuts { font-size: var(--caption); color: var(--text-tertiary); }
-.grid-viewport { overflow-y: auto; overflow-anchor: none; outline: none; min-height: 0; }
+.grid-viewport { overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; outline: none; min-height: 0; }
 .grid-viewport:focus-visible:not(:has([aria-current="true"])) { outline: 1px solid var(--accent); outline-offset: -1px; }
 .grid-space { position: relative; }
 .grid-space [role=row] { position: absolute; inset-inline: 0; }

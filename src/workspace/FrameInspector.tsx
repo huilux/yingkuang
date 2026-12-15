@@ -64,7 +64,7 @@ export function FrameInspector({
   const [photoPalette, setPhotoPalette] = useState<string[]>([]);
   useEffect(() => {
     if (frame.type !== "solid" || !photo.thumbnailDataUrl) {
-      setPhotoPalette([]);
+      setPhotoPalette(colors => colors.length ? [] : colors);
       return;
     }
     let active = true;

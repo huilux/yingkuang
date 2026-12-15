@@ -505,7 +505,8 @@ export function TemplateBrowser(props: TemplateProps) {
                     }
                   }}
                 >
-                  <TemplatePreview template={template} photo={props.photo} aspectRatio={aspectRatio} defer={entries.length > 12} />
+                  <TemplatePreview template={template} photo={props.photo} maxSize={window.devicePixelRatio > 1 ? 560 : 360}
+                    aspectRatio={aspectRatio} defer={entries.length > 12} />
                   {slot && <span className="template-slot">{slot}</span>}
                   <span className="template-card-copy">
                     {rows ? (

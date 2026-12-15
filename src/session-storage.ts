@@ -29,7 +29,12 @@ const string = (value: unknown): value is string => typeof value === "string";
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(string);
 
 export function parseSession(source: string | null): SessionSnapshot {
-  const value: unknown = JSON.parse(source ?? "{}");
+  return validateSession(JSON.parse(source ?? "{}"));
+}
+
+// Project files already contain a parsed session. Share the validation pass
+// without encoding and decoding every photograph's document a second time.
+export function validateSession(value: unknown): SessionSnapshot {
   if (!record(value) || (value.paths !== undefined && !strings(value.paths)) ||
       (value.checkedPaths !== undefined && !strings(value.checkedPaths)) ||
       (value.activePath !== undefined && !string(value.activePath)) ||

@@ -1,23 +1,28 @@
-import { parseSession, type SessionSnapshot } from "./session-storage.ts";
+import { parseSession, validateSession, type SessionSnapshot } from "./session-storage.ts";
 import { isProfileSource } from "./personal-profile.ts";
 
 export type PhotoProject = {format:"yingkuang-project";version:1;id:string;name:string;savedAt:number;session:SessionSnapshot};
 const sessionFields=["paths","collages","activeCollage","activePath","checkedPaths","documentsByPath","overridesByPath","exportSettings","activeTemplate","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateReferenceEpoch"] as const;
 
-/** Include only this project's records; never pack photos, fonts or local libraries. */
-export function projectSession(source: SessionSnapshot): SessionSnapshot {
-  const result=Object.fromEntries(sessionFields.filter(key=>source[key]!==undefined).map(key=>[key,structuredClone(source[key])])) as SessionSnapshot;
+// Filter into fresh containers. The JSON round trip at the file boundary
+// already detaches the nested documents from the live editor.
+function projectFields(source: SessionSnapshot): SessionSnapshot {
+  const result=Object.fromEntries(sessionFields.filter(key=>source[key]!==undefined).map(key=>[key,source[key]])) as SessionSnapshot;
   const paths=new Set(result.paths);
   for(const key of ["documentsByPath","overridesByPath","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath"] as const) {
     if(result[key]) Object.assign(result,{[key]:Object.fromEntries(Object.entries(result[key]!).filter(([path])=>paths.has(path)))});
   }
   if(result.checkedPaths)result.checkedPaths=result.checkedPaths.filter(path=>paths.has(path));
   if(result.overridesByPath)result.overridesByPath=Object.fromEntries(Object.entries(result.overridesByPath).map(([path,values])=>[path,Object.fromEntries(Object.entries(values ?? {}).filter(([key])=>!isProfileSource(key)))]));
-  return parseSession(JSON.stringify(result));
+  return result;
+}
+
+export function projectSession(source: SessionSnapshot): SessionSnapshot {
+  return parseSession(JSON.stringify(projectFields(source)));
 }
 
 export function createPhotoProject(session: SessionSnapshot, name: string, id: string=crypto.randomUUID()): PhotoProject {
-  return parsePhotoProject(JSON.stringify({format:"yingkuang-project",version:1,id,name:name.trim(),savedAt:Date.now(),session:projectSession(session)}));
+  return parsePhotoProject(JSON.stringify({format:"yingkuang-project",version:1,id,name:name.trim(),savedAt:Date.now(),session:projectFields(session)}));
 }
 
 export function parsePhotoProject(source: string): PhotoProject {
@@ -27,7 +32,7 @@ export function parsePhotoProject(source: string): PhotoProject {
   const data=value as Record<string,unknown>;
   if(data.format!=="yingkuang-project" || data.version!==1 || typeof data.id!=="string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
       typeof data.name!=="string" || !data.name.trim() || data.name.length>120 || typeof data.savedAt!=="number" || !Number.isFinite(data.savedAt) || !data.session || typeof data.session!=="object")throw new Error("项目格式或版本不支持");
-  const session=projectSession(parseSession(JSON.stringify(data.session)));
+  const session=projectFields(validateSession(data.session));
   if(session.paths.length>10000 || new Set(session.paths).size!==session.paths.length || session.paths.some(path=>!path || path.length>32768 || path.includes("\0") || ["__proto__","constructor","prototype"].includes(path)))throw new Error("项目照片路径无效或超过一万张");
   return {format:"yingkuang-project",version:1,id:data.id,name:data.name.trim(),savedAt:data.savedAt,session};
 }
@@ -45,9 +50,15 @@ async function hashProjectContent(content: SessionSnapshot): Promise<string> {
 
 /** Navigation is restored and saved, but changing only the view is not an edit. */
 export function projectDigest(session: SessionSnapshot): Promise<string> {
-  const content = projectSession(session);
-  delete content.activePath;
-  delete content.activeCollage;
+  return contentDigest(projectSession(session));
+}
+
+/** createPhotoProject already filtered and validated this exact save snapshot. */
+export function savedProjectDigest(project: PhotoProject): Promise<string> {
+  return contentDigest(project.session);
+}
+
+function contentDigest({activePath, activeCollage, ...content}: SessionSnapshot) {
   return hashProjectContent(content);
 }
 
@@ -57,9 +68,7 @@ export async function migrateNavigationDigest(session: SessionSnapshot): Promise
   if (!association?.savedDigest || !session.activePath) return session;
   const content = projectSession(session);
   if (await hashProjectContent(content) !== association.savedDigest) return session;
-  delete content.activePath;
-  delete content.activeCollage;
-  return { ...session, projectInfo: { ...association, savedDigest: await hashProjectContent(content) } };
+  return { ...session, projectInfo: { ...association, savedDigest: await contentDigest(content) } };
 }
 
 export const projectFilePath=(path:string)=>/\.yingkuang\.json$/i.test(path)?path:`${path}.yingkuang.json`;
