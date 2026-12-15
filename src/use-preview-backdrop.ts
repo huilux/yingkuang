@@ -3,23 +3,69 @@ import type { CanvasGeometry, FrameSettings, PhotoAsset } from "./types";
 import { bitmapCrop } from "./photo-crop";
 import { rotatedPhotoBitmap } from "./photo-transform";
 import { paintBlur } from "./preview-blur";
+import { photoKey } from "./use-editor-photo";
 
 // A template already paints a small, accurate background before adding
 // the picture and its lettering. Hand that layer to this photo's editor so
 // switching to a blur does not show an unrelated solid border while decoding.
 type Bitmap = HTMLImageElement | HTMLCanvasElement;
-type Backdrops = Map<string, { source: string; bitmap: HTMLCanvasElement; full: boolean }>;
-type Samples = { users: number; frames: Map<string, HTMLCanvasElement>; recent: Backdrops };
+type Backdrop = { identity: string; bitmap: HTMLCanvasElement; full: boolean };
+type Backdrops = Map<string, Backdrop>;
+type PendingBackdrop = {
+  users: number;
+  controller: AbortController;
+  result: Promise<Backdrop | null>;
+};
+type Samples = {
+  users: number;
+  frames: Map<string, HTMLCanvasElement>;
+  recent: Backdrops;
+  pending: Map<string, PendingBackdrop>;
+};
 const samples = new WeakMap<PhotoAsset, Samples>();
-function backdropKey(frame: FrameSettings, geometry: CanvasGeometry, photo?: PhotoAsset) {
+
+// Equal thumbnails do not imply equal originals (e.g. two PNGs with
+// different alpha). Match both the source revision and the foreground tier.
+function cachedBackdrop(entry: Backdrop | undefined, identity: string, full: boolean) {
+  return entry?.identity === identity && entry.full === full ? entry : undefined;
+}
+
+function acquireBackdrop(
+  bank: Samples,
+  key: string,
+  render: (signal: AbortSignal) => Promise<Backdrop | null>,
+) {
+  let task = bank.pending.get(key);
+  if (!task) {
+    const controller = new AbortController();
+    const result = render(controller.signal).finally(() => {
+      if (!controller.signal.aborted) bank.pending.delete(key);
+    });
+    task = { users: 0, controller, result };
+    bank.pending.set(key, task);
+  }
+  task.users++;
+  return {
+    result: task.result,
+    release() {
+      // Closing the proof must not abort the editor's copy of the same job.
+      if (--task.users === 0 && bank.pending.get(key) === task) {
+        bank.pending.delete(key);
+        task.controller.abort();
+      }
+    },
+  };
+}
+
+function backdropKey(frame: FrameSettings, geometry: CanvasGeometry, photo: PhotoAsset) {
   return JSON.stringify([
     frame,
     geometry.width,
     geometry.height,
     geometry.photo,
-    photo?.crop,
-    photo?.width,
-    photo?.height,
+    photo.crop,
+    photo.width,
+    photo.height,
   ]);
 }
 
@@ -66,10 +112,12 @@ export async function rasterize(
   oriented?: Bitmap,
 ) {
   if (signal.aborted) return null;
-  const cached = warmFrame && photoSource
-    ? samples.get(photoSource)?.recent.get(backdropKey(frame, geometry, photoSource))
+  const background = warmFrame && photoSource
+    ? cachedBackdrop(
+        samples.get(photoSource)?.recent.get(backdropKey(frame, geometry, photoSource)),
+        photoKey(photoSource), frame.type === "blur" && !!oriented,
+      )?.bitmap
     : undefined;
-  const background = cached?.source === source && (!oriented || cached.full) ? cached.bitmap : undefined;
   const needsBlur = !background && frame.type === "blur";
   let photograph = oriented;
   if (!photograph && (needsBlur || includePhoto)) {
@@ -192,14 +240,16 @@ export function usePreviewBackdrop(
   full: boolean,
 ) {
   const source = photo.thumbnailDataUrl;
+  const identity = photoKey(photo);
   const input = frame.type === "blur" ? oriented : null;
   const needsDetail = !!input && full;
-  const [image, setImage] = useState<HTMLCanvasElement | null>(null);
+  const [last, setLast] = useState<Backdrop>();
+  const image = last?.identity === identity ? last.bitmap : null;
   const [error, setError] = useState(false);
   const local = useRef<Backdrops>(new Map());
   const recent = samples.get(photo)?.recent ?? local.current;
   useEffect(() => {
-    const record = samples.get(photo) ?? { users: 0, frames: new Map<string, HTMLCanvasElement>(), recent };
+    const record = samples.get(photo) ?? { users: 0, frames: new Map(), recent, pending: new Map() };
     record.users++;
     samples.set(photo, record);
     return () => {
@@ -222,37 +272,45 @@ export function usePreviewBackdrop(
   }, [color]);
   const key = backdropKey(frame, geometry, photo);
   const sample = samples.get(photo)?.frames.get(key);
-  const cached = recent.get(key);
-  const hit = cached?.source === source ? cached.bitmap : null;
+  const hit = cachedBackdrop(recent.get(key), identity, needsDetail)?.bitmap;
   useEffect(() => {
     setError(false);
-    if (plain || (hit && (!needsDetail || cached?.full))) return;
+    if (plain || hit) return;
     if (frame.type === "blur" && !input) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(
-      () => {
-        void rasterize(
-          source, frame, geometry, controller.signal, false,
-          backdropSize(frame, geometry), photo, false, input ?? undefined,
-        )
-          .then((bitmap) => {
-            if (!bitmap || controller.signal.aborted) return;
-            recent.delete(key);
-            recent.set(key, { source, bitmap, full: needsDetail });
-            // The editor and proof can use the same two filtered backgrounds.
-            while (recent.size > 2) recent.delete(recent.keys().next().value!);
-            setImage(bitmap);
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) setError(true);
-          });
-      },
-      image ? 60 : 0,
-    );
+    const bank = samples.get(photo)!;
+    const taskKey = needsDetail ? "full:" + key : key;
+    let release: (() => void) | undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      // A second view can mount or finish during the slider debounce.
+      const ready = cachedBackdrop(bank.recent.get(key), identity, needsDetail);
+      if (ready) {
+        setLast(ready);
+        return;
+      }
+      const task = acquireBackdrop(bank, taskKey, async signal => {
+        const bitmap = await rasterize(
+          source, frame, geometry, signal, false, backdropSize(frame, geometry), photo, false, input ?? undefined,
+        );
+        if (!bitmap || signal.aborted) return null;
+        const entry = { identity, bitmap, full: needsDetail };
+        bank.recent.delete(key);
+        bank.recent.set(key, entry);
+        while (bank.recent.size > 2) bank.recent.delete(bank.recent.keys().next().value!);
+        return entry;
+      });
+      release = task.release;
+      task.result.then(entry => {
+        if (!cancelled && entry) setLast(entry);
+      }, () => {
+        if (!cancelled) setError(true);
+      });
+    }, image ? 60 : 0);
     return () => {
+      cancelled = true;
       clearTimeout(timer);
-      controller.abort();
+      release?.();
     };
-  }, [key, source, plain, hit, recent, input, needsDetail, cached?.full]);
+  }, [key, identity, source, photo, plain, hit, input, needsDetail]);
   return { image: plain ?? hit ?? sample ?? image, error };
 }

@@ -248,7 +248,9 @@ export async function documentPreviewImage(
   if (signal.aborted) return null;
   const document = resolveBrowserLayout(sourceDocument, photo);
   const geometry = calculateGeometry(photo, document);
-  const detail = warmFrame && maxSize > 720 ? cachedEditorPhoto(photo) : undefined;
+  // Large layout proofs can reuse decoded alpha without a new file read.
+  // The native JPEG thumbnail alone cannot represent transparent PNGs.
+  const detail = maxSize > 720 ? cachedEditorPhoto(photo) : undefined;
   const oriented = detail && rotatedPhotoBitmap(detail, photo.width, photo.height, photo.crop?.rotation);
   const canvas = await rasterize(source, document.frame, geometry, signal, true, maxSize, photo, warmFrame, oriented);
   if (!canvas || signal.aborted) return null;

@@ -93,7 +93,7 @@ export function ExportLayoutPreview({
       controller.abort();
     };
   }, [request, retry, cacheHit]);
-  // Decode only the two adjacent local thumbnail proofs after a pause.
+  // Prepare only the two adjacent layout proofs after a pause.
   // Holding a key cancels speculative work. No source file or encoder calls.
   useEffect(() => {
     if (!image || !request || !proof?.neighbours.length) return;

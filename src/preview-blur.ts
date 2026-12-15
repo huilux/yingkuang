@@ -1,13 +1,15 @@
 import { blurFrame, type FrameBlur } from "./frame-blur";
 import type { Rect } from "./types";
 
-let worker: Worker | null | undefined;
+let worker: Worker | undefined;
+let retryAfter = 0;
 let queue = Promise.resolve();
 
 // One worker bounds scratch memory. Keep pending work on this side so
 // navigating away can discard it before reading pixels or starting a blur.
-async function filter(input: FrameBlur) {
-  if (worker !== null) {
+async function filter(input: FrameBlur, signal: AbortSignal) {
+  if (performance.now() >= retryAfter) {
+    const previouslyWorked = !!worker;
     try {
       worker ??= new Worker(new URL("./frame-blur.worker.ts", import.meta.url), { type: "module" });
       const active = worker;
@@ -20,7 +22,11 @@ async function filter(input: FrameBlur) {
       // Some desktop WebViews cannot start workers from the app protocol.
       // The original pixels remain available for the identical local path.
       worker?.terminate();
-      worker = null;
+      worker = undefined;
+      if (signal.aborted) return;
+      // Back off on unsupported platforms without permanently disabling
+      // background processing after one transient startup failure.
+      if (!previouslyWorked) retryAfter = performance.now() + 30_000;
     }
   }
   return blurFrame(input);
@@ -55,8 +61,8 @@ export function paintBlur(
       -Math.floor((dw - w) / 2), -Math.floor((dh - h) / 2), dw, dh,
     );
     const source = ctx.getImageData(0, 0, w, h);
-    const pixels = await filter({ source, margin, sigma, brightness, color });
-    if (signal.aborted) return;
+    const pixels = await filter({ source, margin, sigma, brightness, color }, signal);
+    if (!pixels || signal.aborted) return;
     const out = canvas.getContext("2d");
     if (!out) throw new Error("无法绘制模糊相框");
     out.putImageData(new ImageData(pixels, width, height), 0, 0);

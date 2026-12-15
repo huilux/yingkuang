@@ -21,7 +21,7 @@ const editorPhotos = new ResourceCache<HTMLImageElement | HTMLCanvasElement>(
   3,
   (image) => image.width * image.height,
 );
-const photoKey = (photo: PhotoAsset) =>
+export const photoKey = (photo: PhotoAsset) =>
   `${photo.id}\0${photo.path}\0${photo.sourceRevision ?? photo.thumbnailDataUrl}`;
 // A large template trial can share decoded pixels without requesting another
 // original or changing which photos are retained.
