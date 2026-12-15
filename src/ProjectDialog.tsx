@@ -201,7 +201,7 @@ export function ProjectDialog({ dependencies, photoCount, collageCount=0, relink
         <aside className="recent-projects" aria-label="最近项目">
           <div className="project-section-heading"><h3>最近项目</h3><span>{recent.length}</span></div>
           {recent.length ? recent.map(item => <div className="recent-project-row" key={item.path}>
-            <button type="button" disabled={busy} aria-label={`打开最近项目 ${item.name}`} onClick={() => onOpen(item.path)}><strong title={item.name}>{item.name}</strong>{item.path === project?.path && <span className="recent-project-current">当前项目</span>}<small title={item.path}>{item.path}</small></button>
+            <button type="button" disabled={busy} aria-label={`打开最近项目 ${item.name}`} onClick={() => onOpen(item.path)}>{item.cover && <img className="project-cover" src={item.cover} alt="" />}<strong title={item.name}>{item.name}</strong>{item.path === project?.path && <span className="recent-project-current">当前项目</span>}<small title={item.path}>{item.path}</small></button>
             {projectMenu(item, item.path === project?.path, true)}
           </div>) : <p className="project-recent-empty">保存或打开项目后，会在这里显示最近记录。</p>}
         </aside>

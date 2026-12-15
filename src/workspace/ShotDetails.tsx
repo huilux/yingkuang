@@ -48,46 +48,32 @@ function essentials(meta: PhotoMetadata) {
   ] as const;
 }
 
-export function ShotSummary({ photo, onShow }: { photo: PhotoAsset; onShow: () => void }) {
+export function ShotSummary({ photo, shortcut, onShow }: { photo: PhotoAsset; shortcut: string; onShow: () => void }) {
   const meta = photo.metadata;
   const camera = meta.camera || meta.model || meta.make;
-  const fields = essentials(meta)
-    .slice(0, 4)
-    .filter(([, value]) => value);
+  const fields = essentials(meta).filter(([, value]) => value).slice(0, 4);
+  const description = camera || meta.lens || (meta.capturedAt && formatCapturedAt(meta.capturedAt))
+    || meta.capturedDate || meta.whiteBalance || meta.meteringMode || meta.exposureProgram;
   return (
     <button
       type="button"
       className="shot-summary"
       onClick={onShow}
       aria-label="查看照片信息"
-      title="查看原片信息和 EXIF (I)"
+      title={`${camera || photo.fileName} · 查看原片信息和 EXIF (${shortcut})`}
     >
-      <span>
-        {camera ? <Camera /> : <ImageSquare />}
-        <strong title={camera || photo.fileName}>{camera || photo.fileName}</strong>
-        {meta.exposureBias && (
-          <span className="summary-ev" title={`曝光补偿 ${exposure(meta.exposureBias)}`}>
-            {exposure(meta.exposureBias)}
-          </span>
-        )}
-        <CaretRight />
-      </span>
+      {camera ? <Camera /> : <ImageSquare />}
       <span className="exposure-line">
-        {fields.length ? (
-          fields.map(([label, value]) => (
-            <span key={label} title={`${label} ${value}`}>
-              {label === "ISO" ? `ISO ${value}` : value}
-            </span>
-          ))
-        ) : (
+        {fields.length ? fields.map(([label, value]) => (
+          <span key={label} title={`${label} ${value}`}>{label === "ISO" ? `ISO ${value}` : value}</span>
+        )) : (
           <>
-            <span title={pixelDetail(photo)}>
-              {dimensions(photo, false)} · {pixelCount(photo)}
-            </span>
-            {!meta.exposureBias && <span>无拍摄参数</span>}
+            <span title={pixelDetail(photo)}>{dimensions(photo, false)}</span>
+            <span title={description}>{description || "无拍摄参数"}</span>
           </>
         )}
       </span>
+      <CaretRight />
     </button>
   );
 }

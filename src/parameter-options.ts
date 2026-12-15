@@ -1,6 +1,6 @@
 import { formatCapturedAt, metadataOptionsForPhoto, type MetadataOption } from "./editor-model.ts";
 import { isGraphicSource } from "./layer-graphics.ts";
-import type { GraphicLayerSource, KnownMetadataKey, LayerSource, PhotoAsset } from "./types";
+import type { GraphicLayerSource, KnownMetadataKey, LayerSource, MetadataKey, PhotoAsset } from "./types";
 
 export const parameterCategories = [
   { id: "common", label: "常用" },
@@ -24,6 +24,11 @@ const categoryBySource = {
   meteringMode: "shooting", exposureProgram: "shooting", focalLength35mm: "shooting",
   artist: "photo", copyright: "photo", fileName: "photo", dimensions: "photo",
 } satisfies Record<KnownMetadataKey | "custom" | GraphicLayerSource, ParameterGroup>;
+export function isExifField(key: string): key is MetadataKey {
+  const group = categoryBySource[key as keyof typeof categoryBySource];
+  return group === "equipment" || group === "shooting" || key === "artist" || key === "copyright" || key.startsWith("exif:");
+}
+
 const commonSources: LayerSource[] = ["custom", "profileName", "profileCopyright", "signatureImage", "shape", "paletteStrip", "vectorMark", "camera", "focalLength", "aperture", "shutter", "iso", "capturedDate"];
 const aliases: Partial<Record<KnownMetadataKey | "custom" | GraphicLayerSource, string>> = {
   custom: "文字 文案 text custom",

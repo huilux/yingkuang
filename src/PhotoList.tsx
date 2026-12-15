@@ -7,15 +7,18 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { motionFor } from "./workspace/motion";
 import { reveal, stopReveal, useSelectionMotion } from "./workspace/navigation-motion";
 import type { PhotoAsset } from "./types";
-import { photoListWindow, filmstripCardWidth, virtualPhotoThreshold } from "./photo-list-window";
+import { photoListWindow, filmstripCardWidth, filmstripTarget, virtualPhotoThreshold, type FilmstripSide } from "./photo-list-window";
 
 /** Only cards in the viewport own image elements; the complete photo data stays in App. */
 export function PhotoList({
   photos,
   activeId,
   textScale,
+  locateRequest,
+  onPositionChange,
   renderPhoto,
   empty,
   onActivate,
@@ -25,6 +28,8 @@ export function PhotoList({
   photos: PhotoAsset[];
   activeId?: string;
   textScale: number;
+  locateRequest: number;
+  onPositionChange: (side: FilmstripSide) => void;
   renderPhoto: (photo: PhotoAsset) => ReactNode;
   empty: ReactNode;
   onActivate: (id: string) => void;
@@ -34,9 +39,12 @@ export function PhotoList({
   const list = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ left: 0, width: 0, height: 0 });
   const [focusedId, setFocusedId] = useState<string>();
-  const pendingFocus = useRef<{ id: string; part: string } | undefined>(undefined);
+  const inset = useRef(0);
+  const pendingFocus = useRef<{ id: string; part: string; locate?: boolean } | undefined>(undefined);
   const virtual = photos.length > virtualPhotoThreshold;
   const photoCardWidth = filmstripCardWidth(view.height, textScale);
+  const activeIndex = useMemo(() => photos.findIndex(photo => photo.id === activeId), [photos, activeId]);
+  const lastLocate = useRef(locateRequest);
   const range = photoListWindow(photos.length, view.left, view.width, photoCardWidth);
   const indexes = Array.from({ length: range.end - range.start }, (_, i) => range.start + i);
   const focusedIndex = useMemo(
@@ -61,7 +69,7 @@ export function PhotoList({
     const node = list.current;
     if (!node) return;
     const left = index * photoCardWidth;
-    const right = left + photoCardWidth + (parseFloat(getComputedStyle(node).paddingLeft) || 0);
+    const right = left + photoCardWidth + inset.current;
     const target = left < node.scrollLeft ? left : Math.max(node.scrollLeft, right - node.clientWidth);
     reveal(node, "scrollLeft", target, nearby, updateView);
     updateView();
@@ -69,9 +77,13 @@ export function PhotoList({
   useLayoutEffect(() => {
     const node = list.current;
     if (!node) return;
-    const resize = new ResizeObserver(updateView);
+    const measure = () => {
+      inset.current = parseFloat(getComputedStyle(node).paddingLeft) || 0;
+      updateView();
+    };
+    const resize = new ResizeObserver(measure);
     resize.observe(node);
-    updateView();
+    measure();
     const wheel = (event: WheelEvent) => {
       if (
         event.ctrlKey ||
@@ -102,11 +114,28 @@ export function PhotoList({
     };
   }, []);
   useLayoutEffect(() => {
-    const index = photos.findIndex((photo) => photo.id === activeId);
+    const node = list.current;
+    if (!node || !view.width || !node.clientWidth || activeIndex < 0) return;
     const previous = lastShown.current;
-    lastShown.current = index;
-    if (index >= 0) show(index, previous !== undefined && previous >= 0 && Math.abs(index - previous) === 1);
-  }, [activeId, virtual, photos, view.width, photoCardWidth]);
+    lastShown.current = activeIndex;
+    if (lastLocate.current !== locateRequest && activeId) {
+      // A shortcut can unfold the strip. Wait for its measured card width,
+      // then focus the current item even if the virtual window has to move.
+      if (view.height !== node.clientHeight || view.width !== node.clientWidth) return;
+      lastLocate.current = locateRequest;
+      const { center } = filmstripTarget(activeIndex, photoCardWidth, inset.current, node.clientWidth, node.scrollLeft);
+      pendingFocus.current = { id: activeId, part: "photo-open-button", locate: true };
+      reveal(node, "scrollLeft", Math.min(center, node.scrollWidth - node.clientWidth), true, updateView);
+      updateView();
+    } else {
+      show(activeIndex, previous !== undefined && previous >= 0 && Math.abs(activeIndex - previous) === 1);
+    }
+  }, [activeId, activeIndex, photos, view.width, view.height, photoCardWidth, locateRequest]);
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (!node || !view.width || activeIndex < 0) return;
+    onPositionChange(filmstripTarget(activeIndex, photoCardWidth, inset.current, view.width, view.left).side);
+  }, [activeIndex, photoCardWidth, view.width, view.left, onPositionChange]);
   useSelectionMotion(list, activeId, ".strip-cursor", photoCardWidth);
   function restoreFocus() {
     const target = pendingFocus.current;
@@ -123,6 +152,12 @@ export function PhotoList({
     if (button) {
       pendingFocus.current = undefined;
       button.focus({ preventScroll: true });
+      if (target.locate && motionFor(button) !== "off") {
+        row?.querySelector(".strip-cursor")?.animate(
+          [{ boxShadow: "0 0 0 3px var(--accent)" }, { boxShadow: "0 0 0 0 transparent" }],
+          { duration: 500, easing: "ease-out" },
+        );
+      }
     }
   }
   useLayoutEffect(restoreFocus);

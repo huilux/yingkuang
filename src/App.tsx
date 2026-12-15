@@ -4,6 +4,8 @@ import { NumberField } from "./NumberField";
 import { BatchSyncDialog } from "./BatchSyncDialog";
 import { ProjectDialog } from "./ProjectDialog";
 import appIcon from "../src-tauri/icons/128x128.png";
+import { documentPreviewImage } from "./TemplatePreview";
+import { FillMetadata } from "./workspace/FillMetadata";
 import { FrameInspector } from "./workspace/FrameInspector";
 import { makeDeliveryProof } from "./delivery-proof";
 import { DeliveryProof, ProofVariant } from "./workspace/DeliveryProof";
@@ -60,6 +62,7 @@ import {
   CaretDown,
   Copy,
   DownloadSimple,
+  DotsThree,
   Eye,
   FloppyDisk,
   FolderSimple,
@@ -135,6 +138,8 @@ import type {
   ExportSettings,
   ExportSummary,
   LayerSource,
+  MetadataKey,
+  PhotoMetadata,
   PhotoAsset,
   PhotoCrop,
   TemplateRecord,
@@ -160,6 +165,7 @@ const PhotoIssuesDialog = lazy(() => import("./PhotoIssuesDialog").then(module =
 const CropEditor = lazy(() => import("./CropEditor"));
 
 const isNative = "__TAURI_INTERNALS__" in window;
+const startEmpty = isNative || new URLSearchParams(window.location.search).has("welcome");
 const sessionKey = "yingkuang-session-v2";
 const emptyExportBatch: ReturnType<typeof buildPresetBatch> = {jobs:[],plans:[],jobIssues:[],issues:[],plan:{items:[],issues:[],sampleFileName:"",sampleDimensions:"",estimatedPixels:0}};
 // GTK file filters use case-sensitive globs; camera extensions often arrive uppercase.
@@ -171,10 +177,10 @@ const imageExtensions = ["jpg", "jpeg", "png"].flatMap(extension =>
 const demoPhoto: PhotoAsset = {
   id: "demo-pana9448",
   path: "",
-  fileName: "PANA9448.JPG",
-  width: 6000,
-  height: 4000,
-  megapixels: 24,
+  fileName: "映框示例-v1.jpg",
+  width: 1920,
+  height: 1280,
+  megapixels: 2.4576,
   thumbnailDataUrl: "/demo.jpg",
   metadata: {
     make: "LUMIX",
@@ -228,7 +234,7 @@ function formatPixels(photo: PhotoAsset) {
 }
 
 function initialDocuments() {
-  return isNative ? {} : { [demoPhoto.id]: createDefaultDocument() };
+  return startEmpty ? {} : { [demoPhoto.id]: createDefaultDocument() };
 }
 
 function App() {
@@ -268,13 +274,14 @@ function App() {
     "--strip-height": ui.filmstripHeight ? `${ui.filmstripHeight}px` : undefined,
   } as CSSProperties;
   const profile = useMemo(() => profileFields(personalProfile.profile), [personalProfile.profile]);
-  const [sourcePhotos, setPhotos] = useState<PhotoAsset[]>(isNative ? [] : [demoPhoto]);
+  const welcomeSample = useMemo(() => ({ ...demoPhoto, profile }), [profile]);
+  const [sourcePhotos, setPhotos] = useState<PhotoAsset[]>(startEmpty ? [] : [demoPhoto]);
   const [withProfile]=useState(createProfiledPhotos);
   const photos = useMemo(() => withProfile(sourcePhotos,profile), [sourcePhotos,profile,withProfile]);
   const [showPersonalProfile,setShowPersonalProfile] = useState(false);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>(emptyPhotoFilter);
-  const [activeId, setActiveId] = useState(isNative ? "" : demoPhoto.id);
-  const [checkedIds, setCheckedIds] = useState<string[]>(isNative ? [] : [demoPhoto.id]);
+  const [activeId, setActiveId] = useState(startEmpty ? "" : demoPhoto.id);
+  const [checkedIds, setCheckedIds] = useState<string[]>(startEmpty ? [] : [demoPhoto.id]);
   const [rawDocuments, setDocuments] = useState<Record<string, EditorDocument>>(initialDocuments);
   const { documents, fontRevision } = useDocumentLayouts(rawDocuments, photos);
   const [initialLibrary] = useState(readTemplateLibrary);
@@ -309,7 +316,7 @@ function App() {
       setDefaultTemplateId(builtInDefaultTemplateId(officialCatalog));
     }
   }, [templateSources.ready, allTemplates, initialStoredDefault, officialCatalog]);
-  const [templateByPhoto, setTemplateByPhoto] = useState<Record<string, string>>(isNative ? {} : { [demoPhoto.id]: builtInDefaultTemplateId() });
+  const [templateByPhoto, setTemplateByPhoto] = useState<Record<string, string>>(startEmpty ? {} : { [demoPhoto.id]: builtInDefaultTemplateId() });
   const [projectInfo,setProjectInfo] = useState<ProjectInfo>();
   const [projectDirty,setProjectDirty] = useState(false);
   const [closeDialog, setCloseDialog] = useState<"dirty" | "busy" | "recovery">();
@@ -1017,6 +1024,26 @@ function App() {
     }
   }
 
+  async function openExample() {
+    if (importBusy.current || !sessionReady || photos.length) return;
+    importBusy.current = true;
+    setLoadState("loading");
+    try {
+      const photo = isNative ? await invoke<PhotoAsset>("open_example_photo") : demoPhoto;
+      // Keep illustrative values separate from the file's real EXIF.
+      const overrides = { ...demoPhoto.metadata, capturedDate: "2026-08-22" };
+      addPhotos([isNative ? { ...photo, overrides } : photo]);
+      chooseTool("frame");
+      setLoadState("idle");
+      setMessage("已打开示例照片，拍摄参数仅作演示");
+    } catch (error) {
+      setLoadState("error");
+      setMessage(`示例照片打开失败：${String(error)}`);
+    } finally {
+      importBusy.current = false;
+    }
+  }
+
   function reportImport(report: ImportSummary) {
     setImportSummary(report.failures.length || report.ignored || report.duplicates || report.stopped ? report : undefined);
   }
@@ -1179,7 +1206,9 @@ function App() {
     else (source === "folder" ? folderInput : fileInput).current?.click();
   }
 
-  const workspaceCovered = !!(reviewPhoto || showImportReport || showPhotoIssues || pendingTemplate ||
+  const [fillTarget, setFillTarget] = useState<{ photoId: string; fields: MetadataKey[] }>();
+  const fillPhoto = fillTarget && photoIndex.get(fillTarget.photoId);
+  const workspaceCovered = !!(fillPhoto || reviewPhoto || showImportReport || showPhotoIssues || pendingTemplate ||
     pendingPaste || showCommands || showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || exportResult ||
     showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync ||
     interfaceSettings.open || closeDialog || pendingProjectSwitch || pendingRemoval || pendingRelink ||
@@ -1565,10 +1594,16 @@ function App() {
     setSelectedLayerIds([]);
   }
 
+  function setPhotoOverrides(photoId: string, values: PhotoMetadata) {
+    if (!photoIndex.has(photoId)) return;
+    pushHistory(captureHistory([photoId]));
+    setPhotos(current => current.map(photo => photo.id === photoId
+      ? { ...photo, overrides: { ...photo.overrides, ...values } } : photo));
+  }
+
   function updatePhotoOverride(source: LayerSource, value?: string) {
     if (!activePhoto || source === "custom" || isGraphicSource(source) || activePhoto.overrides?.[source] === value || (activeDocument && selectionLocked(activeDocument, selectedLayerIds))) return;
-    pushHistory(captureHistory([activePhoto.id]));
-    setPhotos((current) => current.map((photo) => photo.id === activePhoto.id ? { ...photo, overrides: { ...photo.overrides, [source]: value } } : photo));
+    setPhotoOverrides(activePhoto.id, { [source]: value });
   }
 
   function createLayerGroup() {
@@ -1599,12 +1634,29 @@ function App() {
     }
   }
 
-  function rememberProject(path: string, name: string) {
-    const next=[{path,name,openedAt:Date.now()},...recentProjectsRef.current.filter(item=>item.path!==path)].slice(0,12);
-    recentProjectsRef.current=next;
+  function rememberProject(path: string, name: string, photo?: PhotoAsset, design?: EditorDocument) {
+    const item = { path, name, openedAt: Date.now() };
+    const next = [item, ...recentProjectsRef.current.filter(entry => entry.path !== path)].slice(0, 12);
+    recentProjectsRef.current = next;
     setRecentProjects(next);
-    try{localStorage.setItem(recentProjectsKey,JSON.stringify(next));storageError("projects","");}
-    catch{storageError("projects","最近项目列表暂未保存，项目文件已经保留。");}
+    try {
+      localStorage.setItem(recentProjectsKey, JSON.stringify(next));
+      storageError("projects", "");
+    } catch {
+      storageError("projects", "最近项目列表暂未保存，项目文件已经保留。");
+      return;
+    }
+    if (!photo || !design) return;
+    // Thumbnails are local conveniences. A late result must never resurrect
+    // a removed project, replace a newer cover, or interrupt a project save.
+    void documentPreviewImage(design, { ...photo, profile }, new AbortController().signal, 112)
+      .then(cover => {
+        if (!cover || cover.length >= 20000 || !recentProjectsRef.current.includes(item)) return;
+        const updated = recentProjectsRef.current.map(entry => entry === item ? { ...item, cover } : entry);
+        localStorage.setItem(recentProjectsKey, JSON.stringify(updated));
+        recentProjectsRef.current = updated;
+        setRecentProjects(updated);
+      }).catch(() => { /* Keep the name and path if preview rendering or storage is unavailable. */ });
   }
 
   function removeRecentProjects(paths: string[]) {
@@ -1658,7 +1710,7 @@ function App() {
       await invoke("write_project_file",{path:destination,content:JSON.stringify(project,null,2)});
       const info={id:project.id,name:project.name,path:destination,savedDigest:digest};
       restoredSession.current={...project.session,projectInfo:info};
-      setProjectInfo(info);setProjectDirty(false);rememberProject(destination,project.name);setShowProjectDialog(false);setProjectStatus("");
+      setProjectInfo(info);setProjectDirty(false);rememberProject(destination,project.name,activePhoto,activeDocument);setShowProjectDialog(false);setProjectStatus("");
       setMessage(`已保存项目“${project.name}”`);return true;
     }catch(error){setProjectError(`保存项目失败：${String(error)}`);setProjectStatus("");return false;}
     finally{importBusy.current=false;setProjectBusy(false);}
@@ -1774,7 +1826,7 @@ function App() {
       setExportSettings(nextExportSettings);
       setSelectedExportPresets([]);lastFailedExports.current=[];setExportResult(null);setExportIssues([]);
       setProjectInfo(info);setProjectDirty(false);setWorkspaceEpoch(value=>value+1);setLoadState("idle");setDirectoryRelink(undefined);setPendingProjectSwitch(undefined);setShowProjectDialog(false);setProjectStatus("");
-      if(action.kind==="open")rememberProject(action.prepared.path,info.name);
+      if(action.kind==="open")rememberProject(action.prepared.path,info.name,active,active && nextDocuments[active.id]);
       setMessage(action.kind==="open"?`已打开项目“${info.name}”：${nextPhotos.length} 张可用照片${action.prepared.failures.length?`，${action.prepared.failures.length} 张原图需要重新定位`:""}`:`已新建项目“${info.name}”`);
     }catch(error){setPendingProjectSwitch(undefined);setProjectStatus("");setProjectError(`切换项目失败，当前工作已保留：${String(error)}`);setShowProjectDialog(true);}
     finally{importBusy.current=false;setProjectBusy(false);}
@@ -2008,6 +2060,15 @@ function App() {
     return missingPhotos.filter(photo => savedChecks.has(photo.path)).length;
   }
 
+  const exportRange = photos.length + missingPhotos.length === 1 ||
+    (exportSettings.range === "selected" && !selectedCount && !countCheckedMissingOriginals())
+    ? "current" : exportSettings.range;
+  const exportCount = exportRange === "selected" ? selectedCount : photos.length;
+  const exportLabel = exportRange === "current" ? "导出当前" :
+    exportRange === "selected" && !exportCount ? "检查缺图" : `导出 ${exportCount} 张`;
+  const excludesCurrent = exportRange === "selected" && !checkedSet.has(activeId);
+  const syncCount = selectedCount - (checkedSet.has(activeId) ? 1 : 0);
+
   function openExport(range?: ReviewRange, reviewedId?: string) {
     commitTransaction();
     setReviewPhotoId(reviewedId);
@@ -2018,10 +2079,8 @@ function App() {
     setReviewExport(range);
     setChangedPaths([]); setExcludedPaths([]);
     setPreviewPresetId("");
-    const singlePhoto = photos.length + missingPhotos.length === 1;
-    const hasSelection = selectedCount > 0 || countCheckedMissingOriginals() > 0;
     setExportTab("image");
-    if (!range) setExportSettings((current) => ({ ...current, range: singlePhoto || (current.range === "selected" && !hasSelection) ? "current" : current.range }));
+    if (!range && exportRange !== exportSettings.range) setExportSettings(current => ({ ...current, range: exportRange }));
     setExportIssues([]);
     setShowExport(true);
   }
@@ -2159,6 +2218,21 @@ function App() {
     setStartPreviewFullscreen(false);
     setShowPreview(true);
   }
+  const [locateRequest, requestLocate] = useReducer((n: number) => n + 1, 0);
+  const outsideFilter = !!activePhoto && !visiblePhotoIds.has(activePhoto.id);
+  function locateCurrentPhoto() {
+    if (!outsideFilter) {
+      requestLocate();
+      return;
+    }
+    // Never discard a working filter just because the user pressed a shortcut.
+    const filters = appShell.current?.querySelector<HTMLDetailsElement>(".photo-filters");
+    if (filters) {
+      filters.open = true;
+      focusInWorkspace(".photo-filters .clear-and-locate");
+    }
+  }
+
   const canAccessProjects=isNative&&sessionReady&&loadState!=="loading"&&!importing&&!projectBusy&&!sessionWriteBlocked.current;
   const commandActions: Actions={
     commands:openCommands,
@@ -2173,6 +2247,7 @@ function App() {
     focus: activePhoto && !overview ? toggleFocusMode : undefined,
     exitFocus: overview ? () => switchView(false) : focusMode && !selectedLayerIds.length ? toggleFocusMode : undefined,
     returnToCanvas: activePhoto?()=>focusInWorkspace(overview?".grid-viewport":".design-canvas"):undefined,
+    locate: activePhoto && !overview && !focusMode ? locateCurrentPhoto : undefined,
     grid: activePhoto ? () => switchView(!overview) : undefined,
     detail: overview ? () => switchView(false) : undefined,
     info: activePhoto ? toggleInfo : undefined,
@@ -2186,7 +2261,7 @@ function App() {
     checkPhotos:activePhoto&&sessionReady&&loadState!=="loading"?()=>{commitTransaction();setShowPhotoIssues(true);}:undefined,
     copyLayout:activeDocument&&(!overview||visiblePhotoIds.has(activeId))?()=>copyLayout(activeId):undefined,
     pasteLayout:clipboard&&activeDocument&&(!overview||visiblePhotoIds.has(activeId))?()=>pasteLayout(activeId):undefined,
-    batch:activePhoto&&activeDocument&&checkedIds.some(id=>id!==activeId)?()=>{commitTransaction();setShowBatchSync(true);}:undefined,
+    batch:activePhoto&&activeDocument&&syncCount>0?()=>{commitTransaction();setShowBatchSync(true);}:undefined,
     crop:activePhoto?()=>{commitTransaction();setShowCrop(true);}:undefined,
     templates:activeDocument ? ()=>focusTool("template"):undefined,
     frame:activeDocument ? ()=>focusTool("frame"):undefined,
@@ -2260,6 +2335,7 @@ function App() {
 
   const separate = ui.libraryVisible && !focusMode && !overview;
   const infoVisible = showInfo || overview;
+  const infoShortcut = ui.keymap === "vim" ? "Shift + I" : "I";
   const tool = separate && inspectorTab === "template" ? "frame" : inspectorTab;
   const drafting = !!captionDraft && selectedLayerIds.length === 1
     && selectedLayerIds[0] === captionDraft.layer.id && captionDraft.photoId === activeId;
@@ -2403,7 +2479,7 @@ function App() {
     setShowTemplateDialog(true);
   }
 
-  const gallery = activePhoto && <TemplateBrowser view={templateView} onView={setTemplateView} onAdjust={()=>focusTool("frame")} templates={allTemplates} sources={templateSources.sources} activeId={activeTemplate}
+  const gallery = activePhoto && <TemplateBrowser blocked={workspaceCovered || !!photoMenu || photoDragging} view={templateView} onView={setTemplateView} onAdjust={()=>focusTool("frame")} templates={allTemplates} sources={templateSources.sources} activeId={activeTemplate}
     defaultId={defaultTemplateId} photo={activePhoto} modified={templatePhotoModified}
     favorites={templatePrefs.favorites} recent={templatePrefs.recent} onToggleFavorite={handleToggleFavoriteTemplate}
     selected={selectedCount > 1 || !checkedSet.has(activeId) ? selectedCount : 0}
@@ -2413,6 +2489,9 @@ function App() {
     onUpdate={updateCurrentTemplate} onSave={saveTemplateAs} />;
 
   const layers = <WatermarkLayers document={activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
+    snapEnabled={snapEnabled} onToggleSnap={() => setSnapEnabled(value => !value)}
+    onFill={fields => { commitTransaction(); setFillTarget({ photoId: activeId, fields }); }}
+    onBrowseFrames={() => { setTemplateView({ ...templateView, source: "noExif" }); browseTemplates(); }}
     visible compact={!separate} onEdit={editContent} onOpenProfile={() => setShowPersonalProfile(true)}
     onSelect={(id, extend) => {
       if (!activeDocument) return;
@@ -2441,17 +2520,36 @@ function App() {
   function renderStrip(controls: ReactNode) {
     return (
         <PhotoFilmstrip count={photos.length} multipleIncoming={(importProgress?.total ?? 0) > 1}
+          layout={ui.filmstripLayout} showLibrary={separate}
+          locateRequest={locateRequest} onLocate={locateCurrentPhoto} outsideFilter={outsideFilter}
+          onLayout={filmstripLayout => saveLayout({ ...ui, filmstripLayout })}
           divider={<PanelDivider dimension="filmstripHeight" preferences={ui} onSave={saveLayout} />}
           onSelectVisible={selectAllVisible}
-          onRemoveHint={() => setMessage("如需移除照片，请使用照片条的「移除已选」")}
+          onRemoveHint={() => setMessage("如需移除照片，请打开胶片栏的「更多」菜单")}
           overview={overview} controls={controls} size={tileSize} onSize={setTileSize} focused={focusMode}
           onOverview={switchView}
           navigation={focusMode && photos.length > 1 && <FocusNavigation
             count={visiblePhotos.length} index={visiblePhotos.findIndex(photo => photo.id === activeId)}
             checked={checkedSet.has(activeId)} onCheck={() => togglePhotoCheck(activeId)}
             onMove={advancePhoto} filtered={customOrder} />}
-          selection={<>
-            {photos.length === 1 && activePhoto && <input aria-label="勾选当前照片" type="checkbox" checked={checkedSet.has(activeId)} onChange={() => toggleChecked(activeId)} />}
+          filters={!!photos.length && <details className="photo-filters" data-photo-menu>
+              <summary title="筛选与排序" aria-label="筛选与排序"><Funnel aria-hidden /><span>筛选</span>{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}<CaretUp aria-hidden="true" /></summary>
+              <div className="photo-filter-popover"><PhotoFilterFields value={photoFilter} onChange={setPhotoFilter} />
+                {customOrder && <div className="photo-filter-status"><p role="status">显示 {visiblePhotos.length} / {photos.length} 张{outsideFilter ? "，当前编辑照片在筛选外" : ""}</p>
+                  <button type="button" disabled={!visiblePhotos.length} onClick={event => {
+                    const menu = event.currentTarget.closest("details")!;
+                    menu.open = false; menu.querySelector("summary")?.focus();
+                    setPreviewStart(undefined);setPreviewRange("filtered"); setStartPreviewFullscreen(false); setShowPreview(true);
+                  }}>按此顺序预览</button>
+                  {outsideFilter && !overview && <button type="button" className="clear-and-locate" onClick={event => {
+                    event.currentTarget.closest("details")!.open = false;
+                    setPhotoFilter({ ...emptyPhotoFilter, sort: photoFilter.sort, descending: photoFilter.descending });
+                    requestLocate();
+                  }}>清除筛选并定位</button>}
+                  <button type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>}
+              </div>
+            </details>}
+          selection={(photos.length > 1 || overview || customOrder) &&
             <details className="photo-action-menu selection-menu" data-photo-menu>
               <summary className="photo-selection-summary" aria-label="照片选择操作" title="选择可见照片、反选或取消选择">
                 <strong>已勾选 {selectedCount} / {photos.length}</strong>
@@ -2460,27 +2558,28 @@ function App() {
               </summary>
               <div className="photo-action-options photo-selection-actions" role="group" aria-label="照片批量选择">{selectionActions()}</div>
             </details>
-          </>}
+          }
           actions={<>
             {(photos.length>0||missingPhotos.length>0)&&<button className="library-check-button" title="检查照片" type="button" aria-label="检查照片" disabled={loadState==="loading"||exportRunning} onClick={()=>{commitTransaction();setShowPhotoIssues(true);}}><WarningCircle aria-hidden="true" /><span>检查</span></button>}
-            {activeDocument && checkedIds.some(id => id !== activeId) && <button className="library-batch-button" type="button" onClick={() => { commitTransaction(); setShowBatchSync(true); }} title={`将当前设置复制给其他 ${checkedIds.filter(id => id !== activeId).length} 张已勾选照片`}><Copy aria-hidden /><span>批量复制设置</span></button>}
-            {!!photos.length && <details className="photo-filters" data-photo-menu>
-              <summary title="筛选与排序" aria-label="筛选与排序"><Funnel aria-hidden /><span>筛选</span>{filtersActive ? ` · ${visiblePhotos.length}/${photos.length}` : ""}<CaretUp aria-hidden="true" /></summary>
-              <div className="photo-filter-popover"><PhotoFilterFields value={photoFilter} onChange={setPhotoFilter} />
-                {customOrder && <div className="photo-filter-status"><p role="status">显示 {visiblePhotos.length} / {photos.length} 张{activePhoto && !visiblePhotoIds.has(activePhoto.id) ? "，当前编辑照片在筛选外" : ""}</p>
-                  <button type="button" disabled={!visiblePhotos.length} onClick={event => {
-                    const menu = event.currentTarget.closest("details")!;
-                    menu.open = false; menu.querySelector("summary")?.focus();
-                    setPreviewStart(undefined);setPreviewRange("filtered"); setStartPreviewFullscreen(false); setShowPreview(true);
-                  }}>按此顺序预览</button>
-                  <button type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>}
-              </div>
-            </details>}
+            {activeDocument && syncCount > 0 && <button className="library-batch-button" type="button"
+              aria-label={`批量复制设置，同步到另外 ${syncCount} 张照片`}
+              title={`批量复制设置 · 将当前设置复制给另外 ${syncCount} 张已勾选照片`}
+              onClick={() => { commitTransaction(); setShowBatchSync(true); }}>
+              <Copy aria-hidden /><span>同步到 {syncCount} 张</span>
+            </button>}
             <div className="library-footer">
-              <button className="library-remove-button" aria-label="移除已选" title="移除已选" type="button" disabled={!selectedCount || loadState === "loading" || exportRunning} onClick={() => setPendingRemoval({ ids: checkedIds, missingPaths: [] })}><Trash /><span>移除已选</span></button>
               <details className="photo-action-menu" data-photo-menu>
-                <summary aria-label="更多照片移除操作" title="更多照片移除操作" aria-disabled={clearBatchDisabled} tabIndex={clearBatchDisabled ? -1 : 0} onClick={event => { if (clearBatchDisabled) event.preventDefault(); }}><CaretUp aria-hidden="true" /></summary>
-                <div className="photo-action-options"><button className="library-clear-button" type="button" disabled={clearBatchDisabled} onClick={event => { const menu = event.currentTarget.closest("details")!; menu.open = false; menu.querySelector("summary")?.focus(); setPendingRemoval({ ids: photos.map(photo => photo.id), missingPaths: missingPhotos.map(photo => photo.path) }); }}><Trash /> 清空批次</button></div>
+                <summary aria-label="更多照片移除操作" title="更多照片操作" aria-disabled={clearBatchDisabled} tabIndex={clearBatchDisabled ? -1 : 0} onClick={event => { if (clearBatchDisabled) event.preventDefault(); }}><DotsThree aria-hidden weight="bold" /></summary>
+                <div className="photo-action-options">
+                  <button className="library-remove-button" aria-label={photos.length === 1 ? "移除当前照片" : "移除已选"} type="button"
+                    disabled={!photos.length || (photos.length > 1 && !selectedCount) || clearBatchDisabled}
+                    onClick={event => {
+                      const menu = event.currentTarget.closest("details")!;
+                      menu.open = false; menu.querySelector("summary")?.focus();
+                      setPendingRemoval({ ids: photos.length === 1 ? [activeId] : checkedIds, missingPaths: [] });
+                    }}><Trash />{photos.length === 1 ? "移除当前照片" : `移除已勾选 ${selectedCount} 张`}</button>
+                  {(photos.length !== 1 || !!missingPhotos.length) && <button className="library-clear-button" type="button" disabled={clearBatchDisabled} onClick={event => { const menu = event.currentTarget.closest("details")!; menu.open = false; menu.querySelector("summary")?.focus(); setPendingRemoval({ ids: photos.map(photo => photo.id), missingPaths: missingPhotos.map(photo => photo.path) }); }}><Trash /> 清空批次</button>}
+                </div>
               </details>
             </div>
           </>}
@@ -2495,7 +2594,8 @@ function App() {
               {isNative && (scope === "session" || scope === "templates") && <button className="button secondary" type="button" disabled={!sessionReady || loadState === "loading"} onClick={() => beginStorageRecovery(scope)}>备份并恢复{scope === "session" ? "工作记录" : "模板库"}</button>}{scope === "defaultTemplate" && <button className="button secondary" type="button" onClick={retryDefaultTemplateSave}>重试保存默认模板</button>}</div>)}</div>}
             {!!missingPhotos.length && <details className="missing-photos"><summary>{missingPhotos.length} 张原图暂不可用，编辑已保留</summary><p>选择移动后的原图，或恢复原路径后重新导入。</p>{missingPhotos.map(item => <div key={item.path}><strong>{item.path.split(/[\\/]/).pop()}</strong><small title={item.path}>{item.path}</small><small>{item.reason}</small><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`重新定位 ${item.path.split(/[\\/]/).pop()}`} onClick={() => void selectReplacementPhoto(item.path)}><FolderOpen /> 重新定位原图</button><button className="button secondary" type="button" disabled={loadState === "loading"} aria-label={`移除缺失记录 ${item.path.split(/[\\/]/).pop()}`} onClick={() => setPendingRemoval({ ids: [], missingPaths: [item.path] })}>移除记录</button>{relinkError?.path === item.path && <small className="field-message" role="alert">{relinkError.message}</small>}</div>)}</details>}
           </>}>
-          <PhotoList textScale={ui.textScale} onCheck={toggleChecked} onExtend={extendChecked} onActivate={activatePhoto}
+          {onPositionChange => <PhotoList locateRequest={locateRequest} onPositionChange={onPositionChange}
+            textScale={ui.textScale} onCheck={toggleChecked} onExtend={extendChecked} onActivate={activatePhoto}
             photos={visiblePhotos} activeId={activePhoto?.id} empty={!photos.length ? (
               <button className="library-empty" type="button" onClick={() => handleImport()}><ImageSquare /><strong>还没有照片</strong><span>添加照片或导入整个文件夹</span></button>
             ) : <div className="photo-filter-empty"><strong>没有匹配的照片</strong><button className="button secondary" type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>} renderPhoto={photo=>(
@@ -2513,14 +2613,16 @@ function App() {
                     if (event.shiftKey || event.ctrlKey || event.metaKey) toggleChecked(photo.id, event.shiftKey);
                     else activatePhoto(photo.id);
                   }}>
-                  <img src={photo.thumbnailDataUrl} alt="" loading="lazy" decoding="async" />
+                  <span className="strip-thumbnail">
+                    <img src={photo.thumbnailDataUrl} alt="" loading="lazy" decoding="async" draggable={false} />
+                  </span>
                   <span className="photo-row-copy">
                     <strong title={photo.fileName}><PhotoName name={photo.fileName} /></strong>
                     <small>{pixelLabel(cropPixels(photo))}</small>
                   </span>
                 </button>
               </div>
-            )}/>
+            )}/>}
         </PhotoFilmstrip>
     );
   }
@@ -2594,8 +2696,8 @@ function App() {
         <div className="header-document">
         <div className="project-title">
           <strong title={[projectInfo?.name,activePhoto?.fileName].filter(Boolean).join(" · ")}>{[projectInfo?.name,activePhoto?.fileName].filter(Boolean).join(" · ")}</strong>
-          {activePhoto && <span className="photo-index" title="当前编辑照片在项目中的位置">{photos.indexOf(activePhoto) + 1} / {photos.length}</span>}
-          {activePhoto && !visiblePhotoIds.has(activePhoto.id) && <span className="outside-filter">筛选外</span>}
+          {activePhoto && <span className="photo-index" title="当前编辑照片在项目中的位置">第 {photos.indexOf(activePhoto) + 1} 张 · 共 {photos.length} 张</span>}
+          {outsideFilter && <span className="outside-filter">筛选外</span>}
           {activePhoto && <button className="current-photo-menu" type="button" aria-label="当前照片操作"
             aria-expanded={!!photoMenu&&photoMenu.id===activeId} aria-haspopup="menu" title="当前照片操作 · 复制或粘贴排版"
             onClick={event=>{if(photoMenu)setPhotoMenu(undefined);else showPhotoMenu(event.currentTarget);}}><CaretDown/></button>}
@@ -2617,12 +2719,16 @@ function App() {
             <span className="header-divider" />
             <button className="button secondary" type="button" aria-label="打开成品预览" title="成品预览 (F11 直接全屏预览)" disabled={!activeDocument}
               onClick={()=>openPreview()}><Eye aria-hidden />预览</button>
-            <button className="button primary" type="button" aria-label="导出照片" title={exportBlockedReason || "导出照片 (Ctrl/⌘+E)"} onClick={() => openExport()} disabled={!!exportBlockedReason}><DownloadSimple />导出</button>
+            {excludesCurrent && <span className="export-exclusion">不含当前</span>}
+            <button className="button primary" type="button" aria-label="导出照片"
+              aria-description={`${exportLabel}${excludesCurrent ? "，不含当前照片" : ""}`}
+              title={exportBlockedReason || `${exportLabel}${excludesCurrent ? "，不含当前照片" : ""} (Ctrl/⌘+E)`}
+              onClick={() => openExport()} disabled={!!exportBlockedReason}><DownloadSimple />{exportLabel}</button>
           </>}
         </div>
       </header>
 
-      <main className="workbench">
+      <main className="workbench" data-strip-layout={interfaceSettings.filmstripLayout}>
         {activePhoto && separate && <aside className="watermark-panel" aria-label="模板与水印元素">
           <WorkspaceTabs<LibraryTab> names={["template", "elements"]} value={libraryTab} label="模板与元素" onSelect={setLibraryTab}>
             <button type="button" className="icon-button quiet" aria-label="收起左侧面板" title="合并到右侧面板" onClick={toggleLibrary}><SidebarSimple /></button>
@@ -2632,7 +2738,7 @@ function App() {
         </aside>}
 
           <EditorWorkspace blocked={workspaceCovered||!!photoMenu} key={workspaceEpoch} photo={activePhoto} document={activeDocument} loading={loadState === "loading"}
-            welcome={<Welcome templates={allTemplates} defaultId={defaultTemplateId} onDefault={setDefaultTemplateId}
+            welcome={<Welcome sample={welcomeSample} onDemo={() => void openExample()} templates={allTemplates} defaultId={defaultTemplateId} onDefault={setDefaultTemplateId}
               onManage={() => setShowTemplateManager(true)} onImport={handleImport} recent={recentProjects}
               busy={!sessionReady || loadState === "loading" || projectBusy}
               onOpen={isNative ? path => void openPhotoProject(path) : undefined} />}
@@ -2642,7 +2748,7 @@ function App() {
               onClear={() => setPhotoFilter(emptyPhotoFilter)} onActivate={activatePhoto} onCheck={toggleChecked} onExtend={extendChecked}
               onSelectAll={selectAllVisible} onEdit={id => switchView(false,id)} /> : undefined}
             onRenderStrip={renderStrip}
-            onToggleSnap={() => setSnapEnabled(value => !value)} editorRef={editorRef} editingGroupId={editingGroupId}
+            editorRef={editorRef} editingGroupId={editingGroupId}
             selectedLayerIds={selectedLayerIds} snapEnabled={snapEnabled} onSelectionChange={selectLayers} onEditContent={editContent}
             onLayersCommit={updateLayers} onArrangeCommit={arrangeLayers} />
         {activePhoto && activeDocument && <aside className={ui.inspectorVisible ? "inspector-panel" : "collapsed-inspector"} aria-label="编辑参数">
@@ -2653,7 +2759,7 @@ function App() {
                 onClick={() => { commitTransaction(); setShowCrop(true); }}><Crop /><span>裁切<span className="visually-hidden">与旋转</span></span></button>
               <button type="button" aria-label="个人署名与签名库" title="个人署名与签名库"
                 onClick={() => setShowPersonalProfile(true)}><Signature /><span>署名</span></button>
-              <button type="button" aria-label="照片信息" title={ui.keymap==="vim"?"照片信息 (Shift + I)":"照片信息 (I)"} aria-pressed={infoVisible && ui.inspectorVisible}
+              <button type="button" aria-label="照片信息" title={`照片信息 (${infoShortcut})`} aria-pressed={infoVisible && ui.inspectorVisible}
                 onClick={toggleInfo}><Info /><span>信息</span></button>
             </div>
             <div className="rail-system">
@@ -2667,7 +2773,7 @@ function App() {
             </div>
           </WorkspaceTabs>
           {ui.inspectorVisible && <>
-          {!infoVisible && <ShotSummary photo={activePhoto} onShow={toggleInfo} />}
+          {!infoVisible && <ShotSummary photo={activePhoto} shortcut={infoShortcut} onShow={toggleInfo} />}
           {infoVisible ? <ShotDetails photo={activePhoto} template={activeTemplateRecord?.name}
             onReview={isNative ? () => setReviewPhoto(activePhoto) : undefined} /> : tool === "template" ? gallery : tool === "frame" ? <>
             <TemplateSummary photo={activePhoto} template={activeTemplateRecord} modified={templatePhotoModified} onBrowse={browseTemplates} onSave={saveTemplateAs} />
@@ -2728,6 +2834,13 @@ function App() {
           void importNativePhotos(importSummary.failures.map(entry => entry.path), true);
         } : undefined} />}
       <Suspense fallback={<div className="modal-backdrop" role="status">正在载入工具…</div>}>
+      {fillTarget && fillPhoto && <FillMetadata fileName={fillPhoto.fileName} fields={fillTarget.fields}
+        onClose={() => setFillTarget(undefined)}
+        onSave={values => {
+          setPhotoOverrides(fillTarget.photoId, values);
+          setFillTarget(undefined);
+          setMessage(`${fillPhoto.fileName} 已补充 ${Object.keys(values).length} 项参数 · 可撤销`);
+        }} />}
       {showTemplateManager && <TemplateManager templates={allTemplates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} sources={templateSources} onRemoveSource={removeCustomSource} defaultTemplateId={defaultTemplateId} activeTemplateId={activeTemplate} selectedPhotoCount={selectedCount > 1 || !checkedSet.has(activeId) ? selectedCount : 0} photo={activePhoto} preferences={templatePrefs} onPreferencesChange={setTemplatePrefs} onToggleFavorite={handleToggleFavoriteTemplate} onApply={template => applyTemplate(template, [activeId])} onApplyPartial={applyTemplatePartial} onBatch={template => { commitTransaction(); setPendingTemplate(template); }} onSetDefault={setDefaultTemplateId} onUpdateMeta={updateTemplateMeta} onDeriveOrientation={deriveTemplateOrientation} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
       {showContactSheet&&<ContactSheetDialog initial={collageDraft.current} onKeep={value=>{collageDraft.current=value;}}
         library={collageLibrary} onLibrary={setCollageLibrary} flush={collageFlush} onExportDrafts={exportCollages}
@@ -2736,7 +2849,7 @@ function App() {
         sets={scopes} scopeLabel={scopeLabel} documents={documents} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={selectOutputDirectory} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
       </Suspense>
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...collageLibrary.entries.map(sheet=>({layers:sheet.marks})),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} collageCount={collageLibrary.entries.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
-      {showBatchSync && <BatchSyncDialog source={activePhoto} count={checkedIds.filter(id=>id!==activeId).length} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onApplyAll={()=>{applyCurrentCanvas(checkedIds.filter(id=>id!==activeId));setShowBatchSync(false);}} onClose={()=>setShowBatchSync(false)} />}
+      {showBatchSync && <BatchSyncDialog source={activePhoto} count={syncCount} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onApplyAll={()=>{applyCurrentCanvas(checkedIds.filter(id=>id!==activeId));setShowBatchSync(false);}} onClose={()=>setShowBatchSync(false)} />}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
       {showPhotoIssues && <Suspense fallback={null}><PhotoIssuesDialog sets={scopes} scopeLabel={scopeLabel} documents={documents}
         missing={missingPhotos} savedCheckedPaths={restoredSession.current.checkedPaths}
@@ -2803,9 +2916,9 @@ function App() {
                     }} />
                   {!!excludedPaths.length && <p className="export-filter-notice">本次排除 {excludedPaths.length} 张已变更原片。
                     <button type="button" className="restore-field" onClick={() => setExcludedPaths([])}>重新包含</button></p>}
-                  {useListOrder && <p className="export-filter-notice">按照片条中的顺序导出，保留已有勾选。</p>}
+                  {useListOrder && <p className="export-filter-notice">按胶片栏中的顺序导出，保留已有勾选。</p>}
                   {hiddenExportCount > 0 && <p className="export-filter-notice">本次包括筛选结果之外的 {hiddenExportCount} 张照片。</p>}
-                  {missingExportCount > 0 && <p className="export-filter-notice export-missing-notice" role="status">本范围有 {missingExportCount} 张原图缺失，本次会跳过。可在照片条的「检查」中定位。</p>}
+                  {missingExportCount > 0 && <p className="export-filter-notice export-missing-notice" role="status">本范围有 {missingExportCount} 张原图缺失，本次会跳过。可在胶片栏的「检查」中定位。</p>}
                   <label className="field"><span>输出文件夹</span><button className="directory-picker" type="button" aria-label="选择输出文件夹" aria-describedby={exportDirectoryId} title={exportSettings.directory || undefined} onClick={() => void selectOutputDirectory()}><FolderOpen /><OutputPath id={exportDirectoryId} path={exportSettings.directory} placeholder="选择本地文件夹" /></button></label>
                 </fieldset>
                 <DeliveryProof proof={proof} onNavigate={setProofKey} issues={exportPlan.issues}/>

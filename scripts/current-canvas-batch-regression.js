@@ -48,7 +48,7 @@
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 2, 'Two photos were not restored');
     const button=text=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()===text);
     t.assert(!button('应用画布'),'The duplicate canvas action is still visible');
-    const action = button('批量复制设置');
+    const action = host.querySelector('.library-batch-button');
     t.assert(action, 'Unified batch copy action is missing');
     const selectBrand = () => host.querySelector('[data-layer-id="brand"] .layer-main').click();
     const brandSelected = () => !!host.querySelector('[data-layer-id="brand"].selected');

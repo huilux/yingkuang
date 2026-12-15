@@ -69,7 +69,19 @@
 .app-shell .photo-filmstrip .check-control { --box:14px; }
 .app-shell .photo-filmstrip .focus-navigation .check-control { --box:16px; }
 .app-shell .focus-navigation span:not(.check-control) { min-width:5.5em; }
-.app-shell .photo-filmstrip .photo-check-button .check-control { --tick-fill:var(--photo-checked); --tick-ink:var(--photo-well); }
+@media (forced-colors: none) {
+  .app-shell .photo-check-button .check-control {
+    --tick-fill: var(--photo-checked); --tick-ink: var(--photo-well);
+    --tick-border: var(--text-tertiary); --tick-well: transparent;
+  }
+  .app-shell .photo-row.active .check-control { --tick-fill: var(--accent); --tick-ink: var(--accent-ink); }
+  @container thumbnails (max-height: 72px) {
+    .app-shell .photo-row .photo-check-button .check-control {
+      --tick-well: #191919aa; --tick-border: #fffe; --tick-fill: white; --tick-ink: #191919;
+      box-shadow: 0 0 0 1px #0005;
+    }
+  }
+}
 .app-shell .grid-check:enabled:hover .check-control { border-color:#fff; box-shadow:0 0 0 2px #0005; }
 .app-shell[data-motion=quiet] :is(input[type=checkbox],.check-control)::after { transform:none; }
 @media (forced-colors: active) {

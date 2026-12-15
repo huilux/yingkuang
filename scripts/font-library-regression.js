@@ -13,7 +13,9 @@
   assert(library.systemFonts.length === 0, 'Watermark fonts must not depend on system fonts');
   assert(library.previewFontFamily('Montserrat, Noto Sans CJK SC, sans-serif') === library.previewFontFamily('Manrope, LXGW WenKai TC, sans-serif'), 'Retired font preview differs from its replacement');
   assert(library.previewFontFamily('DejaVu Sans, sans-serif') === library.previewFontFamily('Manrope, LXGW WenKai TC, sans-serif'), 'Legacy sans-serif must use the bundled Chinese fallback before generic fonts');
-  assert(library.builtinFonts.length === 6, 'Expected six offline font families');
+  const catalog = (await import('/src/font-catalog.json')).default;
+  assert(JSON.stringify(library.builtinFonts.map(font => font.family)) === JSON.stringify(catalog.map(font => font.family)),
+    'Offline font families must match the bundled catalog');
   for (const font of library.builtinFonts) assert(document.fonts.check(`400 32px ${library.previewFontFamily(font.value)}`), `${font.family} did not load offline`);
   assert(library.previewFontFamily('monospace').startsWith('Yingkuang Space Mono'), 'Legacy monospace must resolve to bundled Space Mono');
   document.querySelector('#tab-watermark').click(); await frame();

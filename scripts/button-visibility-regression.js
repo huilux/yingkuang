@@ -75,8 +75,8 @@
       localStorage.setItem(keys[1],JSON.stringify({version:1,textScale:scale,libraryVisible:true,inspectorVisible:true,libraryWidth:180,inspectorWidth:280}));
       localStorage.removeItem(keys[2]);
       root.render(React.createElement(App,{key:context}));await t.waitFor(()=>host.querySelectorAll('.photo-row').length===2&&!host.querySelector('[aria-label="项目管理"]').disabled,'Visibility app did not restore');
-      check(host.querySelector('[aria-label="导出照片"]').textContent.trim()==='导出','Export label looks truncated');
-      check(host.querySelector('.library-batch-button').textContent.trim()==='批量复制设置','Batch-copy label looks truncated');
+      check(host.querySelector('[aria-label="导出照片"]').textContent.trim()==='导出 2 张','Export label looks truncated');
+      check(host.querySelector('.library-batch-button').textContent.trim()==='同步到 1 张','Batch-copy label looks truncated');
       scan('workspace');
       await t.photoActionMenu(host,'更多照片导入方式');scan('import menu');await click(host.querySelector('summary[aria-label="更多照片导入方式"]'));
       await t.photoActionMenu(host,'更多照片移除操作');scan('remove menu');await click(host.querySelector('.library-clear-button'));scan('remove confirmation');await click(button('取消'));

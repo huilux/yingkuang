@@ -23,6 +23,12 @@ const editorPhotos = new ResourceCache<HTMLImageElement | HTMLCanvasElement>(
 );
 const photoKey = (photo: PhotoAsset) =>
   `${photo.id}\0${photo.path}\0${photo.sourceRevision ?? photo.thumbnailDataUrl}`;
+// A large template trial can share decoded pixels without requesting another
+// original or changing which photos are retained.
+export function cachedEditorPhoto(photo: PhotoAsset) {
+  return editorPhotos.peek(photoKey(photo));
+}
+
 export function invalidateEditorPhoto(photo: PhotoAsset) {
   editorPhotos.remove((key) => key === photoKey(photo));
 }

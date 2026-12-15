@@ -67,6 +67,7 @@ export async function rasterize(
   maxDimension = 1600,
   photoSource?: PhotoAsset,
   warmFrame = false,
+  detail?: HTMLImageElement | HTMLCanvasElement,
 ) {
   let embedded = await embeddedSource(source, signal);
   let photograph: HTMLImageElement | HTMLCanvasElement | undefined;
@@ -92,7 +93,7 @@ export async function rasterize(
     embedded = cropped.toDataURL("image/png");
     photograph = cropped;
   }
-  if (includePhoto && !photograph) {
+  if (includePhoto && !photograph && !detail) {
     photograph = new Image();
     photograph.src = embedded;
     await photograph.decode();
@@ -137,7 +138,7 @@ export async function rasterize(
       warmBackdrop(photoSource, frame, geometry, canvas);
     // SVG image decoding in WebKit does not reliably make embedded JPEG pixels
     // available for concurrent snapshots. Composite the decoded photo directly.
-    if (includePhoto && photograph) {
+    if (includePhoto && (detail || photograph)) {
       context.save();
       context.scale(canvas.width / width, canvas.height / height);
       const photoRadius = Math.min(frame.radius * 2, photo.width / 2, photo.height / 2);
@@ -151,7 +152,15 @@ export async function rasterize(
       );
       context.clip();
       context.imageSmoothingQuality = "high";
-      context.drawImage(photograph, photo.x, photo.y, photo.width, photo.height);
+      // Keep blur generation on the small image. Composite the sharp image
+      // directly into the frame, with the same crop and rotation as the editor.
+      if (detail && photoSource) {
+        const bitmap = rotatedPhotoBitmap(detail, photoSource.width, photoSource.height, photoSource.crop?.rotation);
+        const crop = bitmapCrop(photoSource, bitmap.width, bitmap.height);
+        context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, photo.x, photo.y, photo.width, photo.height);
+      } else if (photograph) {
+        context.drawImage(photograph, photo.x, photo.y, photo.width, photo.height);
+      }
       const borderWidth = frame.photoBorderWidth ?? 0;
       if (borderWidth > 0) {
         const bw = Math.min(borderWidth, photo.width / 2, photo.height / 2);

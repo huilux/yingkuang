@@ -1,12 +1,22 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { FilmstripLayoutPicker } from "./workspace/FilmstripLayoutPicker";
+import type { FilmstripLayout } from "./ui-preferences";
 import { prepareReframe } from "./workspace/motion";
-import { CaretLeft, CaretRight, FilmStrip, GridFour, Minus, Plus } from "@phosphor-icons/react";
+import type { FilmstripSide } from "./photo-list-window";
+import { ArrowLeft, ArrowRight, CaretLeft, CaretRight, CaretUp, Crosshair, FilmStrip, GridFour, Minus, Plus } from "@phosphor-icons/react";
 
 export function PhotoFilmstrip({
   count,
+  layout,
+  showLibrary,
+  onLayout,
   multipleIncoming,
+  locateRequest,
+  onLocate,
+  outsideFilter,
   controls,
   selection,
+  filters,
   actions,
   notice,
   children,
@@ -21,7 +31,13 @@ export function PhotoFilmstrip({
   navigation,
 }: {
   count: number;
+  layout: FilmstripLayout;
+  showLibrary: boolean;
+  onLayout: (layout: FilmstripLayout) => void;
   multipleIncoming: boolean;
+  locateRequest: number;
+  onLocate: () => void;
+  outsideFilter: boolean;
   divider: ReactNode;
   onSelectVisible: () => void;
   onRemoveHint: () => void;
@@ -33,23 +49,38 @@ export function PhotoFilmstrip({
   onSize: (value: number) => void;
   onOverview: (value: boolean) => void;
   selection: ReactNode;
+  filters: ReactNode;
   actions: ReactNode;
   notice: ReactNode;
-  children: ReactNode;
+  children: (onPositionChange: (side: FilmstripSide) => void) => ReactNode;
 }) {
   const [manualCollapse, setManualCollapse] = useState<boolean>();
   const collapsed = overview || (manualCollapse ?? (count === 1 && !multipleIncoming));
+  const [side, setSide] = useState<FilmstripSide>("visible");
+  const offscreen = !outsideFilter && side !== "visible";
+  const LocateIcon = offscreen ? (side === "left" ? ArrowLeft : ArrowRight) : Crosshair;
+  const root = useRef<HTMLElement>(null);
+  const lastLocate = useRef(locateRequest);
+  useLayoutEffect(() => {
+    if (lastLocate.current === locateRequest) return;
+    lastLocate.current = locateRequest;
+    if (collapsed) {
+      prepareReframe(root.current);
+      setManualCollapse(false);
+    }
+  }, [locateRequest, collapsed]);
   const [menuPosition, setMenuPosition] = useState<CSSProperties>({});
   const contentId = useId();
-  const root = useRef<HTMLElement>(null);
+  const layoutMenu = useRef<HTMLDetailsElement>(null);
   function positionMenus() {
     const menu = root.current?.querySelector<HTMLDetailsElement>("details[data-photo-menu][open]");
     const trigger = menu?.querySelector("summary");
     if (!menu || !trigger) return;
-    const bounds = trigger.getBoundingClientRect(),
-      width = Math.min(menu.matches(".photo-filters") ? 440 : 208, innerWidth - 32);
+    const bounds = trigger.getBoundingClientRect();
+    const width = menu.querySelector<HTMLElement>(".photo-action-options, .photo-filter-popover")!.offsetWidth;
+    const left = menu === layoutMenu.current ? root.current!.getBoundingClientRect().left + 8 : bounds.right - width;
     setMenuPosition({
-      "--filter-left": `${Math.max(16, Math.min(bounds.right - width, innerWidth - width - 16))}px`,
+      "--filter-left": `${Math.max(12, Math.min(left, innerWidth - width - 12))}px`,
       "--filter-bottom": `${innerHeight - bounds.top + 8}px`,
       "--filter-max-height": `${Math.max(0, bounds.top - 24)}px`,
     } as CSSProperties);
@@ -89,7 +120,7 @@ export function PhotoFilmstrip({
   return (
     <section
       className={`library-panel photo-filmstrip${collapsed ? " collapsed" : ""}`}
-      aria-label="照片批次"
+      aria-label={overview ? "照片批次" : "胶片栏"}
       ref={root}
       style={menuPosition}
       onKeyDown={(event) => {
@@ -115,8 +146,10 @@ export function PhotoFilmstrip({
         }
         const menu = event.target.closest<HTMLDetailsElement>("details[data-photo-menu]");
         if (!menu) return;
+        const horizontal = menu === layoutMenu.current && menu.open &&
+          (event.key === "ArrowLeft" || event.key === "ArrowRight");
         if (
-          menu.matches(".photo-action-menu") &&
+          !horizontal && menu.matches(".photo-action-menu") &&
           !event.ctrlKey &&
           !event.metaKey &&
           ["ArrowLeft", "ArrowRight", "Delete", "Backspace"].includes(event.key)
@@ -135,7 +168,7 @@ export function PhotoFilmstrip({
           menu.matches(".photo-action-menu") &&
           !event.ctrlKey &&
           !event.metaKey &&
-          ["ArrowDown", "ArrowUp"].includes(event.key) &&
+          (horizontal || ["ArrowDown", "ArrowUp"].includes(event.key)) &&
           trigger?.getAttribute("aria-disabled") !== "true"
         ) {
           event.preventDefault();
@@ -143,12 +176,13 @@ export function PhotoFilmstrip({
           menu.open = true;
           const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
           const index = buttons.indexOf(event.target as HTMLButtonElement);
+          const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
           const next =
             index < 0
-              ? event.key === "ArrowDown"
+              ? forward
                 ? 0
                 : buttons.length - 1
-              : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+              : (index + (forward ? 1 : -1) + buttons.length) % buttons.length;
           buttons[next]?.focus();
         }
       }}
@@ -156,7 +190,7 @@ export function PhotoFilmstrip({
       {!collapsed && !focused && divider}
       {notice && <div className="filmstrip-notice">{notice}</div>}
       <div className="filmstrip-body" id={contentId} hidden={collapsed || focused}>
-        {!overview && children}
+        {!overview && children(setSide)}
       </div>
       <div className="strip-command">
         <div className="filmstrip-toolbar">
@@ -176,8 +210,8 @@ export function PhotoFilmstrip({
               <button
                 className="filmstrip-toggle"
                 type="button"
-                title={collapsed ? "展开照片条" : "收起照片条"}
-                aria-label={collapsed ? "展开照片条" : "收起照片条"}
+                title={collapsed ? "展开胶片栏" : "收起胶片栏"}
+                aria-label={collapsed ? "展开胶片栏" : "收起胶片栏"}
                 aria-expanded={!collapsed}
                 aria-controls={contentId}
                 onClick={(event) => {
@@ -188,9 +222,46 @@ export function PhotoFilmstrip({
                 <FilmStrip aria-hidden />
               </button>
             )}
+            {!collapsed && !focused && (
+              <details ref={layoutMenu} className="photo-action-menu strip-layout-menu" data-photo-menu>
+                <summary aria-label="胶片栏布局" title="胶片栏布局"><CaretUp aria-hidden /></summary>
+                <div className="photo-action-options">
+                  <FilmstripLayoutPicker
+                    value={layout}
+                    showLibrary={showLibrary}
+                    onChange={next => {
+                      const menu = layoutMenu.current!;
+                      menu.open = false;
+                      menu.querySelector("summary")?.focus({ preventScroll: true });
+                      if (next !== layout) {
+                        prepareReframe(menu);
+                        onLayout(next);
+                      }
+                    }}
+                  />
+                </div>
+              </details>
+            )}
+            {!collapsed && !focused && (count > 1 || outsideFilter) && (
+              <button
+                type="button"
+                className="locate-current"
+                aria-label="定位当前照片"
+                aria-keyshortcuts="."
+                aria-controls={contentId}
+                data-position={outsideFilter ? "filtered" : side}
+                title={outsideFilter ? "当前照片在筛选外，查看定位选项" :
+                  `在胶片栏中定位当前照片 (.)${offscreen ? (side === "left" ? " · 位于左侧" : " · 位于右侧") : ""}`}
+                onClick={onLocate}
+              >
+                <LocateIcon aria-hidden />
+                <span>定位当前</span>
+              </button>
+            )}
             <em className="visually-hidden">{count}</em>
           </div>
-          <div className="filmstrip-selection">{selection}</div>
+          {filters}
+          {selection && <div className="filmstrip-selection">{selection}</div>}
           <div className="filmstrip-actions">{actions}</div>
         </div>
         {overview ? (
@@ -265,7 +336,7 @@ export function FocusNavigation({
       >
         <CaretLeft />
       </button>
-      <span title={filtered ? "按照片条的当前顺序浏览" : "按项目顺序浏览"}>
+      <span title={filtered ? "按胶片栏的当前顺序浏览" : "按项目顺序浏览"}>
         {index < 0 ? "筛选外" : `${filtered ? "当前列表 " : ""}${index + 1} / ${count}`}
       </span>
       <button

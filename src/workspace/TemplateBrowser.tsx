@@ -1,3 +1,5 @@
+import { worksWithoutExif } from "./missing-metadata";
+import { useTemplateTryout } from "./useTemplateTryout";
 import { useTemplateMotion } from "./panel-motion";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
@@ -26,11 +28,12 @@ import { sourceDisplayName, type SourceState } from "../template-sources";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "../types";
 
 export type TemplateView = {
-  source: "all" | "favorites" | "builtin" | "personal" | `source:${string}`;
+  source: "all" | "favorites" | "recent" | "noExif" | "builtin" | "personal" | `source:${string}`;
   rows: boolean;
 };
 type TemplateProps = {
   view: TemplateView;
+  blocked: boolean;
   onView: (view: TemplateView) => void;
   onAdjust: () => void;
 
@@ -284,6 +287,7 @@ const emptySources: readonly SourceState[] = [];
 export function TemplateBrowser(props: TemplateProps) {
   const { source: rawSource, rows } = props.view;
   const list = useRef<HTMLDivElement>(null);
+  const trial = useTemplateTryout(list, props.photo, props.templates, props.onApply, props.blocked);
   const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<TemplateCategory | "all">("all");
@@ -306,10 +310,13 @@ export function TemplateBrowser(props: TemplateProps) {
     [sourceList],
   );
   const favSet = useMemo(() => new Set(props.favorites ?? []), [props.favorites]);
-  const scope = source === "builtin" ? "official" : source;
+  const scope = source === "builtin" ? "official" : source === "noExif" ? "all" : source;
+  const pool = useMemo(() => source === "noExif"
+    ? props.templates.filter(item => worksWithoutExif(item, props.photo)) : props.templates,
+    [source, props.templates, props.photo]);
   const entries = useMemo(
     () =>
-      filterAndSortTemplates(props.templates, {
+      filterAndSortTemplates(pool, {
         scope,
         category,
         query,
@@ -318,7 +325,7 @@ export function TemplateBrowser(props: TemplateProps) {
         prioritizeFavorites: source === "all",
         sourceNames,
       }),
-    [props.templates, scope, category, query, props.favorites, props.recent, source, sourceNames],
+    [pool, scope, category, query, props.favorites, props.recent, source, sourceNames],
   );
 
   const gridItems = useMemo(() => templateGridItems(entries, props.photo), [entries, props.photo]);
@@ -354,6 +361,8 @@ export function TemplateBrowser(props: TemplateProps) {
           >
             <option value="all">全部模板</option>
             <option value="favorites">我的收藏</option>
+            <option value="recent">最近使用</option>
+            <option value="noExif">无参数模板</option>
             <option value="builtin">官方模板</option>
             <option value="personal">我的模板</option>
             {sourceList
@@ -387,6 +396,17 @@ export function TemplateBrowser(props: TemplateProps) {
           </button>
           <TemplateMenu {...props} />
         </div>
+        <div className="template-shortcuts">
+          {(["recent", "favorites"] as const).map(key => (
+            <button type="button" key={key} aria-pressed={source === key}
+              onClick={() => { prepare(); props.onView({ source: source === key ? "all" : key, rows }); }}>
+              {key === "recent" ? "最近" : "收藏"}
+            </button>
+          ))}
+          <button type="button" aria-pressed={trial.comparing} onClick={trial.toggle}>对比</button>
+        </div>
+        {trial.panel}
+        {trial.overlay}
         <div className="template-browser-filter">
           <div className="template-browser-search">
             <MagnifyingGlass aria-hidden />
@@ -440,13 +460,15 @@ export function TemplateBrowser(props: TemplateProps) {
         <div
           className={`template-list${rows ? " template-rows" : ""}`}
           onKeyDown={navigateTemplates}
+          onScroll={trial.leave}
           data-preview-scroll
           ref={list}
         >
           {gridItems.map(({ template, aspectRatio, share }) => {
             const current = props.activeId === template.id;
             const isFav = favSet.has(template.id);
-            const batch = () => props.onBatch(template);
+            const batch = () => { trial.close(); props.onBatch(template); };
+            const slot = trial.slot(template.id);
             return (
               <div
                 key={template.id}
@@ -457,30 +479,34 @@ export function TemplateBrowser(props: TemplateProps) {
                 <button
                   className={`template-card${current ? " active" : ""}`}
                   type="button"
-                  aria-pressed={current}
-                  title={`${current ? "重新套用" : "套用到当前照片"} · ${template.name}\n双击或 Shift + Enter 进入相框调整\n${template.description}`}
+                  aria-pressed={trial.comparing ? !!slot : current}
+                  onPointerEnter={event => { if (event.pointerType === "mouse") trial.enter(template); }}
+                  onPointerLeave={trial.leave}
+                  onPointerCancel={trial.leave}
+                  title={trial.comparing ? `对比 · ${template.name}` : `${current ? "重新套用" : "套用到当前照片"} · ${template.name}\n双击或 Shift + Enter 进入相框调整\n${template.description}`}
                   onContextMenu={(event) => {
-                    if (props.selected) {
+                    if (props.selected && !trial.comparing) {
                       event.preventDefault();
                       batch();
                     }
                   }}
                   onClick={(event) => {
-                    if (event.detail < 2) props.onApply(template);
+                    if (event.detail < 2) trial.pick(template);
                   }}
-                  onDoubleClick={() => props.onAdjust()}
+                  onDoubleClick={() => { if (!trial.comparing) props.onAdjust(); }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault();
                       event.stopPropagation();
                       if (!event.repeat) {
-                        props.onApply(template);
-                        props.onAdjust();
+                        trial.pick(template);
+                        if (!trial.comparing) props.onAdjust();
                       }
                     }
                   }}
                 >
                   <TemplatePreview template={template} photo={props.photo} aspectRatio={aspectRatio} defer={entries.length > 12} />
+                  {slot && <span className="template-slot">{slot}</span>}
                   <span className="template-card-copy">
                     {rows ? (
                       <>
@@ -509,7 +535,7 @@ export function TemplateBrowser(props: TemplateProps) {
                     <Star weight={isFav ? "fill" : "regular"} aria-hidden />
                   </button>
                 )}
-                {!!props.selected && (
+                {!!props.selected && !trial.comparing && (
                   <button
                     className="template-batch-action"
                     type="button"
@@ -528,6 +554,8 @@ export function TemplateBrowser(props: TemplateProps) {
               <p className="field-hint">
                 {filterActive
                   ? "没有匹配的模板。"
+                  : source === "recent" ? "套用过的模板会显示在这里。"
+                  : source === "noExif" ? "没有适合当前画幅的无参数模板。"
                   : source === "favorites"
                     ? "还没有收藏模板，点模板左上角星标即可收藏。"
                     : source.startsWith("source:")

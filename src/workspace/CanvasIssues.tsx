@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { WarningCircle } from "@phosphor-icons/react";
-import { isVisible } from "../canvas-camera";
-import { resolveLayerContent } from "../editor-model";
+import { photoContentIssues } from "../photo-issues";
 import type { EditorDocument, PhotoAsset } from "../types";
 
 export function CanvasIssues({
@@ -14,16 +13,19 @@ export function CanvasIssues({
   onEdit?: (id: string) => void;
 }) {
   const root = useRef<HTMLDetailsElement>(null);
-  const notices = useMemo(
-    () =>
-      design.layers.flatMap((layer) => {
-        if (!isVisible(layer, design.regions)) return [];
-        const { text, issues } = resolveLayerContent(layer, photo);
-        if (!issues.length && (layer.source === "custom" || text.trim())) return [];
-        return [{ layer, problem: issues.join("、") || "未读取到，不会出现在成品中" }];
-      }),
-    [design, photo],
-  );
+  const notices = useMemo(() => {
+    const issues = new Map<string, string[]>();
+    for (const issue of photoContentIssues(photo, design)) {
+      if (issue.missing?.fallback) continue;
+      const messages = issues.get(issue.layerId) ?? [];
+      messages.push(issue.message);
+      issues.set(issue.layerId, messages);
+    }
+    return design.layers.flatMap(layer => {
+      const messages = issues.get(layer.id);
+      return messages ? [{ layer, problem: messages.join("、") }] : [];
+    });
+  }, [design, photo]);
 
   useEffect(() => {
     if (!notices.length) return;

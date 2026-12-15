@@ -1,13 +1,14 @@
 import { reveal, stopReveal, useSelectionMotion } from "./workspace/navigation-motion";
-import { useLayoutEffect, useRef, useState } from "react";
-import { CaretDown, Eye, EyeSlash, LockSimple } from "@phosphor-icons/react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CaretDown, Eye, EyeSlash, LockSimple, Magnet, WarningCircle } from "@phosphor-icons/react";
+import { missingMetadata } from "./workspace/missing-metadata";
 import { layerIcon } from "./watermark-icons";
 import { isVisible } from "./canvas-camera";
 import { resolveLayerText } from "./editor-model";
 import { effectiveMarkOptions, effectivePaletteOptions, effectiveShapeOptions, vectorMarkPresets } from "./layer-graphics";
 import { ParameterPicker } from "./ParameterPicker";
 import type { LayerPatch } from "./selection-model";
-import type { EditorDocument, LayerSource, PhotoAsset } from "./types";
+import type { EditorDocument, LayerSource, MetadataKey, PhotoAsset } from "./types";
 
 type Props = {
   document?: EditorDocument;
@@ -15,6 +16,10 @@ type Props = {
   selectedIds: string[];
   visible: boolean;
   compact?: boolean;
+  snapEnabled: boolean;
+  onToggleSnap: () => void;
+  onFill: (fields: MetadataKey[]) => void;
+  onBrowseFrames: () => void;
   onEdit: (id: string) => void;
   onOpenProfile: () => void;
   onSelect: (id: string, extend: boolean) => void;
@@ -29,6 +34,10 @@ export function WatermarkLayers({
   selectedIds,
   visible,
   compact,
+  snapEnabled,
+  onToggleSnap,
+  onFill,
+  onBrowseFrames,
   onEdit,
   onOpenProfile,
   onSelect,
@@ -40,6 +49,7 @@ export function WatermarkLayers({
   const folded = compact && collapsed && !!selectedIds.length;
   const layerList = useRef<HTMLDivElement>(null);
   const items = design?.layers ?? [];
+  const missing = useMemo(() => design && photo ? missingMetadata(design, photo) : undefined, [design, photo]);
   const layers = items.filter((layer) => selectedIds.includes(layer.id));
   const selectionKey = selectedIds.join("\0");
   const lastSelection = useRef("");
@@ -79,9 +89,23 @@ export function WatermarkLayers({
             水印图层<span className="layer-count">{items.length}</span>
           </strong>
           <div className="layer-heading-actions">
+            <button type="button" className="layer-snap" aria-pressed={snapEnabled} aria-label="吸附"
+              title="拖动水印时吸附到边缘和中心线" onClick={onToggleSnap}><Magnet weight={snapEnabled ? "fill" : "regular"} /></button>
             {design && <ParameterPicker photo={photo} onAdd={onAdd} onOpenProfile={onOpenProfile} />}
           </div>
         </div>
+        {missing && missing.fields.length > 0 && !folded && !layers.length && (
+          <div className="layer-missing">
+            <strong><WarningCircle aria-hidden />缺少 {missing.fields.length} 项拍摄参数</strong>
+            <div>
+              <button type="button" disabled={!missing.editable.length}
+                title={missing.editable.length < missing.fields.length ? "需先解锁相关图层才能填写其参数" : undefined}
+                onClick={() => onFill(missing.editable)}>手动填写</button>
+              <button type="button" onClick={() => onPatch([...missing.layerIds].map(id => ({ id, patch: { visible: false } })))}>隐藏缺失层</button>
+              <button type="button" onClick={onBrowseFrames}>无参数模板</button>
+            </div>
+          </div>
+        )}
         <div className="selection-toolbar" hidden={!design || folded}>
           <span title="按住 Shift 点选可多选">
             {layers.length ? `已选 ${layers.length} 项` : "Shift 点选多选"}
@@ -149,11 +173,12 @@ export function WatermarkLayers({
                             return presetLabel ? `矢量徽标 · ${presetLabel}` : "自定义矢量徽标";
                           })()
                         : photo
-                          ? resolveLayerText(item, photo) || "参数缺失"
+                          ? resolveLayerText(item, photo) || ""
                           : "";
             return (
               <div
                 className={`layer-row ${selectedIds.includes(item.id) ? "selected" : ""}`}
+                data-missing={missing?.layerIds.has(item.id) || undefined}
                 data-layer-id={item.id}
                 key={item.id}
               >
@@ -176,7 +201,7 @@ export function WatermarkLayers({
                       {item.name}
                       {item.groupId ? " · 组合" : ""}
                     </strong>
-                    <small title={value}>{value}</small>
+                    <small title={value || "参数缺失"}>{value || "—"}</small>
                   </span>
                   {item.locked && <LockSimple className="layer-lock-indicator" aria-label="已锁定" />}
                 </button>

@@ -24,6 +24,7 @@
     await t.waitFor(() => draft()?.marks?.[0]?.customValue === "Repair test", "Closing lost pending text");
     // Keep exactly one checked photo for the removal.
     for (const row of all(".photo-check-button").slice(1)) await click(row);
+    await click(label("更多照片移除操作"));
     await click(label("移除已选"));
     t.assert(
       q("#remove-title").closest("section").textContent.includes("1 份拼图"),
@@ -65,6 +66,7 @@
     await close();
     await click(q(".photo-open-button"));
     await press(q(".photo-open-button"), "a", { ctrlKey: true });
+    await click(label("更多照片移除操作"));
     await click(label("移除已选"));
     await click(button("确认移除"));
     await t.waitFor(() => stored().paths.length === 0 && label("拼图"), "Draft lost with last photo");

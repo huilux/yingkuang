@@ -11,6 +11,7 @@ export const commandCatalog = [
   ["grid", "照片总览 / 逐张编辑", "grid browse", "G", "b"],
   ["detail", "返回逐张编辑", "detail", "D", "d"],
   ["find", "搜索文件名", "find search", "Ctrl + F", "/"],
+  ["locate", "在胶片栏中定位当前照片", "locate current filmstrip 回到当前 缩略图栏", ".", "."],
   ["previous", "上一张照片", "prev previous", "[", "k"],
   ["next", "下一张照片", "next", "]", "j"],
   ["first", "第一张照片", "first", "Home", "gg"],
@@ -73,6 +74,8 @@ const common: Record<string, ActionId> = {
   "2": "frame",
   "3": "layers",
   "0": "fit",
+  ".": "locate",
+  "。": "locate",
   "[": "previous",
   "]": "next",
 };

@@ -61,13 +61,14 @@
   .app-header .button.primary { padding-inline: 10px; }
   .project-title { gap: var(--gap-2); }
 }
+.app-shell { --canvas-strip-areas: "library canvas inspector" "library film inspector"; }
 .workbench {
   --left: 0px;
   --right: clamp(280px, var(--inspector-width), calc(100vw - 440px - var(--left)));
   display: grid; min-height: 0; min-width: 0;
   grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
   grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-areas: "library canvas inspector" "library film inspector";
+  grid-template-areas: var(--canvas-strip-areas);
 }
 .split-workspace .workbench { --left: clamp(180px, var(--library-width), calc(100vw - 740px)); }
 .hide-inspector .workbench { --right: var(--rail); }
@@ -98,6 +99,11 @@
 .divider-filmstripHeight { width: auto; height: 7px; top: -4px; left: 0; right: 0; cursor: ns-resize; }
 .divider::before { content: ""; position: absolute; inset: 0 5px; transition: background-color var(--fast); }
 .divider-filmstripHeight::before { inset: 3px 0 2px; }
+.divider-filmstripHeight::after {
+  content: ""; position: absolute; top: 3px; left: calc(50% - 19px);
+  width: 38px; height: 2px; border-radius: 2px; background: var(--line-strong);
+}
+.divider-filmstripHeight:is(:hover,:active,:focus-visible)::after { background: var(--accent); }
 .divider:is(:hover,:active,:focus-visible)::before { background: var(--accent); }
 .divider:focus-visible { outline: none; }
 
@@ -215,4 +221,23 @@
 .canvas-toolbar .peek-original[aria-pressed=true] { color: var(--accent); background: var(--selected); }
 @container film (min-width: 1190px) {
   .strip-command .canvas-toolbar .tool-button span { display: inline; }
+}
+
+.export-exclusion { color: var(--warning); font-size: var(--caption); white-space: nowrap; }
+@media (max-width: 1200px) {
+  .large-ui-text .header-actions .button.secondary { padding-inline: 3px; }
+}
+
+/* The picker uses the exact same areas as the expanded workspace. A folded
+   strip, overview and focus mode keep their original canvas-width toolbar. */
+[data-strip-layout="canvas"] { --strip-areas: var(--canvas-strip-areas); }
+[data-strip-layout="left"] { --strip-areas: "library canvas inspector" "film film inspector"; }
+[data-strip-layout="right"] { --strip-areas: "library canvas inspector" "library film film"; }
+[data-strip-layout="full"] { --strip-areas: "library canvas inspector" "film film film"; }
+.has-photo .workbench:has(> .photo-filmstrip > .filmstrip-body:not([hidden])) {
+  grid-template-areas: var(--strip-areas);
+}
+.workbench:is([data-strip-layout=right],[data-strip-layout=full]) .tool-rail {
+  overflow-y: auto;
+  scrollbar-width: none;
 }

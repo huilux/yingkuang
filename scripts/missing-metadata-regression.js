@@ -11,6 +11,7 @@
   delete design.distributions; delete design.alignments;
   design.layers = [
     {...base,id:'missing',source:'lens',name:'镜头',region:'canvas',x:.5,y:.3},
+    {...base,id:'graphic',source:'shape',name:'装饰线',region:'canvas',visible:true},
     {...base,id:'literal',source:'custom',customValue:'未读取到是用户文字',region:'canvas',x:.5,y:.7,opacity:1},
   ];
   const photo = {id:'missing-fixture',path:'',fileName:'missing.png',width:600,height:400,thumbnailDataUrl:'/demo.jpg',metadata:{}};
@@ -25,6 +26,7 @@
     t.assert(ctx.world.findOne('#missing').findOne('Text').text()==='', 'Missing metadata painted a placeholder');
     t.assert(ctx.world.findOne('#literal').findOne('Text').opacity()===1, 'A user caption beginning with the old hint was dimmed');
     t.assert(host.querySelector('.canvas-metadata-status')?.textContent.includes('镜头'),'Missing metadata is not explained outside the image');
+    t.assert(!host.querySelector('.canvas-metadata-status').textContent.includes('装饰线'),'Graphic layer reported as missing EXIF');
     t.assert(!ctx.viewport.contains(host.querySelector('.canvas-metadata-status')),'Missing value notice covers the photo');
     render(true);
     await t.waitFor(()=>host.querySelector('.result-preview-canvas canvas'),'Read-only proof did not mount');

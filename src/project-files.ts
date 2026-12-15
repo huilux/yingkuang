@@ -64,7 +64,16 @@ export async function migrateNavigationDigest(session: SessionSnapshot): Promise
 
 export const projectFilePath=(path:string)=>/\.yingkuang\.json$/i.test(path)?path:`${path}.yingkuang.json`;
 export const recentProjectsKey="yingkuang-recent-projects-v1";
-export type RecentProject={path:string;name:string;openedAt:number};
+export type RecentProject = { path: string; name: string; openedAt: number; cover?: string };
 export function readRecentProjects(): RecentProject[] {
-  try {const source=JSON.parse(localStorage.getItem(recentProjectsKey)??"[]");return Array.isArray(source)?source.filter(item=>item && typeof item.path==="string" && item.path.length<32768 && typeof item.name==="string" && item.name.length<=120 && Number.isFinite(item.openedAt)).slice(0,12):[];}catch{return [];}
+  try {
+    const source = JSON.parse(localStorage.getItem(recentProjectsKey) ?? "[]");
+    if (!Array.isArray(source)) return [];
+    return source.filter(item => item && typeof item.path === "string" && item.path.length < 32768 &&
+      typeof item.name === "string" && item.name.length <= 120 && Number.isFinite(item.openedAt))
+      .slice(0, 12).map(({ path, name, openedAt, cover }) => ({
+        path, name, openedAt,
+        ...(typeof cover === "string" && cover.length < 20000 && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(cover) ? { cover } : {}),
+      }));
+  } catch { return []; }
 }

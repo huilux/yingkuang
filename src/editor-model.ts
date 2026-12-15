@@ -4,6 +4,7 @@ import type {
   EditorDocument,
   MetadataKey,
   PhotoAsset,
+  TemplateRecord,
   Rect,
   WatermarkLayer,
 } from "./types";
@@ -143,6 +144,15 @@ export function cloneDocument(document: EditorDocument): EditorDocument {
 export function photoOrientation(photo: PhotoAsset): "landscape" | "portrait" {
   const crop = cropPixels(photo);
   return crop.width >= crop.height ? "landscape" : "portrait";
+}
+
+export function templateLayoutFor(
+  template: TemplateRecord,
+  photo: PhotoAsset,
+  orientation: "auto" | "landscape" | "portrait" = "auto",
+) {
+  const preferred = orientation === "auto" ? photoOrientation(photo) : orientation;
+  return template.layouts[preferred] ?? template.layouts.landscape ?? template.layouts.portrait;
 }
 
 export function resolveLayerContent(layer: WatermarkLayer, photo: PhotoAsset) {

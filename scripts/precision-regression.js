@@ -24,7 +24,7 @@
   numericZoom.focus();t.change(numericZoom,10);await t.frame();numericZoom.blur();await t.frame();
   t.near(Number(ctx.slider.value),10,'Numeric zoom does not support 10%');
   await t.zoom(ctx,100);await t.centerNode(ctx,brand);
-  const snap = document.querySelector('.canvas-toolbar button[aria-pressed]');
+  const snap = document.querySelector('.layer-snap');
   if(snap.getAttribute('aria-pressed')!=='true'){snap.click();await t.frame();}
   const center=ctx.world.getAbsoluteTransform().point({x:ctx.world.clipWidth()/2,y:brand.y()});
   const rect=ctx.viewport.getBoundingClientRect();

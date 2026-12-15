@@ -50,7 +50,11 @@
       if(!rects.length)continue;
       const x=(Math.min(...rects.map(r=>r.left))+Math.max(...rects.map(r=>r.right)))/2-box.left-box.width/2;
       const y=(Math.min(...rects.map(r=>r.top))+Math.max(...rects.map(r=>r.bottom)))/2-box.top-box.height/2;
-      check(Math.abs(x)<=1,`${area}/${label}: horizontal offset ${x}`);
+      if (control.closest('.parameter-categories')) {
+        const inset = Math.min(...rects.map(r => r.left)) - box.left;
+        check(Math.abs(inset - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth)) <= 1,
+          `${area}/${label}: category icon misaligned by ${inset}px from the left edge`);
+      } else check(Math.abs(x)<=1,`${area}/${label}: horizontal offset ${x}`);
       // Font fallback and device-pixel rounding can move the text range by 1px.
       check(Math.abs(y)<=1,`${area}/${label}: vertical offset ${y}`);
       check(control.scrollWidth<=control.clientWidth+1,`${area}/${label}: horizontal overflow`);
@@ -93,7 +97,19 @@
       document.documentElement.dataset.theme=currentTheme;
       const before=JSON.stringify(session().documentsByPath);
       await audit('.header-actions button,.library-import-actions button,.photo-selection-actions button,.library-footer button,.canvas-toolbar button,.inspector-tabs button,.resource-tabs button,.resource-heading > button,.filmstrip-actions > button','workspace');
-      contentAligned('.photo-open-button','photo list','center');
+      // Filenames now start after the check mark. Verify the visible caption
+      // and the independently centered image instead of the old button centering.
+      const expand = host.querySelector('[aria-label="展开胶片栏"]');
+      if (expand) await click(expand);
+      contentAligned('.photo-open-button','filmstrip captions','left');
+      const thumbnail = host.querySelector('.strip-thumbnail img');
+      const caption = host.querySelector('.photo-row-copy strong').getBoundingClientRect();
+      const mark = host.querySelector('.photo-check-button .check-control').getBoundingClientRect();
+      const imageStyle = getComputedStyle(thumbnail);
+      check(imageStyle.objectFit === 'contain' && imageStyle.objectPosition === '50% 50%', 'Filmstrip photo is cropped or off center');
+      check(caption.width > 0 && caption.left >= mark.right && caption.top >= thumbnail.getBoundingClientRect().bottom,
+        'Filmstrip caption overlaps its check mark or photo');
+      if (expand) await click(host.querySelector('[aria-label="收起胶片栏"]'));
       await click(host.querySelector('#tab-template'));contentAligned('.template-card','template cards');
       await click(host.querySelector('#tab-frame'));
       await audit('.segmented button,.region-grid button','frame');
@@ -104,7 +120,8 @@
       contentAligned('.layer-main','layers');
       await click(button('添加水印'));
       await audit('.parameter-categories button,.parameter-picker-heading button,.parameter-profile-link','parameter picker');
-      contentAligned('.layer-add-options button','parameter options');
+      contentAligned('.parameter-quick-options button,.parameter-common button','parameter text options');
+      contentAligned('.parameter-graphic-options button','parameter graphic options','center');
       t.change(host.querySelector('input[aria-label="搜索水印元素"]'),'no-matching-parameter');await t.frame();
       await audit('.parameter-picker-empty button','empty parameter search');
       await click(button('清除搜索'));

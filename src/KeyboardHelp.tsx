@@ -104,8 +104,9 @@ function shortcutSections(mode: Keymap, native: boolean) {
         mode === "vim" ? canvas.filter(([key]) => !["T / P", "G / D", "I", "V", "F"].includes(key)) : canvas,
     },
     {
-      title: "照片条与总览",
+      title: "胶片栏与总览",
       rows: [
+        [". / 。", "在胶片栏中定位当前照片"],
         ["右键 / Shift + F10", "打开照片操作菜单"],
         ["Ctrl / ⌘ + Shift + C", "复制当前照片的相框与水印"],
         ["Ctrl / ⌘ + Shift + V", "粘贴到当前照片，保留原片裁切与拍摄参数"],
@@ -114,7 +115,7 @@ function shortcutSections(mode: Keymap, native: boolean) {
         ["空格 · Ctrl / ⌘ + 点选", "切换勾选，保留其他照片的选择"],
         ["Shift + 点选", "按列表顺序连续勾选或取消"],
         ["Shift + 方向键", "扩展勾选范围，反向移动可缩回"],
-        ["双击照片", "从照片条打开预览，从总览进入编辑"],
+        ["双击照片", "从胶片栏打开预览，从总览进入编辑"],
         ["总览 · Enter", "进入逐张编辑"],
         ["Ctrl / ⌘ + F", "在总览中查找文件名"],
         ["Ctrl / ⌘ + I", "添加照片"],

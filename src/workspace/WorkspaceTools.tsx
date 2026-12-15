@@ -92,7 +92,7 @@ type Dimension = "libraryWidth" | "inspectorWidth" | "filmstripHeight";
 const sizes = {
   libraryWidth: { css: "--library-width", label: "左侧面板宽度", min: 180, max: 360, sign: 1 },
   inspectorWidth: { css: "--inspector-width", label: "属性侧栏宽度", min: 280, max: 420, sign: -1 },
-  filmstripHeight: { css: "--strip-height", label: "照片条高度", min: 64, max: 192, sign: -1 },
+  filmstripHeight: { css: "--strip-height", label: "胶片栏高度", min: 64, max: 192, sign: -1 },
 };
 
 // Resize the live grid while dragging. Persist preferences once, on release.

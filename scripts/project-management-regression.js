@@ -80,6 +80,8 @@
     host.querySelector('[aria-label="项目管理"]').click(); await t.frame();
     openPath = portablePath; button('打开项目文件').click();
     await t.waitFor(() => session().projectInfo?.id === portable.id && host.querySelector('.design-canvas'), '无法打开扁平便携项目');
+    await t.waitFor(() => JSON.parse(localStorage.getItem(recentKey))[0]?.cover?.startsWith('data:image/jpeg;base64,'),
+      '最近项目没有生成本机缩略图');
     const movedPhoto = '/moved/' + portablePhoto;
     t.assert(session().fileNamesByPath[movedPhoto] === 'Original.JPG', '打开便携项目丢失原始文件名');
     t.assert(await projectDigest(session()) === session().projectInfo.savedDigest, '打开项目补齐可选字段后被误判为有未保存修改');
@@ -92,6 +94,7 @@
     t.assert(session().documentsByPath[movedPhoto].layers[0].source === 'fileName', '导出覆盖了原项目的文件名变量');
     button('关闭').click(); await t.frame();
     host.querySelector('[aria-label="项目管理"]').click(); await t.frame();
+    await t.waitFor(() => host.querySelector('.recent-project-row .project-cover')?.naturalWidth, '最近项目缩略图未显示');
     t.assert(host.querySelector('.compact-dialog-header').textContent.includes('项目已保存'), '打开便携项目被误判为已修改');
     button('保存项目').click(); await t.waitFor(() => !host.querySelector('.project-dialog'), '便携项目保存失败');
     t.assert(JSON.parse(disk.get(portablePath)).session.fileNamesByPath[movedPhoto] === 'Original.JPG', '再次保存丢失原始文件名');

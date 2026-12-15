@@ -110,11 +110,11 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .filmstrip-actions .library-check-button, .filmstrip-actions .library-batch-button, .filmstrip-actions .library-footer button { width: auto; min-height: 28px; margin: 0; padding: 0 6px; border: 0; background: transparent; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); white-space: nowrap; }
 .filmstrip-actions .library-check-button:hover, .filmstrip-actions .library-batch-button:hover, .filmstrip-actions .library-footer button:hover { background: var(--bg-hover); color: var(--text); }
 .filmstrip-actions .library-footer { display: flex; gap: 2px; margin: 0; padding: 0; border: 0; }
-.filmstrip-actions .photo-filters { position: relative; margin: 0; padding: 0; border: 0; }
-.filmstrip-actions .photo-filters > summary { display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 6px; list-style: none; border-radius: 5px; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); }
-.filmstrip-actions .photo-filters > summary::-webkit-details-marker { display: none; }
-.filmstrip-actions .photo-filters > summary svg { width: 12px; height: 12px; }
-.filmstrip-actions .photo-filters > summary:hover, .filmstrip-actions .photo-filters[open] > summary { background: var(--bg-hover); color: var(--text); }
+.filmstrip-toolbar .photo-filters { position: relative; margin: 0; padding: 0; border: 0; }
+.filmstrip-toolbar .photo-filters > summary { display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 6px; list-style: none; border-radius: 5px; color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale, 1)); }
+.filmstrip-toolbar .photo-filters > summary::-webkit-details-marker { display: none; }
+.filmstrip-toolbar .photo-filters > summary svg { width: 12px; height: 12px; }
+.filmstrip-toolbar .photo-filters > summary:hover, .filmstrip-toolbar .photo-filters[open] > summary { background: var(--bg-hover); color: var(--text); }
 .photo-filter-popover { position: fixed; z-index: 20; bottom: var(--filter-bottom, 160px); left: var(--filter-left, 16px); width: min(440px, calc(100vw - 32px)); max-height: min(620px, var(--filter-max-height, calc(100vh - 160px))); overflow-y: auto; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--panel-radius); background: var(--bg-panel); box-shadow: var(--shadow-popup); }
 .photo-filters:not([open]) > .photo-filter-popover { display: none; }
 .photo-filter-popover .photo-filter-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 0; }

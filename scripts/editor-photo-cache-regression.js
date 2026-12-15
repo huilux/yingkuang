@@ -3,8 +3,14 @@
  const {mockIPC,clearMocks}=await import('/node_modules/@tauri-apps/api/mocks.js');
  const resource=name=>performance.getEntriesByType('resource').find(e=>e.name.includes(`/deps/${name}.js?`)).name;
  const {default:React}=await import(resource('react')),{default:{createRoot}}=await import(resource('react-dom_client'));
- const {useEditorPhoto,releaseBrowserPhotos}=await import('/src/use-editor-photo.ts');
- releaseBrowserPhotos();let requests=0,resolvePhoto;const fixture=document.createElement('canvas');fixture.width=800;fixture.height=600;const source=fixture.toDataURL();
+ // Share the app's Vite module instances even after hot updates.
+ const moduleUrl=path=>performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname===path)?.name ?? path;
+ const {useEditorPhoto,releaseBrowserPhotos}=await import(moduleUrl('/src/use-editor-photo.ts'));
+ releaseBrowserPhotos();let requests=0,resolvePhoto;const fixture=document.createElement('canvas');fixture.width=800;fixture.height=600;
+ const pixels=fixture.getContext('2d');
+ pixels.fillStyle='#ff0000';pixels.fillRect(0,0,400,600);
+ pixels.fillStyle='#00ff00';pixels.fillRect(400,0,400,600);
+ const source=fixture.toDataURL();
  mockIPC(command=>{if(command==='load_editor_photo'){requests++;return new Promise(resolve=>{resolvePhoto=()=>resolve(source);});}});
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host),seen={};
  function Probe({name,photo}){seen[name]=useEditorPhoto(photo);return null;}
@@ -17,6 +23,20 @@
   t.assert(seen.editor.image===seen.result.image,'Consumers did not share the decoded image');
   root.render(null);await t.frame();root.render(React.createElement(Probe,{name:'reopen',photo}));
   await t.waitFor(()=>seen.reopen?.image?.width===800&&!seen.reopen.loading,'Cached image did not reopen');t.assert(requests===1,'Reopening decoded unchanged photo again');
-  return {simultaneousConsumersShared:true,reopenUsesCache:true};
+  // The thumbnail is a different image. A large trial must reuse the right
+  // half of the editor bitmap, including when rotated before cropping.
+  const {documentPreviewImage}=await import(moduleUrl('/src/TemplatePreview.tsx'));
+  const {createDefaultDocument}=await import('/src/editor-model.ts');
+  const design=createDefaultDocument();design.layers=[];delete design.distributions;delete design.alignments;
+  for(const crop of [{x:.5,y:0,width:.5,height:1},{rotation:90,x:0,y:.5,width:1,height:.5}]) {
+    const image=new Image();
+    image.src=await documentPreviewImage(design,{...photo,metadata:{},crop},new AbortController().signal,1200,true);
+    await image.decode();
+    pixels.drawImage(image,0,0,800,600);
+    const [r,g,b]=pixels.getImageData(240,250,1,1).data;
+    t.assert(g>240 && r<15 && b<15,`Large trial lost crop ${JSON.stringify(crop)} or cache: ${[r,g,b]}`);
+  }
+  t.assert(requests===1,'Template trial requested another decode');
+  return {simultaneousConsumersShared:true,reopenUsesCache:true,trialUsesCroppedEditorPixels:true};
  }finally{root.unmount();host.remove();releaseBrowserPhotos();clearMocks();}
 })();

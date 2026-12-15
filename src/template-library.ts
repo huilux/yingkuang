@@ -1,4 +1,4 @@
-import { builtInTemplates, cloneDocument, photoOrientation } from "./editor-model.ts";
+import { builtInTemplates, cloneDocument, templateLayoutFor } from "./editor-model.ts";
 import { bundledCatalog, parseBuiltInCatalog, builtInDefaultTemplateId, isBuiltInModified, isValidTemplate, type BuiltInTemplateCatalog } from "./builtin-template-catalog.ts";
 import { isProfileSource } from "./personal-profile.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
@@ -203,8 +203,7 @@ export function readDefaultTemplateId(templates: TemplateRecord[], catalog = bun
 }
 
 export function documentFromTemplate(template: TemplateRecord, photo: PhotoAsset): EditorDocument {
-  const orientation = photoOrientation(photo);
-  const layout = template.layouts[orientation] ?? template.layouts.landscape ?? template.layouts.portrait;
+  const layout = templateLayoutFor(template, photo);
   if (!layout) throw new Error(`模板“${template.name}”没有可用布局`);
   return cloneDocument(layout);
 }

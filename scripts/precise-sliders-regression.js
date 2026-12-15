@@ -42,6 +42,8 @@
     await select(1,true);await edit('透明度',66.6);t.assert(stored().layers.every(layer=>Math.abs(layer.opacity-.666)<1e-9),'Precise opacity did not update the whole selection');
     button('锁定所选').click();await t.frame();t.assert(input('字号').matches(':disabled')&&input('透明度').matches(':disabled'),'Locked selection leaves direct style input editable');button('解锁所选').click();await t.frame();
     host.querySelector('#tab-frame').click();await t.frame();
+    input('照片圆角').closest('details').open = true;
+    await t.frame();
     input('左右基础留白').focus();input('左右基础留白').blur();input('照片圆角').focus();input('照片圆角').blur();await t.frame();
     t.assert(stored().frame.paddingX===3.125&&stored().frame.radius===4.375,'Untouched frame inputs lost imported precision');
     const range=host.querySelector('input[aria-label="左右基础留白"]');

@@ -60,7 +60,7 @@
   button('全选结果').click();await t.frame();host.querySelector('.photo-open-button').click();await t.frame();
   t.assert(session().activePath===paths[50],'Activating a filtered row chose another photo');
   button('清除筛选').click();await t.frame();
-  button('导出').click();await t.waitFor(()=>host.querySelector('.export-dialog'),'Batch export did not open');button('全部 200').click();await t.frame();button('预检并开始导出').click();
+  host.querySelector('[aria-label="导出照片"]').click();await t.waitFor(()=>host.querySelector('.export-dialog'),'Batch export did not open');button('全部 200').click();await t.frame();button('预检并开始导出').click();
   await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Large project export failed');
   t.assert(exported.items.length===200&&new Set(exported.items.map(item=>item.path)).size===200,'Export omitted offscreen photos');
   t.assert(exported.items.find(item=>item.path===paths[50]).crop.rotation===90&&exported.items.find(item=>item.path===paths[50]).overrides.camera==='Retained override','Virtualized export lost crop or overrides');button('关闭').click();await t.frame();

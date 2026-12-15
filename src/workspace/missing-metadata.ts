@@ -1,0 +1,51 @@
+import { isVisible } from "../canvas-camera.ts";
+import { resolveLayerContent, templateLayoutFor } from "../editor-model.ts";
+import { isExifField } from "../parameter-options.ts";
+import { expandTextPattern } from "../text-options.ts";
+import type { EditorDocument, MetadataKey, PhotoAsset, TemplateRecord } from "../types";
+
+// A photo override affects every occurrence of the field, including variables
+// in other layers, even if only one layer prompted the user to fill it.
+function protectedFields(design: EditorDocument) {
+  const locked = new Set<string>();
+  const groups = new Set<string>();
+  for (const layer of design.layers) {
+    if (layer.locked && layer.groupId) groups.add(layer.groupId);
+  }
+  for (const layer of design.layers) {
+    if (!layer.locked && !(layer.groupId && groups.has(layer.groupId))) continue;
+    if (layer.source === "custom" && layer.textOptions?.variables) {
+      expandTextPattern(layer.customValue, key => {
+        locked.add(key);
+        return undefined;
+      });
+    } else {
+      locked.add(layer.source);
+    }
+  }
+  return locked;
+}
+
+// Exclude hidden layers, optional segments and usable fallback text. Visibility
+// toggles remain available for locked layers, but filling their fields does not.
+export function missingMetadata(design: EditorDocument, photo: PhotoAsset) {
+  const fields = new Set<MetadataKey>();
+  const layerIds = new Set<string>();
+  for (const layer of design.layers) {
+    if (!isVisible(layer, design.regions)) continue;
+    const content = resolveLayerContent(layer, photo);
+    if (content.text.trim()) continue;
+    for (const key of content.missing) {
+      if (!isExifField(key)) continue;
+      fields.add(key);
+      layerIds.add(layer.id);
+    }
+  }
+  const locked = protectedFields(design);
+  return { fields: [...fields], editable: [...fields].filter(key => !locked.has(key)), layerIds };
+}
+
+export function worksWithoutExif(template: TemplateRecord, photo: PhotoAsset) {
+  const layout = templateLayoutFor(template, photo);
+  return !!layout && !missingMetadata(layout, { ...photo, metadata: {}, overrides: {} }).fields.length;
+}

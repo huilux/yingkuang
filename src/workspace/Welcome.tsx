@@ -5,16 +5,23 @@ import {
   Check,
   FolderOpen,
   FolderSimplePlus,
-  ImageSquare,
+  PencilSimple,
   LockSimple,
   UploadSimple,
 } from "@phosphor-icons/react";
 import { TemplatePreview, TemplatePreviewRetry, TemplatePreviewScope } from "../TemplatePreview";
 import type { RecentProject } from "../project-files";
-import type { TemplateRecord } from "../types";
+import type { PhotoAsset, TemplateRecord } from "../types";
+
+const featuredIds = [
+  "wide-float", "solid-white", "curated-film-35mm-contact", "curated-editorial-jp-vertical",
+  "curated-dark-cinema-letterbox", "curated-social-4x5-palette",
+];
 
 export function Welcome({
-  templates,
+  templates: catalog,
+  sample,
+  onDemo,
   defaultId,
   onDefault,
   onManage,
@@ -24,6 +31,8 @@ export function Welcome({
   busy,
 }: {
   templates: TemplateRecord[];
+  sample: PhotoAsset;
+  onDemo: () => void;
   defaultId: string;
   onDefault: (id: string) => void;
   onManage: () => void;
@@ -32,6 +41,12 @@ export function Welcome({
   recent: RecentProject[];
   busy: boolean;
 }) {
+  // Keep the order stable while stepping, including a personal default.
+  const initial = useRef(defaultId);
+  const ids = new Set([...featuredIds, initial.current, defaultId]);
+  const templates = [...ids].map(id => catalog.find(item => item.id === id))
+    .filter((item): item is TemplateRecord => !!item);
+  if (!templates.length) templates.push(...catalog.slice(0, 6));
   const index = Math.max(
     0,
     templates.findIndex((template) => template.id === defaultId),
@@ -58,15 +73,15 @@ export function Welcome({
                   maxSize={1540}
                   className="welcome-print"
                   template={selected}
-                  loading={<img className="welcome-cover" src={selected.cover} alt="示例照片，正在生成相框" />}
+                  photo={sample}
+                  loading={<img className="welcome-cover" src={sample.thumbnailDataUrl} alt="示例照片，正在生成相框" />}
                 />
               )}
             </div>
             <div className="welcome-caption">
-              <span>
-                <ImageSquare aria-hidden />
-                示例照片
-              </span>
+              <button type="button" className="welcome-demo" disabled={busy} onClick={onDemo}>
+                <PencilSimple aria-hidden /> 编辑示例照片
+              </button>
               <div className="welcome-stepping">
                 <button
                   type="button"
@@ -136,18 +151,19 @@ export function Welcome({
                     title={item.path}
                     onClick={() => onOpen(item.path)}
                   >
-                    <FolderOpen aria-hidden />
+                    {item.cover ? <img src={item.cover} alt="" /> : <FolderOpen aria-hidden />}
                     <span>{item.name}</span>
                   </button>
                 ))}
               </div>
             )}
             <div className="welcome-default">
-              <h3>新照片默认模板</h3>
-              <button type="button" className="template-manage-link" onClick={onManage}>
-                管理模板库
+              <h3>精选模板</h3>
+              <button type="button" aria-label="管理模板库" className="template-manage-link" onClick={onManage}>
+                全部 {catalog.length} 款
               </button>
             </div>
+            <p className="welcome-default-hint">点选后，新导入的照片将使用该模板</p>
             <div
               className="welcome-templates"
               data-preview-scroll
@@ -164,7 +180,7 @@ export function Welcome({
                   aria-pressed={template.id === selected?.id}
                   onClick={() => onDefault(template.id)}
                 >
-                  <TemplatePreview template={template} maxSize={184} defer={templates.length > 12} />
+                  <TemplatePreview template={template} photo={sample} maxSize={200} />
                   <span className="welcome-template-name">{template.name}</span>
                   {template.id === selected?.id && <Check weight="bold" aria-hidden />}
                 </button>

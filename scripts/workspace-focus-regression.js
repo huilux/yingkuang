@@ -60,7 +60,7 @@
     root.render(React.createElement(App));
     await t.waitFor(() => q(".design-canvas") && !q('[aria-label="项目管理"]').disabled, "Single editor missing");
     t.assert(
-      q(".filmstrip-body").hidden && q('[aria-label="展开照片条"]'),
+      q(".filmstrip-body").hidden && q('[aria-label="展开胶片栏"]'),
       "Single photo reserves an empty strip",
     );
     const warnings = q(".canvas-metadata-status");

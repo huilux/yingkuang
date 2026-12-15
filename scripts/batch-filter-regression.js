@@ -20,8 +20,30 @@
   await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='200'&&!host.querySelector('[aria-label="项目管理"]').disabled,'200 photos did not restore',15000);
   t.assert(host.querySelectorAll('.photo-row').length<40,'Large batch mounted every photo row');
   const list=host.querySelector('.photo-list');
+  await t.waitFor(() => host.querySelector('.design-canvas') && list.clientWidth > 0, 'Initial photo layout missing');
+  await t.frame();
   t.assert([...host.querySelectorAll('.photo-row')].every(row=>row.scrollWidth<=row.clientWidth+1),'Long filenames overflow their horizontal cards');
   list.scrollLeft=list.scrollWidth;list.dispatchEvent(new Event('scroll'));await t.frame();
+  const locate = host.querySelector('[aria-label="定位当前照片"]');
+  await t.waitFor(() => locate.dataset.position === 'left' && !list.querySelector('.photo-row.active'),
+    'Missing direction for unmounted current photo');
+  locate.click(); await t.frame();
+  t.assert(list.scrollLeft === 0 && document.activeElement === list.querySelector('[aria-current="true"]'),
+    'Did not locate and focus first virtual photo');
+  list.scrollLeft = 100 * host.querySelector('.photo-row').offsetWidth;
+  list.dispatchEvent(new Event('scroll')); await t.frame();
+  const middle = host.querySelector('[data-photo-id="photo-102"] .photo-open-button');
+  middle.click(); await t.frame();
+  locate.focus();
+  list.scrollLeft = 0; list.dispatchEvent(new Event('scroll')); await t.frame();
+  t.assert(locate.dataset.position === 'right' && !list.querySelector('.photo-row.active'), 'Missing right direction');
+  locate.click(); await t.frame();
+  const bounds = list.getBoundingClientRect();
+  const centered = host.querySelector('[data-photo-id="photo-102"] .photo-open-button');
+  const target = centered.getBoundingClientRect();
+  t.near(target.left + target.width / 2, bounds.left + list.clientWidth / 2, 'Virtual photo is not centered', 1);
+  t.assert(centered === document.activeElement && locate.dataset.position === 'visible', 'Locator did not restore strip focus');
+  list.scrollLeft = list.scrollWidth; list.dispatchEvent(new Event('scroll')); await t.frame();
   const last=host.querySelector('[data-photo-id="photo-199"] .photo-open-button');t.assert(last,'Last photo was not rendered after scrolling');last.focus();last.click();await t.frame();
   t.assert(host.querySelector('.project-title').textContent.includes('旅行-199'),'Last photo is not reachable');
   const originalDocuments=JSON.stringify(JSON.parse(localStorage.getItem(keys[0])).documentsByPath);
@@ -46,11 +68,11 @@
   t.assert(host.querySelector('.photo-selection-summary strong').textContent.includes('133 / 200'),'Inverting results changed hidden choices');
   button('反选结果').click();await t.frame();
   t.assert(host.querySelector('.photo-selection-summary strong').textContent.includes('200 / 200'),'Inverting visible selection lost hidden choices');
-  button('导出').click();await t.frame();
+  host.querySelector('[aria-label="导出照片"]').click();await t.frame();
   t.assert(host.querySelector('#export-title').textContent.includes('200'),'Export range silently follows filter');
   t.assert(host.querySelector('.export-filter-notice').textContent.includes('133'),'Export does not explain hidden photos');
   host.querySelector('[data-export-close]').click();await t.frame();
-  button('移除已选').click();await t.frame();
+  await t.photoActionMenu(host, '更多照片移除操作');host.querySelector('[aria-label="移除已选"]').click();await t.frame();
   t.assert(host.querySelector('.compact-dialog-body').textContent.includes('133 张照片在当前筛选结果之外'),'Removal does not explain hidden photos');
   button('取消').click();await t.frame();
   await setDirection('square');
@@ -58,6 +80,18 @@
   t.change(query,'NOT-FOUND');await t.frame();
   t.assert(host.querySelector('.photo-filter-empty') && button('全选结果').disabled,'Empty filter has no recovery or allows selection');
   t.assert(host.querySelector('.project-title').textContent.includes('旅行-199'),'Filtering changed active photo');
+  const sort = host.querySelector('select[aria-label="照片排序方向"]');
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(sort,'desc');
+  sort.dispatchEvent(new Event('change',{bubbles:true}));await t.frame();
+  host.querySelector('.photo-filters').open = false;
+  locate.focus(); locate.click(); await t.frame();
+  const clearAndLocate = host.querySelector('.clear-and-locate');
+  t.assert(query.value === 'NOT-FOUND' && clearAndLocate === document.activeElement,
+    'Locating outside the filter should offer a choice before clearing');
+  clearAndLocate.click(); await t.frame();
+  t.assert(sort.value === 'desc' && query.value === '' && list.scrollLeft === 0 &&
+    document.activeElement?.closest('[data-photo-id]')?.dataset.photoId === 'photo-199',
+    'Clear and locate lost sort order or focused the wrong photo');
   button('清除筛选').click();await t.frame();
   t.assert(host.querySelector('.virtual-photo-list [aria-setsize="200"]')&&host.querySelectorAll('.photo-row').length<40,'Clearing filters lost photos or mounted the entire batch');
   t.change(query,'旅行-199');await t.frame();
@@ -69,7 +103,7 @@
   await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='201'&&host.querySelector('.virtual-photo-list [aria-setsize="201"]'),'New import remained hidden behind filters');
   t.assert(query.value==='' && direction.value==='all' && host.querySelector('.project-title').textContent.includes(extra.fileName),'Import did not reset filters and activate the new photo');
   t.change(query,'旅行-199');await t.frame();
-  button('清空批次').click();await t.frame();
+  await t.photoActionMenu(host, '更多照片移除操作');button('清空批次').click();await t.frame();
   t.assert(host.querySelector('#remove-title').textContent.includes('201'),'Clear batch silently follows filter');
   button('确认移除').click();await t.frame();
   t.assert(!host.querySelector('.photo-filter-status') && !host.querySelector('.photo-row') && host.querySelector('.library-empty'),'Clear batch did not reset filters');

@@ -762,9 +762,9 @@
   font-weight: 580;
   text-align: left;
   justify-content: flex-start;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
   cursor: pointer;
 }
 

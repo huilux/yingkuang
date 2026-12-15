@@ -17,7 +17,7 @@
  try{
   const {default:App}=await import(`/src/App.tsx?export-feedback=${Date.now()}`);root.render(React.createElement(App));
   await t.waitFor(()=>host.querySelector('.library-heading em')?.textContent==='200'&&!host.querySelector('[aria-label="项目管理"]').disabled,'Batch did not restore',15000);
-  button('导出').click();await t.frame();button('预检并开始导出').click();
+  host.querySelector('[aria-label="导出照片"]').click();await t.frame();button('预检并开始导出').click();
   await t.waitFor(()=>resolveExport && host.querySelector('.progress-dialog'),'Export did not start');
   t.assert(exportRequests[0].items.length===200,'Export omitted offscreen photos');
   t.assert(!host.querySelector('[aria-label="导出任务历史"]'),'Removed history entry is still visible');

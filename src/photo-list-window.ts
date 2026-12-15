@@ -22,3 +22,15 @@ export function photoListWindow(
     end: Math.min(count, first + Math.max(1, Math.ceil(width / cardWidth)) + 4),
   };
 }
+
+// Work from the sorted list index: a distant thumbnail may not be mounted.
+export function filmstripTarget(index: number, cardWidth: number, inset: number, width: number, scrollLeft: number) {
+  const left = inset + index * cardWidth;
+  const right = left + cardWidth;
+  return {
+    side: left < scrollLeft ? "left" : right > scrollLeft + width ? "right" : "visible",
+    center: Math.max(0, (left + right - width) / 2),
+  } as const;
+}
+
+export type FilmstripSide = ReturnType<typeof filmstripTarget>["side"];

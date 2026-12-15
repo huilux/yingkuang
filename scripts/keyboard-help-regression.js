@@ -47,6 +47,7 @@
     await press(topic(),'f',{ctrlKey:true});
     t.assert(document.activeElement===search,'Find should stay local to shortcut help');
     await query('裁切');t.assert(entries.textContent.includes('撤销本次裁切')&&entries.textContent.includes('移动裁切框'),'Search did not include other categories');
+    await query('胶片栏');t.assert(entries.textContent.includes('定位当前照片') && entries.textContent.includes('。'), 'Filmstrip command missing from help');
     await query('PageDown');t.assert(entries.querySelectorAll('h3').length===3,'Missing context for repeated PageDown bindings');
     await query('none-available');t.assert(!entries.querySelector('kbd')&&entries.textContent.includes('未找到'),'Missing empty search state');
     help().querySelector('[aria-label="清空搜索"]').click();await t.frame();

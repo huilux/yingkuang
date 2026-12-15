@@ -1,6 +1,6 @@
 import { finishPhotoRoute } from "./workspace/motion";
 import { Suspense, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ArrowsInSimple, ArrowsOutSimple, SplitHorizontal, Magnet, Minus, Plus } from "@phosphor-icons/react";
+import { ArrowsInSimple, ArrowsOutSimple, SplitHorizontal, Minus, Plus } from "@phosphor-icons/react";
 import type { EditorCanvasHandle, EditorCanvasProps, EditorViews } from "./EditorCanvas";
 import { NumericInput } from "./NumericInput";
 import type { EditorDocument, PhotoAsset } from "./types";
@@ -22,7 +22,6 @@ type Props = Omit<EditorCanvasProps, "photo" | "document" | "onZoomChange"> & {
   onRenderStrip: (tools: ReactNode) => ReactNode;
   focusMode: boolean;
   onFocusMode: () => void;
-  onToggleSnap: () => void;
 };
 
 export function EditorWorkspace({
@@ -35,8 +34,6 @@ export function EditorWorkspace({
   onRenderStrip,
   focusMode,
   onFocusMode,
-  onToggleSnap,
-
   editorRef: canvasRef,
   ...canvasProps
 }: Props) {
@@ -46,7 +43,6 @@ export function EditorWorkspace({
   }, [overview, photo?.id]);
   const [views] = useState<EditorViews>(() => new WeakMap());
   const [zoomDisplay] = useState(createZoomReadout);
-  const { snapEnabled } = canvasProps;
   const peek = useOriginalPeek(!!photo && !blocked && !overview, photo?.id, canvasRef);
   // The grid reads only inspection thumbnails. Keep the existing camera when
   // returning to the same photo and avoid loading new full-size images in grid.
@@ -100,17 +96,6 @@ export function EditorWorkspace({
           {photo && document && (
             <>
               <div className="toolbar-group">
-                <button
-                  className={`tool-button ${snapEnabled ? "selected" : ""}`}
-                  type="button"
-                  aria-pressed={snapEnabled}
-                  aria-label="吸附"
-                  title="拖动水印时吸附到边缘和中心线"
-                  onClick={onToggleSnap}
-                >
-                  <Magnet />
-                  <span>吸附</span>
-                </button>
                 <button
                   type="button"
                   className="tool-button peek-original"

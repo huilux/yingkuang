@@ -91,7 +91,11 @@ export async function centerNode(ctx, node) {
   await frame();
 }
 export async function disableSnap(ctx) {
-  const button = ctx.root.querySelector('.canvas-toolbar button[aria-pressed]');
+  if (!ctx.root.querySelector('.layer-snap')) {
+    ctx.root.querySelector('#tab-watermark').click();
+    await frame();
+  }
+  const button = ctx.root.querySelector('.layer-snap');
   if (button.getAttribute('aria-pressed') === 'true') { button.click(); await frame(); }
 }
 export async function fit(ctx) {
@@ -311,7 +315,7 @@ export async function editingCheck() {
   assert(!ctx.world.findOne(n => n.id() === id), 'Hidden layer is still rendered/hit-testable');
   undo(); await frame(); node = ctx.world.findOne(n => n.id() === id);
   assert(node, 'Undo did not restore hidden layer');
-  ctx.root.querySelector('.canvas-toolbar button[aria-pressed]').click(); await frame();
+  ctx.root.querySelector('.layer-snap').click(); await frame();
   await zoom(ctx, 100); await centerNode(ctx, node);
   const center = ctx.world.clipWidth() / 2;
   const target = ctx.world.getAbsoluteTransform().point({ x: center, y: node.y() });

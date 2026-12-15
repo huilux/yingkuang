@@ -10,10 +10,11 @@ import {
   type ReactNode,
 } from "react";
 import { PersonalProfileContext } from "./use-personal-profile";
-import { calculateGeometry, layerPosition, photoOrientation, resolveLayerText } from "./editor-model";
+import { calculateGeometry, layerPosition, templateLayoutFor, resolveLayerText } from "./editor-model";
 import { isVisible } from "./canvas-camera";
 import { isGraphicSource, isNonTextSource, paintGraphicLayer } from "./layer-graphics";
 import { extractPhotoPalette } from "./photo-colors";
+import { cachedEditorPhoto } from "./use-editor-photo";
 import { rasterize } from "./use-preview-backdrop";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 import { resolveBrowserLayout } from "./browser-layout";
@@ -125,6 +126,7 @@ function previewCacheKey(
     objectToken(template.layouts.landscape),
     objectToken(template.layouts.portrait),
     objectToken(photo),
+    photo && maxSize > 720 ? objectToken(cachedEditorPhoto(photo)) : 0,
     photo ? `${photo.width}x${photo.height}:${photo.thumbnailDataUrl.slice(-16)}` : "cover",
     objectToken(profile),
     maxSize,
@@ -178,14 +180,9 @@ const sampleMetadata = {
   capturedAt: "2026:08:22",
 };
 
-function previewLayout(template: TemplateRecord, photo: PhotoAsset, orientation: "auto" | "landscape" | "portrait") {
-  const preferred = orientation === "auto" ? photoOrientation(photo) : orientation;
-  return template.layouts[preferred] ?? template.layouts.landscape ?? template.layouts.portrait;
-}
-
 // Reserve the same space for deferred previews as for the finished frame.
 export function templatePreviewRatio(template: TemplateRecord, photo: PhotoAsset) {
-  const layout = previewLayout(template, photo, "auto");
+  const layout = templateLayoutFor(template, photo);
   if (!layout) return 1;
   const { width, height } = calculateGeometry(photo, layout);
   return width / height;
@@ -222,7 +219,7 @@ async function previewImage(
       profile,
     };
   }
-  const sourceDocument = previewLayout(template, photo, orientation);
+  const sourceDocument = templateLayoutFor(template, photo, orientation);
   if (!sourceDocument) return null;
   return documentPreviewImage(sourceDocument, photo, signal, maxSize, true);
 }
@@ -242,7 +239,8 @@ export async function documentPreviewImage(
   );
   const document = resolveBrowserLayout(sourceDocument, photo);
   const geometry = calculateGeometry(photo, document);
-  const canvas = await rasterize(source, document.frame, geometry, signal, true, maxSize, photo, warmFrame);
+  const detail = warmFrame && maxSize > 720 ? cachedEditorPhoto(photo) : undefined;
+  const canvas = await rasterize(source, document.frame, geometry, signal, true, maxSize, photo, warmFrame, detail);
   if (!canvas || signal.aborted) return null;
   await ensureFontsLoaded(
     document.layers

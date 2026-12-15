@@ -148,6 +148,50 @@ export function FrameInspector({
       role="tabpanel"
       aria-labelledby="tab-frame"
     >
+      <details {...section("spacing")}>
+        <summary className="section-heading">
+          <strong>画布与留白</strong>
+        </summary>
+        <label className="field">
+          <span title="扩展留白，保持原片比例">画布比例</span>
+          <SelectControl
+            aria-label="固定画布比例"
+            title="通过扩展留白匹配画布比例，不会拉伸照片"
+            value={frame.canvasRatio ?? 0}
+            onChange={(event) => {
+              const ratio = Number(event.currentTarget.value);
+              onUpdate((draft) => {
+                if (ratio) draft.frame.canvasRatio = ratio;
+                else delete draft.frame.canvasRatio;
+              });
+            }}
+          >
+            {ratios.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+            {frame.canvasRatio && !ratios.some(([ratio]) => ratio === frame.canvasRatio) && (
+              <option value={frame.canvasRatio}>自定义 {frame.canvasRatio.toFixed(3)}:1</option>
+            )}
+          </SelectControl>
+        </label>
+        <div className="padding-link">
+          <span>基础留白</span>
+          <button
+            type="button"
+            title={linked ? "分开调节水平和垂直留白" : "下一次调节将同步两边的数值"}
+            aria-pressed={linked}
+            aria-label="同步调节留白"
+            onClick={() => setLinked(!linked)}
+          >
+            {linked ? <LinkSimple /> : <LinkSimpleBreak />}
+            {linked ? "已联动" : "联动"}
+          </button>
+        </div>
+        {slider("paddingX", "左右基础留白", 20, 0.1, "%")}
+        {slider("paddingY", "上下基础留白", 20, 0.1, "%")}
+      </details>
       <details {...section("appearance")}>
         <summary className="section-heading">
           <strong>相框外观</strong>
@@ -234,94 +278,6 @@ export function FrameInspector({
           </>
         )}
       </details>
-      <details {...section("spacing")}>
-        <summary className="section-heading">
-          <strong>画布与留白</strong>
-        </summary>
-        <label className="field">
-          <span title="扩展留白，保持原片比例">画布比例</span>
-          <SelectControl
-            aria-label="固定画布比例"
-            title="通过扩展留白匹配画布比例，不会拉伸照片"
-            value={frame.canvasRatio ?? 0}
-            onChange={(event) => {
-              const ratio = Number(event.currentTarget.value);
-              onUpdate((draft) => {
-                if (ratio) draft.frame.canvasRatio = ratio;
-                else delete draft.frame.canvasRatio;
-              });
-            }}
-          >
-            {ratios.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-            {frame.canvasRatio && !ratios.some(([ratio]) => ratio === frame.canvasRatio) && (
-              <option value={frame.canvasRatio}>自定义 {frame.canvasRatio.toFixed(3)}:1</option>
-            )}
-          </SelectControl>
-        </label>
-        <div className="padding-link">
-          <span>基础留白</span>
-          <button
-            type="button"
-            title={linked ? "分开调节水平和垂直留白" : "下一次调节将同步两边的数值"}
-            aria-pressed={linked}
-            aria-label="同步调节留白"
-            onClick={() => setLinked(!linked)}
-          >
-            {linked ? <LinkSimple /> : <LinkSimpleBreak />}
-            {linked ? "已联动" : "联动"}
-          </button>
-        </div>
-        {slider("paddingX", "左右基础留白", 20, 0.1, "%")}
-        {slider("paddingY", "上下基础留白", 20, 0.1, "%")}
-        <div className="frame-effects">
-          {slider("radius", "照片圆角", 32, 0.1)}
-          {slider("shadow", "照片阴影", 100)}
-          <SliderRow
-            label="照片内细边"
-            displayLabel="照片细边"
-            value={frame.photoBorderWidth ?? 0}
-            resetValue={baseline?.frame.photoBorderWidth ?? 0}
-            min={0}
-            max={20}
-            step={0.5}
-            onStart={() => {
-              setBeforeAdjust((current) => current ?? design);
-              onStart();
-            }}
-            onEnd={() => {
-              setBeforeAdjust(undefined);
-              onEnd();
-            }}
-            onChange={(value) => {
-              onUpdate((draft) => {
-                if (value > 0) {
-                  draft.frame.photoBorderWidth = value;
-                  if (!draft.frame.photoBorderColor) draft.frame.photoBorderColor = "#FFFFFF";
-                } else {
-                  delete draft.frame.photoBorderWidth;
-                  delete draft.frame.photoBorderColor;
-                }
-              }, false);
-            }}
-          />
-          {(frame.photoBorderWidth ?? 0) > 0 && (
-            <ColorControl
-              label="细边颜色"
-              value={frame.photoBorderColor ?? "#FFFFFF"}
-              photo={photo}
-              onChange={(color) =>
-                onUpdate((draft) => {
-                  draft.frame.photoBorderColor = color;
-                })
-              }
-            />
-          )}
-        </div>
-      </details>
       <details {...section("regions")}>
         <summary className="section-heading" title="上下占整宽，左右只占照片高度。额外空间按成品短边计算">
           <strong>水印留白区</strong>
@@ -380,6 +336,56 @@ export function FrameInspector({
               }
             />
           ))}
+      </details>
+      <details className="inspector-section frame-section">
+        <summary className="section-heading">
+          <strong>更多效果</strong>
+          <span className="effect-names">圆角、阴影、细边</span>
+        </summary>
+        <div className="frame-effects">
+          {slider("radius", "照片圆角", 32, 0.1)}
+          {slider("shadow", "照片阴影", 100)}
+          <SliderRow
+            label="照片内细边"
+            displayLabel="照片细边"
+            value={frame.photoBorderWidth ?? 0}
+            resetValue={baseline?.frame.photoBorderWidth ?? 0}
+            min={0}
+            max={20}
+            step={0.5}
+            onStart={() => {
+              setBeforeAdjust((current) => current ?? design);
+              onStart();
+            }}
+            onEnd={() => {
+              setBeforeAdjust(undefined);
+              onEnd();
+            }}
+            onChange={(value) => {
+              onUpdate((draft) => {
+                if (value > 0) {
+                  draft.frame.photoBorderWidth = value;
+                  if (!draft.frame.photoBorderColor) draft.frame.photoBorderColor = "#FFFFFF";
+                } else {
+                  delete draft.frame.photoBorderWidth;
+                  delete draft.frame.photoBorderColor;
+                }
+              }, false);
+            }}
+          />
+          {(frame.photoBorderWidth ?? 0) > 0 && (
+            <ColorControl
+              label="细边颜色"
+              value={frame.photoBorderColor ?? "#FFFFFF"}
+              photo={photo}
+              onChange={(color) =>
+                onUpdate((draft) => {
+                  draft.frame.photoBorderColor = color;
+                })
+              }
+            />
+          )}
+        </div>
       </details>
     </div>
   );

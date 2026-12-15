@@ -87,7 +87,7 @@
     );
     const short = row(0).querySelector(".filename-stem");
     t.assert(short.scrollWidth <= short.clientWidth + 1, "Large interface text clipped a short filename");
-    const divider = q('[aria-label="照片条高度"]');
+    const divider = q('[aria-label="胶片栏高度"]');
     const compactWidth = row(1).offsetWidth;
     await press(divider, "End");
     await t.waitFor(

@@ -24,3 +24,16 @@ test('missing motion preferences inherit smooth without changing v1 preferences'
   for(const motion of [true,null,'fast',1])
     assert.throws(()=>parseUiPreferences(JSON.stringify({...v1,motion})));
 });
+
+test('filmstrip layout round trips and old workspaces retain canvas width', () => {
+  const { filmstripLayout, ...old } = defaultUiPreferences();
+  assert.equal(filmstripLayout, 'canvas');
+  assert.equal(parseUiPreferences(JSON.stringify(old)).filmstripLayout, 'canvas');
+  for (const layout of ['canvas', 'left', 'right', 'full']) {
+    const value = { ...old, filmstripLayout: layout, filmstripHeight: 108 };
+    assert.deepEqual(parseUiPreferences(JSON.stringify(value)), value);
+  }
+  for (const invalid of [false, 0, null, 'auto', ['full']]) {
+    assert.throws(() => parseUiPreferences(JSON.stringify({ ...old, filmstripLayout: invalid })));
+  }
+});

@@ -1,6 +1,8 @@
 export const uiPreferencesKey = "yingkuang-ui-preferences-v1";
 export type MotionPreference = "smooth" | "quiet" | "off";
 export type Keymap = "standard" | "vim";
+export const filmstripLayouts = ["canvas", "left", "right", "full"] as const;
+export type FilmstripLayout = (typeof filmstripLayouts)[number];
 export type UiPreferences = {
   keymap: Keymap;
   motion: MotionPreference;
@@ -11,6 +13,7 @@ export type UiPreferences = {
   libraryVisible: boolean;
   inspectorVisible: boolean;
   filmstripHeight?: number;
+  filmstripLayout: FilmstripLayout;
   collapsedFrameSections?: string[];
 };
 export const defaultUiPreferences = (): UiPreferences => ({
@@ -18,6 +21,7 @@ export const defaultUiPreferences = (): UiPreferences => ({
   keymap: "standard",
   motion: "smooth",
   textScale: 1,
+  filmstripLayout: "canvas",
   libraryWidth: 240,
   inspectorWidth: 332,
   libraryVisible: false,
@@ -43,6 +47,7 @@ export function parseUiPreferences(source: string | null): UiPreferences {
         value.collapsedFrameSections.some(
           (id: unknown) => !["appearance", "spacing", "regions"].includes(String(id)),
         ))) ||
+    (value.filmstripLayout !== undefined && !filmstripLayouts.includes(value.filmstripLayout)) ||
     (value.filmstripHeight !== undefined &&
       (!Number.isInteger(value.filmstripHeight) || value.filmstripHeight < 64 || value.filmstripHeight > 192)) ||
     typeof value.libraryVisible !== "boolean" ||
@@ -54,6 +59,7 @@ export function parseUiPreferences(source: string | null): UiPreferences {
     keymap: value.keymap ?? "standard",
     motion: value.motion ?? "smooth",
     textScale: value.textScale,
+    filmstripLayout: value.filmstripLayout ?? "canvas",
     libraryWidth: value.libraryWidth,
     inspectorWidth: value.inspectorWidth,
     libraryVisible: value.libraryVisible,

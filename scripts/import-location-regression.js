@@ -9,10 +9,23 @@
   const saved = keys.map(key => localStorage.getItem(key));
   keys.forEach(key => localStorage.removeItem(key));
   const calls = [];
+  let finishDelayedImport;
   const selections = [['/photos/trip/first.JPG'], null, '/photos/empty', ['/photos/next/second.png'], null];
   mockIPC((command, args) => {
     if (command === 'plugin:dialog|open') { calls.push(args.options); return selections.shift(); }
     if (command === 'list_image_files') return [];
+    if (command === 'open_example_photo') return {
+      id: 'example', path: '/examples/demo.jpg', fileName: 'demo.jpg', width: 1920, height: 1280,
+      megapixels: 2.46, thumbnailDataUrl: '/demo.jpg', metadata: {},
+    };
+    if (command === 'inspect_images_resilient' && args.paths[0] === '/photos/delayed.jpg') {
+      return new Promise(resolve => {
+        finishDelayedImport = () => resolve({ items: [{
+          id: args.paths[0], path: args.paths[0], fileName: 'delayed.jpg', width: 600, height: 400,
+          megapixels: .24, thumbnailDataUrl: '/demo.jpg', metadata: { exposureBias: '-0.333 EV' },
+        }], failures: [] });
+      });
+    }
     if (command === 'inspect_images_resilient') return { items: args.paths.map(path => ({ id: path, path, fileName: path.split('/').pop(), width: 600, height: 400, megapixels: .24, thumbnailDataUrl: '/demo.jpg', metadata: {} })), failures: [] };
   }, { shouldMockEvents: true });
   const host = document.createElement('div'); document.body.append(host);
@@ -27,6 +40,15 @@
     t.assert(button('导入文件夹').getClientRects().length && button('导入文件夹').closest('.welcome-actions'), 'Empty state should offer direct folder import');
     const card=[...choices].find(node=>node.getAttribute('aria-pressed')==='false');card.click();await t.frame();
     const chosenDefault=localStorage.getItem(keys[2]);t.assert(card.getAttribute('aria-pressed')==='true' && host.querySelectorAll('.welcome-templates [aria-pressed=true]').length===1 && host.querySelector('.welcome-stepping strong').textContent===card.title,'Choosing a default template did not update the list and main proof');
+    t.assert(choices.length <= 8, 'Welcome should only show a short selection of templates');
+    button('编辑示例照片').click();
+    await t.waitFor(() => host.querySelector('.design-canvas'), 'Example did not open');
+    const example = JSON.parse(localStorage.getItem(keys[0]));
+    t.assert(example.templateIdsByPath['/examples/demo.jpg'] === chosenDefault &&
+      example.overridesByPath['/examples/demo.jpg'].iso === 'ISO100', 'Example lost chosen layout or demonstration data');
+    await t.photoActionMenu(host, '更多照片移除操作');
+    button('移除当前照片').click(); await t.frame();
+    button('确认移除').click(); await t.frame();
     button('导入照片').click();
     await t.waitFor(() => host.querySelectorAll('.photo-row').length === 1 && !button('添加照片').disabled, 'Photo not imported');
     await t.browseTemplates(host);
@@ -47,7 +69,26 @@
     await t.waitFor(() => button('添加照片') && !button('添加照片').disabled, 'Restored app not ready');
     button('添加照片').click(); await t.frame();
     t.assert(calls[4].defaultPath === '/photos/next', 'Directory did not survive restarting the app');
-    return { sharedDirectory: true, cancellationPreservesDirectory: true, emptyFolderRemembered: true, restartRemembered: true };
+    // Complete a pending import while the previous photo's fill dialog is open.
+    const session = () => JSON.parse(localStorage.getItem(keys[0]));
+    const source = session().activePath;
+    host.querySelector('#tab-watermark').click(); await t.frame();
+    selections.push(['/photos/delayed.jpg']);
+    button('添加照片').click();
+    await t.waitFor(() => finishDelayedImport && button('手动填写'), 'Delayed import never started');
+    button('手动填写').click(); await t.frame();
+    const field = host.querySelector('.metadata-form input');
+    t.assert(field && host.querySelector('.metadata-form').textContent.includes(source.split('/').pop()), 'Fill target not identified');
+    t.change(field, '35mm'); await t.frame();
+    finishDelayedImport();
+    await t.waitFor(() => session().activePath === '/photos/delayed.jpg', 'New photo did not activate');
+    button('应用到此照片').click();
+    await t.waitFor(() => Object.values(session().overridesByPath?.[source] ?? {}).includes('35mm'), 'The original photo did not receive its value');
+    t.assert(!session().overridesByPath?.['/photos/delayed.jpg'], 'Import redirected a pending edit');
+    t.assert(host.querySelector('.shot-summary').textContent.includes('-0.33 EV'), 'EV-only metadata reported as absent');
+    host.querySelector('[aria-label="撤销"]').click(); await t.frame();
+    t.assert(!session().overridesByPath?.[source], 'Undo did not restore the original target');
+    return { delayedFill: true, sharedDirectory: true, cancellationPreservesDirectory: true, emptyFolderRemembered: true, restartRemembered: true };
   } finally {
     root.unmount(); host.remove(); clearMocks();
     keys.forEach((key, index) => saved[index] === null ? localStorage.removeItem(key) : localStorage.setItem(key, saved[index]));

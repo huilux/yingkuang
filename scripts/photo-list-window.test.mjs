@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { photoListWindow, photoCardWidth, filmstripCardWidth } from "../src/photo-list-window.ts";
+import { photoListWindow, photoCardWidth, filmstripCardWidth, filmstripTarget } from "../src/photo-list-window.ts";
 
 test("horizontal photo windows stay bounded for thousands of cards and retain overscan at either end", () => {
   assert.deepEqual(photoListWindow(10000, 0, 10 * photoCardWidth), { start: 0, end: 14 });
@@ -26,5 +26,17 @@ test("keyboard paging and virtual slots share caption-aware filmstrip widths", (
   for (const w of [wide, 166, 96]) {
     assert.deepEqual(photoListWindow(10000, 500 * w, 5 * w, w), { start: 496, end: 509 });
     assert.deepEqual(photoListWindow(10000, 9998 * w, 2 * w, w), { start: 9994, end: 10000 });
+  }
+});
+
+test("current photo locator uses the rendered card width and detects partially clipped edges", () => {
+  const width = 500;
+  for (const w of [96, 136, 166, 245]) {
+    const start = 6 + 124 * w;
+    const center = start + (w - width) / 2;
+    assert.deepEqual(filmstripTarget(124, w, 6, width, start + 1), {side: "left", center});
+    assert.deepEqual(filmstripTarget(124, w, 6, width, start + w - width - 1), {side: "right", center});
+    assert.deepEqual(filmstripTarget(124, w, 6, width, center), {side: "visible", center});
+    assert.equal(filmstripTarget(0, w, 6, width, 800).center, 0);
   }
 });

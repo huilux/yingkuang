@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {missingMetadata, worksWithoutExif} from '../src/workspace/missing-metadata.ts';
 import {photoContentIssues} from '../src/photo-issues.ts';
 import {createDefaultDocument} from '../src/editor-model.ts';
 import {buildExportPlan} from '../src/export-workflow.ts';
@@ -34,4 +35,26 @@ test("inspection distinguishes omitted fields from substitutions and export bloc
   assert.deepEqual(substitute.missing, { fields: "镜头型号", fallback: true });
   assert.ok(required.blocking);
   assert.equal(required.missing, undefined);
+});
+
+test("bulk fill respects shared, locked and grouped variables while visibility remains editable", () => {
+  const design = createDefaultDocument();
+  const base = { ...design.layers[0], region: "canvas", visible: true };
+  design.layers = [
+    { ...base, id: "iso", source: "iso", locked: true },
+    { ...base, id: "lens", source: "lens" },
+    { ...base, id: "brand", source: "custom", customValue: "[[{lens}]]", textOptions: {variables: true}, locked: true },
+    { ...base, id: "model", source: "model", groupId: "group" },
+    { ...base, id: "shape", source: "shape", groupId: "group", locked: true },
+    { ...base, id: "focal", source: "focalLength" },
+    { ...base, id: "fallback", source: "camera", textOptions: {missing: "fallback", fallback: "Camera"} },
+    { ...base, id: "hidden", source: "shutter", visible: false },
+  ];
+  const missing = missingMetadata(design, photo);
+  assert.deepEqual(missing.fields, ["iso", "lens", "model", "focalLength"]);
+  assert.deepEqual(missing.editable, ["focalLength"]);
+  assert.deepEqual([...missing.layerIds], ["iso", "lens", "model", "focal"]);
+  assert.equal(worksWithoutExif({layouts:{portrait: design}}, photo), false);
+  for (const layer of design.layers) if (missing.layerIds.has(layer.id)) layer.visible = false;
+  assert.equal(worksWithoutExif({layouts:{portrait: design}}, photo), true);
 });

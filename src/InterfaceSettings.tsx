@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { GearSix } from "@phosphor-icons/react";
 import { themes, type useTheme } from "./ThemeControl";
+import { FilmstripLayoutPicker } from "./workspace/FilmstripLayoutPicker";
 import { Modal } from "./Modal";
 import { useReducedMotion } from "./workspace/motion";
 import { Segmented } from "./EditorControls";
@@ -10,6 +11,7 @@ import {
   parseUiPreferences,
   uiPreferencesKey,
   type UiPreferences,
+  type FilmstripLayout,
   type MotionPreference,
 } from "./ui-preferences";
 
@@ -24,9 +26,12 @@ export function useInterfaceSettings() {
   const [value, setValue] = useState(initial.value);
   const [error, setError] = useState(initial.error);
   const [open, setOpen] = useState(false);
+  const [layoutPreview, previewLayout] = useState<FilmstripLayout>();
   const [motionPreview, previewMotion] = useState<MotionPreference>();
   return {
     value,
+    filmstripLayout: layoutPreview ?? value.filmstripLayout,
+    previewLayout,
     motion: motionPreview ?? value.motion,
     previewMotion,
     error,
@@ -37,6 +42,7 @@ export function useInterfaceSettings() {
       const valid = parseUiPreferences(source);
       localStorage.setItem(uiPreferencesKey, source);
       setValue(valid);
+      previewLayout(undefined);
       previewMotion(undefined);
       setError("");
       setOpen(false);
@@ -50,7 +56,7 @@ export function InterfaceSettingsButton({ onClick }: { onClick: () => void }) {
       className="icon-button"
       type="button"
       aria-label="界面设置"
-      title="外观、动效与快捷键 (Ctrl/⌘ + ,)"
+      title="外观、布局、动效与快捷键 (Ctrl/⌘ + ,)"
       onClick={onClick}
     >
       <GearSix aria-hidden="true" />
@@ -72,6 +78,7 @@ export function InterfaceSettingsDialog({
   const patch = (next: Partial<UiPreferences>) => setDraft((current) => ({ ...current, ...next }));
   function cancel() {
     theme.setPreview(undefined);
+    settings.previewLayout(undefined);
     settings.previewMotion(undefined);
     settings.setOpen(false);
   }
@@ -179,7 +186,14 @@ export function InterfaceSettingsDialog({
             />
             <span>显示属性侧栏</span>
           </label>
-          <small className="field-hint">拖动侧栏边缘调宽，双击还原。字号只影响界面。</small>
+          <FilmstripLayoutPicker
+            value={draft.filmstripLayout}
+            showLibrary={draft.libraryVisible}
+            onChange={filmstripLayout => {
+              patch({ filmstripLayout });
+              settings.previewLayout(filmstripLayout);
+            }}
+          />
           {error && (
             <p className="field-message" role="alert">
               {error}
@@ -191,8 +205,10 @@ export function InterfaceSettingsDialog({
             className="button secondary"
             type="button"
             onClick={() => {
-              setDraft(defaultUiPreferences());
-              settings.previewMotion(defaultUiPreferences().motion);
+              const defaults = defaultUiPreferences();
+              setDraft(defaults);
+              settings.previewLayout(defaults.filmstripLayout);
+              settings.previewMotion(defaults.motion);
               theme.setPreview("dark");
               setError("");
             }}

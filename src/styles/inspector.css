@@ -309,7 +309,8 @@
 .padding-link button[aria-pressed=true] { color:var(--accent); }
 .padding-link button:hover { background:var(--bg-hover); }
 .padding-link button svg { width:15px; height:15px; }
-.frame-effects { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+.effect-names { margin-left: auto; color: var(--text-tertiary); font-size: var(--caption); }
+.frame-section[open] .effect-names { display: none; }
 .inspector-panel .frame-section .slider-field {
   display:grid; grid-template-columns:4.5em minmax(0,1fr) 18px 5.2em; gap:0 5px;
   min-height:33px; align-items:center; font-size:var(--label); margin:0;
@@ -443,3 +444,52 @@
 .frame-adaptive-swatches .frame-swatches {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+
+.watermark-layers .layer-heading-actions .layer-snap {
+  width: 26px; height: 26px; padding: 0; background: transparent; color: var(--text-tertiary);
+  border: none; border-radius: var(--control-radius); cursor: pointer;
+}
+.watermark-layers .layer-heading-actions .layer-snap[aria-pressed=true] { color: var(--accent); background: var(--selected); }
+.layer-snap svg, .layer-missing svg { width: 15px; height: 15px; }
+.layer-missing { padding: 9px 8px 5px; background: var(--bg-status); border-radius: var(--control-radius); }
+.layer-missing strong { display: flex; gap: 6px; align-items: center; color: var(--warning); font-size: var(--label); font-weight: 500; }
+.layer-missing > div { display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between; margin-top: 3px; }
+.layer-missing button { padding: 3px 0; font-size: var(--caption); background: transparent; border: none; color: var(--accent); cursor: pointer; }
+.layer-missing button:hover { text-decoration: underline; }
+.layer-row[data-missing]:not(.selected) .layer-main strong { color: var(--text-tertiary); }
+
+.template-shortcuts, .comparison-controls > div {
+  display: flex; align-items: center; gap: 4px; padding: 0 var(--template-inset) 8px;
+}
+.template-shortcuts button, .comparison-controls button {
+  flex: 1; min-width: 0; height: 26px; gap: 5px; padding: 0 4px; white-space: nowrap;
+  background: transparent; border: 0; border-radius: var(--control-radius);
+  font-size: var(--label); color: var(--text-secondary); cursor: pointer;
+}
+.template-shortcuts { flex: none; }
+.template-shortcuts button { background: var(--bg-raised); }
+.template-shortcuts button:hover, .comparison-controls button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.template-shortcuts button[aria-pressed=true], .comparison-controls button[aria-pressed=true] {
+  color: var(--accent); background: var(--selected); box-shadow: inset 0 -2px currentColor;
+}
+.comparison-controls { flex: none; }
+.comparison-controls > div:first-child button { border: 1px solid var(--line-strong); justify-content: flex-start; }
+.comparison-controls > div:first-child button[aria-pressed=true] { border-color: var(--accent); }
+.comparison-controls > div:first-child button[aria-pressed=true]:hover { color: var(--accent); background: var(--selected); }
+.comparison-controls button span { overflow: hidden; text-overflow: ellipsis; }
+.comparison-controls > div:last-child { color: var(--text-tertiary); font-size: var(--caption); }
+.comparison-controls > div:last-child > span { margin-right: auto; }
+.comparison-controls > div:last-child button { flex: none; }
+.comparison-controls .compare-apply { color: var(--accent); }
+.comparison-controls svg { width: 15px; height: 15px; }
+.template-slot { position: absolute; top: 6px; right: 6px; padding: 4px 8px; color: var(--strong-ink); background: var(--strong-control); font-size: var(--label); }
+.template-tryout {
+  position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0,1fr) 36px;
+  justify-items: center; z-index: 3; background: var(--bg-canvas); padding: 20px 20px 2px;
+}
+.template-tryout:has(.template-preview-loading) { visibility: hidden; }
+.template-tryout .template-preview { height: 100%; width: 100%; border-radius: 0; }
+.template-tryout > div { display: flex; gap: 10px; min-width: 0; max-width: 100%; align-items: center; color: var(--text-secondary); font-size: var(--label); }
+.template-tryout b { color: var(--accent); }
+.template-tryout strong { font-weight: 540; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.template-tryout > div span { flex: none; color: var(--text-tertiary); }

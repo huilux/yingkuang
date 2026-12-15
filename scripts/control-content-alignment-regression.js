@@ -5,8 +5,10 @@
   const root = document.querySelector('#root');
   const failures = [];
   const measurements = [];
-  for (const label of ['导出']) {
-    const button = [...root.querySelectorAll('.header-actions .button')].find(button => button.textContent.trim() === label);
+  {
+    const button = root.querySelector('.header-actions [aria-label="导出照片"]');
+    const label = button.textContent.trim();
+    t.assert(/^导出(?:当前| [1-9]\d* 张)$/.test(label), 'Unexpected export scope: ' + label);
     const text = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
     const range = document.createRange(); range.selectNodeContents(text);
     const textBox = range.getBoundingClientRect(), box = button.getBoundingClientRect();

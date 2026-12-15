@@ -25,7 +25,12 @@
 .compact-dialog:not(.project-dialog) .check-field { border-radius: var(--control-radius); }
 .interface-settings-dialog .check-field { border: 0; background: transparent; padding: 4px 0; }
 .interface-settings-dialog .field { grid-template-columns: 1fr minmax(0, 44%); gap: 10px; align-items: center; font-size: var(--label); }
-.interface-settings-dialog .compact-dialog-body { gap: 14px; }
+.interface-settings-dialog .compact-dialog-body { gap: 12px; }
+.interface-settings-dialog .strip-layout-picker { padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-height: 780px) {
+  .interface-settings-dialog .compact-dialog-body { padding-block: 13px; gap: 9px; }
+  .interface-settings-dialog .strip-layout-picker { padding-top: 8px; gap: 6px; }
+}
 .interface-settings-dialog .field-hint { padding-top: 8px; border-top: 1px solid var(--line); }
 .interface-settings-dialog footer .button:first-child { margin-right: auto; }
 .app-shell .button.secondary { border-color: var(--line-strong); }
@@ -343,3 +348,13 @@
   .keyboard-help .compact-dialog-body { grid-template-columns: 9em minmax(0, 1fr); }
   .keyboard-help-sections dl > div { grid-template-columns: 1fr; gap: 3px; }
 }
+
+.metadata-form .compact-dialog-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
+.metadata-form label { display: grid; align-items: center; gap: 12px; grid-template-columns: minmax(6em, 30%) 1fr; font-size: var(--label); }
+.metadata-form label span { overflow-wrap: anywhere; }
+
+.recent-project-row > button:has(.project-cover) { grid-template-columns: 46px minmax(0, 1fr); column-gap: 10px; }
+.project-cover { width: 46px; height: 42px; grid-row: 1 / span 3; object-fit: contain; align-self: center; }
+
+.metadata-form .compact-dialog-header > div { min-width: 0; }
+.metadata-form .compact-dialog-header span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }

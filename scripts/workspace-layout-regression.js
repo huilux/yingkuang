@@ -75,9 +75,9 @@
     host.querySelector('[aria-label="收起左侧面板"]').click();await t.frame();
     t.assert(rect('.editor-panel').width>canvas.width+100&&rect('.inspector-panel').height===right.height,'Collapsing elements did not free canvas width independently');
     host.querySelector('[aria-label="展开左侧面板"]').click();await t.frame();
-    host.querySelector('[aria-label="收起照片条"]').click();await t.frame();
+    host.querySelector('[aria-label="收起胶片栏"]').click();await t.frame();
     t.assert(rect('.editor-panel').height>=canvas.height+50&&!host.querySelector('.filmstrip-body').getClientRects().length,'Collapsing photos did not free canvas height');
-    host.querySelector('[aria-label="展开照片条"]').click();await t.frame();
+    host.querySelector('[aria-label="展开胶片栏"]').click();await t.frame();
     await t.photoFilters(host);
     const menu=rect('.photo-filter-popover');t.assert(menu.top>=0&&menu.bottom<=innerHeight&&menu.right<=innerWidth,'Photo controls escape the viewport');
     host.querySelector('.photo-filters summary').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await t.frame();

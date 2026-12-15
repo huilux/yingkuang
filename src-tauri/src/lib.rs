@@ -422,6 +422,43 @@ async fn load_editor_photo(
     .map_err(|error| format!("高清图片任务异常结束：{error}"))?
 }
 
+// Keep a stable original for saved projects and session recovery. Never replace
+// an existing file, even if someone edited the example outside the app.
+fn example_original(directory: &Path) -> Result<PathBuf, String> {
+    let bytes = include_bytes!("../../public/demo.jpg");
+    let target = directory.join("映框示例-v1.jpg");
+    fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+    if !target.exists() {
+        let mut temp = tempfile::NamedTempFile::new_in(directory).map_err(|e| e.to_string())?;
+        temp.write_all(bytes).map_err(|e| e.to_string())?;
+        if let Err(e) = temp.persist_noclobber(&target)
+            && e.error.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e.error.to_string());
+        }
+    }
+    let info = fs::symlink_metadata(&target).map_err(|e| e.to_string())?;
+    if !info.is_file()
+        || info.len() != bytes.len() as u64
+        || fs::read(&target).map_err(|e| e.to_string())? != bytes.as_slice()
+    {
+        return Err("本地示例照片已变更，请先移走该文件后重试".into());
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+async fn open_example_photo(app: tauri::AppHandle) -> Result<PhotoAsset, String> {
+    let directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("examples");
+    tauri::async_runtime::spawn_blocking(move || inspect_image(example_original(&directory)?))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn inspect_images(paths: Vec<String>) -> Result<Vec<PhotoAsset>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -626,6 +663,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fonts::list_fonts,
             fonts::import_font,
+            open_example_photo,
             inspect_images,
             inspect_images_resilient,
             list_image_files,
@@ -666,6 +704,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn example_original_is_reusable_and_never_overwrites_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = example_original(directory.path()).unwrap();
+        assert_eq!(path, example_original(directory.path()).unwrap());
+        let photo = inspect_image(path.clone()).unwrap();
+        assert_eq!((photo.width, photo.height), (1920, 1280));
+        fs::write(&path, "modified").unwrap();
+        assert!(example_original(directory.path()).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "modified");
+    }
 
     #[test]
     fn opening_export_directory_rejects_files_missing_paths_and_urls() {

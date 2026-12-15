@@ -1,11 +1,10 @@
 .canvas-viewport.welcome { display: block; width: 100%; height: 100%; overflow: hidden; background: var(--bg-canvas); }
 .welcome-content {
-  width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0,1fr) clamp(314px,24vw,370px);
+  width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0,1fr) clamp(330px,26vw,396px);
 }
 .welcome-example { display: grid; grid-template-rows: minmax(0,1fr) var(--command-height); min-height: 0; min-width: 0; }
-.welcome-mat { min-height: 0; min-width: 0; padding: clamp(36px,7vh,84px) clamp(32px,5vw,100px); }
+.welcome-mat { min-height: 0; min-width: 0; padding: clamp(28px,5vh,70px) clamp(26px,4vw,84px); }
 .welcome-mat .welcome-print { width: 100%; height: 100%; border-radius: 0; background: transparent; }
-.welcome-example:has(.welcome-cover) .welcome-caption > span:first-child::after { color: var(--text-tertiary); content: "· 正在排版"; }
 .welcome-caption {
   min-width: 0; display: grid; grid-template-columns: 1fr minmax(0,50%) 1fr; align-items: center; gap: 10px;
   padding: 0 16px; font-size: var(--label); color: var(--text-secondary); background: var(--chrome); border-top: 1px solid var(--divider);
@@ -38,7 +37,7 @@
 .welcome-default .template-manage-link { align-items: center; font-size: var(--caption); }
 .welcome-templates { min-height: 94px; flex: 1; overflow: auto; padding: 0 13px 10px; }
 .welcome-templates button {
-  display: grid; align-items: center; justify-content: stretch; grid-template-columns: 63px minmax(0,1fr) 20px;
+  display: grid; align-items: center; justify-content: stretch; grid-template-columns: 78px minmax(0,1fr) 20px;
   gap: 12px; width: 100%; padding: 8px; margin: 0 0 2px;
   font-size: var(--label); font-weight: 470; color: var(--text-secondary);
   background: transparent; border: 0; border-radius: 3px; cursor: pointer;
@@ -46,10 +45,27 @@
 .welcome-templates button:hover { background: var(--bg-raised); color: var(--text); }
 .welcome-templates button[aria-pressed=true] { background: var(--tool-selected); color: var(--text); }
 .welcome-templates button svg { width: 16px; height: 16px; }
-.welcome-templates .template-preview { border-radius: 1px; width: 63px; height: 43px; background: var(--photo-well); }
+.welcome-templates .template-preview { border-radius: 1px; width: 78px; height: 50px; background: var(--photo-well); }
 .canvas-empty small { display: flex; align-items: center; flex: none; gap: 7px; padding: 6px 20px;
   min-height: var(--command-height); background: var(--chrome); border-top: 1px solid var(--divider); color: var(--text-tertiary); font-size: var(--caption); }
 @media (max-height: 790px) {
   .welcome-start { padding-block: 18px 16px; }
   .welcome-templates button { padding-block: 6px; }
+}
+
+.welcome-caption .welcome-demo {
+  gap: 7px; justify-self: start; margin-left: -6px; padding: 4px 10px;
+  background: var(--selected); color: var(--accent); border: 0; border-radius: var(--control-radius);
+  font-size: var(--label); cursor: pointer;
+}
+.welcome-demo:hover:not(:disabled) { background: var(--bg-hover); }
+.canvas-empty .welcome-default-hint { color: var(--text-tertiary); font-size: var(--caption); margin: -2px 21px 12px; }
+.welcome-default .template-manage-link { color: var(--accent); }
+.welcome-templates button[aria-pressed=true] { color: var(--accent); background: var(--selected); }
+.welcome-templates button[aria-pressed=true] .template-preview { outline: 1px solid var(--accent); outline-offset: 2px; }
+.welcome-recent button { display: flex; gap: 10px; padding: 5px 6px; border: none; border-radius: var(--control-radius); font-size: var(--label); background: transparent; cursor: pointer; }
+.welcome-recent button:hover { background: var(--bg-hover); }
+.welcome-recent img { width: 46px; height: 32px; object-fit: contain; }
+@media (max-height: 790px) {
+  .welcome-templates .template-preview { height: 41px; }
 }

@@ -1,4 +1,4 @@
-import { cloneDocument, photoOrientation } from "./editor-model.ts";
+import { cloneDocument, photoOrientation, templateLayoutFor } from "./editor-model.ts";
 import { pruneLayerGroups } from "./layer-groups.ts";
 import { pruneLayoutRules, resolveDocumentLayout, type TextSize } from "./document-layout.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
@@ -13,8 +13,7 @@ export function applyTemplateMode(
   photo: PhotoAsset,
   mode: TemplateApplyMode,
 ): EditorDocument {
-  const orientation = photoOrientation(photo);
-  const rawIncoming = template.layouts[orientation] ?? template.layouts.landscape ?? template.layouts.portrait;
+  const rawIncoming = templateLayoutFor(template, photo);
   if (!rawIncoming) throw new Error(`模板“${template.name}”没有可用布局`);
   const incoming = cloneDocument(rawIncoming);
   if (mode === "full") return incoming;

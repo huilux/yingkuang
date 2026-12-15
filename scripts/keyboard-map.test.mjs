@@ -14,6 +14,9 @@ test("each workspace action uses an explicit chord and command palette aliases p
   assert.equal(new Set(commandCatalog.map((row) => row[0])).size, commandCatalog.length);
   const key = (key, mode, mods = {}) => actionFor({ key, ...mods }, mode);
   for (const mode of ["standard", "vim"]) {
+    assert.equal(key(".", mode), "locate");
+    assert.equal(key("。", mode), "locate");
+    assert.equal(key(".", mode, {ctrlKey: true}), undefined);
     assert.equal(key("e", mode, { metaKey: true }), "exportPhotos");
     assert.equal(key("k", mode, { ctrlKey: true }), "commands");
     assert.equal(key("s", mode, { ctrlKey: true, shiftKey: true }), "saveAs");
@@ -37,6 +40,9 @@ test("each workspace action uses an explicit chord and command palette aliases p
     [":w", "save"],
     ["set", "settings"],
     ["水印图层", "layers"],
+    ["定位当前照片", "locate"],
+    ["胶片栏", "locate"],
+    ["缩略图栏", "locate"],
     ["collage", "collage"],
     ["export", "exportPhotos"],
   ]) {

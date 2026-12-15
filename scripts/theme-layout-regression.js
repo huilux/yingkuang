@@ -61,7 +61,11 @@
     await choose('system');
     t.assert(document.documentElement.dataset.theme === (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), 'System theme not resolved');
     await t.photoActionMenu(document, '更多照片移除操作');
-    [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '清空批次').click();
+    // Earlier import checks in this WebView may leave a multi-photo batch.
+    const count = Number(document.querySelector('.library-heading em').textContent);
+    const clear = document.querySelector(count > 1 ? '.library-clear-button' : '.library-remove-button');
+    t.assert(clear?.textContent.trim() === (count > 1 ? '清空批次' : '移除当前照片'), 'Batch removal action missing');
+    clear.click();
     await t.frame();
     [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '确认移除').click();
     await t.waitFor(() => document.querySelector('.canvas-empty'), 'Empty canvas missing');
