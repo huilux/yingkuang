@@ -1,43 +1,13 @@
 import { reveal, stopReveal, useSelectionMotion } from "./workspace/navigation-motion";
 import { useLayoutEffect, useRef, useState } from "react";
-import {
-  CaretDown,
-  Eye,
-  EyeSlash,
-  ImageSquare,
-  LockSimple,
-  Minus,
-  Palette,
-  TextT,
-  Camera,
-  Aperture,
-  Clock,
-  CalendarBlank,
-  Ruler,
-  Signature,
-  Tag,
-} from "@phosphor-icons/react";
+import { CaretDown, Eye, EyeSlash, LockSimple } from "@phosphor-icons/react";
+import { layerIcon } from "./watermark-icons";
 import { isVisible } from "./canvas-camera";
 import { resolveLayerText } from "./editor-model";
 import { effectiveMarkOptions, effectivePaletteOptions, effectiveShapeOptions, vectorMarkPresets } from "./layer-graphics";
 import { ParameterPicker } from "./ParameterPicker";
 import type { LayerPatch } from "./selection-model";
 import type { EditorDocument, LayerSource, PhotoAsset } from "./types";
-
-function layerIcon(source: string) {
-  if (source === "signatureImage") return ImageSquare;
-  if (source === "shape") return Minus;
-  if (source === "paletteStrip") return Palette;
-  if (source === "vectorMark") return Aperture;
-  if (source === "custom") return TextT;
-  if (source === "camera" || source === "lens" || source === "model" || source === "make") return Camera;
-  if (source === "aperture") return Aperture;
-  if (source === "shutter") return Clock;
-  if (source.startsWith("captured")) return CalendarBlank;
-  if (source.startsWith("profile")) return Signature;
-  if (source.startsWith("focalLength")) return Ruler;
-  return Tag;
-}
 
 type Props = {
   document?: EditorDocument;

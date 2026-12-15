@@ -1,4 +1,4 @@
-import { metadataOptionsForPhoto, type MetadataOption } from "./editor-model.ts";
+import { formatCapturedAt, metadataOptionsForPhoto, type MetadataOption } from "./editor-model.ts";
 import { isGraphicSource } from "./layer-graphics.ts";
 import type { GraphicLayerSource, KnownMetadataKey, LayerSource, PhotoAsset } from "./types";
 
@@ -40,12 +40,16 @@ const aliases: Partial<Record<KnownMetadataKey | "custom" | GraphicLayerSource, 
 
 export function parameterOptions(photo?: PhotoAsset): ParameterOption[] {
   return metadataOptionsForPhoto(photo).map(option => {
-    const category = categoryBySource[option.source as keyof typeof categoryBySource] ?? "exif";
-    const value = option.value?.trim();
-    const custom = option.source === "custom", personal = category === "personal" && !custom;
-    const graphic = isGraphicSource(option.source);
-    return { ...option, category,
-      status: graphic ? "图形" : custom ? "手动" : personal ? (value ? "已设置" : "未设置") : value ? "已读取" : "未读取",
+    const { source } = option;
+    const category = categoryBySource[source as keyof typeof categoryBySource] ?? "exif";
+    const custom = source === "custom", personal = category === "personal" && !custom;
+    const graphic = isGraphicSource(source);
+    const override = custom || personal || graphic ? undefined : photo?.overrides?.[source];
+    const raw = (override ?? option.value)?.trim();
+    const value = option.source === "capturedAt" && raw ? formatCapturedAt(raw) : raw;
+    const status = override !== undefined ? (value ? "手动" : "已清空") : (value ? "已读取" : "未读取");
+    return { ...option, category, value,
+      status: graphic ? "图形" : custom ? "手动" : personal ? (value ? "已设置" : "未设置") : status,
       preview: graphic
         ? (option.source === "shape" ? "分割线、色块或细线框" : option.source === "paletteStrip" ? "自动提取当前照片主色条" : "光圈 / 胶片 / 取景框等矢量标志")
         : custom ? "添加自己的文字" : value || (personal ? option.source === "signatureImage" ? "先导入 PNG 签名" : "先在个人署名中设置" : "添加后可手动补充"),

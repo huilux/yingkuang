@@ -37,12 +37,6 @@
 .select-trigger:hover:not(:disabled), .text-input:hover:not(:disabled) { border-color: var(--text-tertiary); }
 .select-trigger[aria-expanded=true], .text-input:focus { border-color: var(--accent); }
 .select-trigger:focus-visible, .text-input:focus-visible { outline-offset: 0; outline-width: 1px; }
-.layer-add-menu { background: var(--bg-panel); border-color: var(--line-strong); }
-.layer-add-menu .parameter-quick-options button { border-radius: 4px; background: var(--bg-raised); border: 1px solid transparent; }
-.layer-add-menu .parameter-quick-options button:hover { background: var(--selected); border-color: var(--accent); }
-.parameter-option-group > button:hover { background: var(--bg-hover); }
-.layer-add-menu .parameter-categories button { border-radius: 3px; }
-.layer-add-menu .parameter-categories button[aria-pressed=true] { background: var(--selected); }
 /* The left side is the delivery proof. The right side can scroll independently. */
 .export-dialog { width: min(1160px, calc(100vw - 48px)); height: min(818px, calc(100vh - 48px)); }
 .export-dialog-header > div { display: flex; align-items: baseline; gap: var(--gap-3); }

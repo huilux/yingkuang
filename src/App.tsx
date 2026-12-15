@@ -148,6 +148,7 @@ import "./styles/welcome.css";
 import "./styles/grid.css";
 import "./styles/rail.css";
 import "./styles/dialogs.css";
+import "./styles/parameter-picker.css";
 import "./styles/motion.css";
 import "./styles/choices.css";
 import { useDisclosureMotion } from "./workspace/panel-motion";

@@ -105,15 +105,27 @@ export function adaptiveFrameSwatches(palette: readonly string[]): AdaptiveFrame
   });
 }
 
-const photoPaletteCache = new Map<string, string[]>();
+type PalettePhoto = Pick<PhotoAsset, "thumbnailDataUrl" | "width" | "height" | "crop">;
+// Keep the decoded palette only as long as its photo. Matching a thumbnail by
+// its length and a few bytes can conflate unrelated images with the same header.
+const photoPaletteCache = new WeakMap<PalettePhoto, {
+  url: string;
+  geometry: string;
+  colors: Map<number, string[]>;
+}>();
 
 export async function extractPhotoPalette(
-  photo: Pick<PhotoAsset, "thumbnailDataUrl" | "width" | "height" | "crop">,
+  photo: PalettePhoto,
   count = 5,
 ): Promise<string[]> {
   if (typeof document === "undefined" || !photo.thumbnailDataUrl) return [];
-  const key = `${photo.thumbnailDataUrl.slice(0, 48)}:${photo.thumbnailDataUrl.length}:${photo.thumbnailDataUrl.slice(-24)}:${JSON.stringify(photo.crop ?? null)}:${count}`;
-  const cached = photoPaletteCache.get(key);
+  const geometry = JSON.stringify([photo.width, photo.height, photo.crop]);
+  let cache = photoPaletteCache.get(photo);
+  if (!cache || cache.url !== photo.thumbnailDataUrl || cache.geometry !== geometry) {
+    cache = { url: photo.thumbnailDataUrl, geometry, colors: new Map() };
+    photoPaletteCache.set(photo, cache);
+  }
+  const cached = cache.colors.get(count);
   if (cached) return cached;
   try {
     const img = new Image();
@@ -136,8 +148,7 @@ export async function extractPhotoPalette(
       ctx.drawImage(img, 0, 0, 64, 64);
     }
     const colors = photoPalette(ctx.getImageData(0, 0, 64, 64).data, count);
-    if (photoPaletteCache.size >= 64) photoPaletteCache.delete(photoPaletteCache.keys().next().value!);
-    photoPaletteCache.set(key, colors);
+    cache.colors.set(count, colors);
     return colors;
   } catch {
     return [];

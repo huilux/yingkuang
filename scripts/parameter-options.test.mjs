@@ -1,10 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { metadataOptions } from '../src/editor-model.ts';
+import { metadataOptions, nextLayer, resolveLayerText } from '../src/editor-model.ts';
 import { parameterCategories, parameterOptions, filterParameterOptions } from '../src/parameter-options.ts';
 
 const photo={id:'picker',path:'fixture.jpg',fileName:'fixture.jpg',width:600,height:400,megapixels:.24,thumbnailDataUrl:'',metadata:{camera:'Camera ABC',iso:'ISO100',artist:'EXIF Author',copyright:'EXIF Copyright','exif:LensSerialNumber':'Serial 123'},profile:{name:'本机摄影师',copyright:'© Local','signatureDataUrl':'data:image/png;base64,PRIVATE_SIGNATURE_BYTES'}};
 const sources=options=>options.map(option=>option.source);
+
+test('picker preview and search follow manual watermark values without changing EXIF or profile fields',()=>{
+  const edited={...photo,overrides:{iso:'ISO800',capturedAt:'2026:12:15 08:20:00',artist:'','exif:LensSerialNumber':'XYZ',profileName:'ignored',signatureImage:'private-image'}};
+  const options=parameterOptions(edited);
+  for(const source of ['iso','capturedAt','exif:LensSerialNumber','profileName']){
+    assert.equal(options.find(item=>item.source===source).preview,resolveLayerText(nextLayer(source,0),edited));
+  }
+  assert.deepEqual(sources(filterParameterOptions(options,'common','ISO800')),['iso']);
+  for(const term of ['ISO100','EXIF Author','Serial 123','private-image']){
+    assert.deepEqual(filterParameterOptions(options,'common',term),[]);
+  }
+  assert.equal(options.find(item=>item.source==='artist').status,'已清空');
+  assert.equal(edited.metadata.iso,'ISO100');
+});
 
 test('every built-in and raw EXIF field remains reachable in exactly one concrete category',()=>{
   const options=parameterOptions(photo);
