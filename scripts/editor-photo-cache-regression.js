@@ -13,21 +13,36 @@
  const source=fixture.toDataURL();
  mockIPC(command=>{if(command==='load_editor_photo'){requests++;return new Promise(resolve=>{resolvePhoto=()=>resolve(source);});}});
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host),seen={};
- function Probe({name,photo}){seen[name]=useEditorPhoto(photo);return null;}
- const photo={id:'shared-editor',path:'/shared.jpg',thumbnailDataUrl:'/demo.jpg',width:800,height:600};
+ const {usePreviewBackdrop}=await import(moduleUrl('/src/use-preview-backdrop.ts'));
+ const {createDefaultDocument,calculateGeometry}=await import('/src/editor-model.ts');
+ const design=createDefaultDocument();design.layers=[];delete design.distributions;delete design.alignments;
+ const photo={id:'shared-editor',path:'/shared.jpg',thumbnailDataUrl:'/demo.jpg',width:800,height:600,metadata:{}};
+ const geometry=calculateGeometry(photo,design);
+ function Probe({name,photo}){
+   const view=useEditorPhoto(photo);
+   const backdrop=usePreviewBackdrop(photo,design.frame,geometry,view.image,!view.loading&&!view.error);
+   seen[name]={...view,background:backdrop.image};
+   return null;
+ }
  try{
   root.render(React.createElement(React.Fragment,null,...['editor','result'].map(name=>React.createElement(Probe,{key:name,name,photo}))));
   await t.waitFor(()=>requests>0,'Photo was not requested');await t.frame();
   t.assert(requests===1,`Editor and result preview decoded the same photo ${requests} times`);
+  await t.waitFor(()=>seen.editor?.background && seen.result?.background,'Missing thumbnail backdrop while the editor photo loads');
+  const thumbnail=seen.editor.background;
   resolvePhoto();await t.waitFor(()=>seen.editor?.image?.width===800&&seen.result?.image?.width===800,'Shared photo did not reach both consumers');
   t.assert(seen.editor.image===seen.result.image,'Consumers did not share the decoded image');
+  await t.waitFor(()=>{
+    const frame=seen.editor.background;
+    if(!frame||frame===thumbnail)return false;
+    const [r,g,b]=frame.getContext('2d').getImageData(5,Math.floor(frame.height/2),1,1).data;
+    return r>120 && g<20 && b<20;
+  },'The thumbnail remained in the blur after the editor photo loaded');
   root.render(null);await t.frame();root.render(React.createElement(Probe,{name:'reopen',photo}));
   await t.waitFor(()=>seen.reopen?.image?.width===800&&!seen.reopen.loading,'Cached image did not reopen');t.assert(requests===1,'Reopening decoded unchanged photo again');
   // The thumbnail is a different image. A large trial must reuse the right
   // half of the editor bitmap, including when rotated before cropping.
   const {documentPreviewImage}=await import(moduleUrl('/src/TemplatePreview.tsx'));
-  const {createDefaultDocument}=await import('/src/editor-model.ts');
-  const design=createDefaultDocument();design.layers=[];delete design.distributions;delete design.alignments;
   for(const crop of [{x:.5,y:0,width:.5,height:1},{rotation:90,x:0,y:.5,width:1,height:.5}]) {
     const image=new Image();
     image.src=await documentPreviewImage(design,{...photo,metadata:{},crop},new AbortController().signal,1200,true);
@@ -35,8 +50,10 @@
     pixels.drawImage(image,0,0,800,600);
     const [r,g,b]=pixels.getImageData(240,250,1,1).data;
     t.assert(g>240 && r<15 && b<15,`Large trial lost crop ${JSON.stringify(crop)} or cache: ${[r,g,b]}`);
+    const [fr,fg,fb]=pixels.getImageData(14,300,1,1).data;
+    t.assert(fg>120 && fr<20 && fb<20,`Blur used the discarded crop or thumbnail: ${[fr,fg,fb]}`);
   }
   t.assert(requests===1,'Template trial requested another decode');
-  return {simultaneousConsumersShared:true,reopenUsesCache:true,trialUsesCroppedEditorPixels:true};
+  return {simultaneousConsumersShared:true,reopenUsesCache:true,blurUpgraded:true,trialUsesCroppedEditorPixels:true};
  }finally{root.unmount();host.remove();releaseBrowserPhotos();clearMocks();}
 })();

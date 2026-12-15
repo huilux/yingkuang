@@ -3182,6 +3182,43 @@ mod tests {
         make_blurred_background(&source, 1360, 1160, 64.0, 75.0, Rgba([255, 255, 255, 255]))
             .save(root.join("scaled_background.png"))
             .unwrap();
+        // Smooth dark gradients expose large quantization steps that flat
+        // patches and average colour comparisons miss.
+        let ramp = RgbaImage::from_fn(600, 400, |x, y| {
+            let value = ((x + y / 4) / 8) as u8;
+            Rgba([value, value + 8, value + 16, 255])
+        });
+        let ramp_path = root.join("dark_ramp.png");
+        ramp.save(&ramp_path).unwrap();
+        let mut ramp_document = test_document();
+        ramp_document.frame.frame_type = "blur".into();
+        ramp_document.frame.blur = 40.0;
+        ramp_document.frame.brightness = 55.0;
+        let ramp_item = ExportItem {
+            path: ramp_path.to_string_lossy().into_owned(),
+            document: ramp_document,
+            ..fixed_item
+        };
+        let ramp_settings = ExportSettings {
+            size: "original".into(),
+            ..test_settings(&root)
+        };
+        render_item(&ramp_item, &ramp_settings)
+            .unwrap()
+            .0
+            .save(root.join("dark_frame.png"))
+            .unwrap();
+        let photo_item = ExportItem {
+            path: Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../public/demo.jpg")
+                .to_string_lossy()
+                .into_owned(),
+            ..ramp_item
+        };
+        let exported = render_item(&photo_item, &ramp_settings).unwrap().0;
+        imageops::resize(&exported, 632, 484, FilterType::Triangle)
+            .save(root.join("photo_frame.png"))
+            .unwrap();
         let mut shadow = RgbaImage::from_pixel(680, 580, Rgba([255, 255, 255, 255]));
         draw_soft_shadow(
             &mut shadow,

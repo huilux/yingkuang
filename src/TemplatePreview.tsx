@@ -15,6 +15,7 @@ import { isVisible } from "./canvas-camera";
 import { isGraphicSource, isNonTextSource, paintGraphicLayer } from "./layer-graphics";
 import { extractPhotoPalette } from "./photo-colors";
 import { cachedEditorPhoto } from "./use-editor-photo";
+import { rotatedPhotoBitmap } from "./photo-transform";
 import { rasterize } from "./use-preview-backdrop";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 import { resolveBrowserLayout } from "./browser-layout";
@@ -248,7 +249,8 @@ export async function documentPreviewImage(
   const document = resolveBrowserLayout(sourceDocument, photo);
   const geometry = calculateGeometry(photo, document);
   const detail = warmFrame && maxSize > 720 ? cachedEditorPhoto(photo) : undefined;
-  const canvas = await rasterize(source, document.frame, geometry, signal, true, maxSize, photo, warmFrame, detail);
+  const oriented = detail && rotatedPhotoBitmap(detail, photo.width, photo.height, photo.crop?.rotation);
+  const canvas = await rasterize(source, document.frame, geometry, signal, true, maxSize, photo, warmFrame, oriented);
   if (!canvas || signal.aborted) return null;
   await ensureFontsLoaded(
     document.layers

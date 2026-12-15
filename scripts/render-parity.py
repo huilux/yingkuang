@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare real Rust rendering with WebKit SVG pixels; requires Vite on port 1422."""
+"""Compare real Rust output with WebKit canvas pixels using the local Vite server."""
 import base64
 import json
 import os

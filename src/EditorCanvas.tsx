@@ -83,9 +83,9 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
   const savedViews = useRef(new Map<boolean, { camera: Camera; size: typeof size; fit: boolean }>());
   const geometry = useMemo(() => calculateGeometry(photo, design), [photo, design]);
   const cropKey = JSON.stringify(photo.crop);
-  const { image, error } = usePreviewBackdrop(photo.thumbnailDataUrl, design.frame, geometry, photo);
   const { image: originalPhoto, error: photoError, loading: photoLoading, retry: retryPhoto } = useEditorPhoto(photo);
   const editorPhoto = useMemo(() => originalPhoto && rotatedPhotoBitmap(originalPhoto, photo.width, photo.height, photo.crop?.rotation), [originalPhoto, photo.width, photo.height, photo.crop?.rotation]);
+  const { image, error } = usePreviewBackdrop(photo, design.frame, geometry, editorPhoto, !photoLoading && !photoError);
   const photoCrop = useMemo(() => editorPhoto ? bitmapCrop(photo, editorPhoto.width, editorPhoto.height) : undefined, [photo, editorPhoto]);
   const clipPhoto = useCallback((context: Konva.Context) => {
     context.beginPath();

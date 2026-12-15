@@ -20,11 +20,80 @@
       }
     }
     const result = { name, meanDifference: sum / n, maxDifference: max, samples: n };
-    // WebKit quantizes its filter intermediates; allow a small bounded difference.
+    // Allow small differences in resampling and SVG shadow edges.
     if (!n || sum / n > 3 || max > 12) throw Error(JSON.stringify(result));
     return result;
   }
   const {createDefaultDocument,calculateGeometry}=await import('/src/editor-model.ts');
+  async function checkBlurredFrame(name, source, width, height) {
+    const t = await import('/scripts/konva-test-utils.js');
+    const moduleUrl = name => performance.getEntriesByType('resource').find(e => e.name.includes('/deps/' + name + '.js?')).name;
+    const {default: React} = await import(moduleUrl('react'));
+    const {default: {createRoot}} = await import(moduleUrl('react-dom_client'));
+    const {EditorCanvas} = await import('/src/EditorCanvas.tsx');
+    const photo = {id:name,path:'',fileName:name,width,height,thumbnailDataUrl:source,metadata:{}};
+    const design = createDefaultDocument();
+    Object.assign(design.frame, {type:'blur',color:'#ffffff',paddingX:4,paddingY:4,blur:40,brightness:55,radius:0,shadow:0});
+    for (const [id,region] of Object.entries(design.regions)) {
+      region.enabled = id === 'bottom';
+      region.extra = id === 'bottom' ? 13 : 0;
+    }
+    design.layers = [];
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;z-index:2400';
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      root.render(React.createElement(EditorCanvas, {
+        photo,document:design,selectedLayerIds:[],snapEnabled:false,onZoomChange(){},onSelectionChange(){},onLayersCommit(){},
+      }));
+      const {stage} = await t.context(host);
+      await t.waitFor(() => stage.findOne('.preview-backdrop') && stage.findOne('.preview-photo'), 'Blur image missing');
+      const ref = new Image();
+      ref.src = fixtures[name];
+      await ref.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = ref.width;
+      canvas.height = ref.height;
+      const ctx = canvas.getContext('2d');
+      function pixels(source) {
+        ctx.drawImage(source, 0, 0, ref.width, ref.height);
+        return ctx.getImageData(20, ref.height - 48, ref.width - 40, 32);
+      }
+      const reference = pixels(ref);
+      function stats(source) {
+        const actual = pixels(source);
+        let max = 0, sum = 0, step = 0;
+        const levels = new Set();
+        for (let i = 0; i < actual.data.length; i += 4) {
+          levels.add(actual.data[i]);
+          for (let c = i; c < i + 3; c++) {
+            const d = Math.abs(actual.data[c] - reference.data[c]);
+            max = Math.max(max, d);
+            sum += d;
+            if ((i/4) % actual.width) step = Math.max(step, Math.abs(actual.data[c] - actual.data[c-4]));
+          }
+        }
+        return {max, mean:sum/(actual.width*actual.height*3), step, levels:levels.size};
+      }
+      // Compare the actual composited canvas at the export scale. A low
+      // average error alone can hide abrupt jumps between adjacent pixels.
+      const scale = ref.width / calculateGeometry(photo,design).width;
+      const layer = stage.findOne('.background-world').clone({x:0,y:0,scaleX:scale,scaleY:scale});
+      const rendered = layer.toCanvas({width:ref.width,height:ref.height,pixelRatio:1});
+      layer.destroy();
+      return {exported:stats(ref), editor:stats(rendered)};
+    } finally {
+      root.unmount();
+      host.remove();
+    }
+  }
+  const darkFrame = await checkBlurredFrame('dark_frame', fixtures.dark_ramp, 600, 400);
+  if (darkFrame.editor.max > 3 || darkFrame.editor.step > darkFrame.exported.step + 1)
+    throw Error('Posterized dark frame: ' + JSON.stringify(darkFrame));
+  const photoFrame = await checkBlurredFrame('photo_frame', '/demo.jpg', 1920, 1280);
+  if (photoFrame.editor.mean > 2 || photoFrame.editor.max > 10)
+    throw Error('Photo frame drift: ' + JSON.stringify(photoFrame));
   const fixedDocument=createDefaultDocument();Object.assign(fixedDocument.frame,{type:'solid',color:'#ffffff',paddingX:4,paddingY:4,canvasRatio:.8,radius:0,shadow:0});for(const [id,region]of Object.entries(fixedDocument.regions)){region.enabled=id==='bottom';region.extra=id==='bottom'?13:0;}
   const fixedCanvas=await compare('fixed_canvas',calculateGeometry({width:600,height:400},fixedDocument),fixedDocument.frame,(x,y)=>x>50&&x<180&&y>160&&y<300||x>270&&x<360&&y>160&&y<230,560);
   const common = { color: '#ffffff', blur: 32, brightness: 75, radius: 0, shadow: 0 };
@@ -236,5 +305,5 @@
   }
   const phase3Parity = { photoBorder, typoPreview, typoExport, gPreviewBounds, gExportBounds, extracted };
 
-  return { fixedCanvas, multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText, phase3Parity };
+  return { darkFrame, photoFrame, fixedCanvas, multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText, phase3Parity };
 })();
