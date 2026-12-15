@@ -37,6 +37,25 @@ function signingKey() {
   return key;
 }
 function envelope(index,signature,catalog) {return JSON.stringify({format:'yingkuang-official-template-package',version:1,index,signature,catalog},null,2)+'\n';}
+// A signed index must not invite an older renderer to install unsupported layouts.
+function checkRendererVersion(templates, version) {
+  const modern = templates.some(t => Object.values(t.layouts).some(doc =>
+    doc.frame.photoBorderWidth !== undefined ||
+    doc.layers.some(layer => layer.shapeOptions || layer.paletteOptions || layer.markOptions ||
+      layer.letterSpacing !== undefined || layer.lineHeight !== undefined || layer.textAlign !== undefined ||
+      (layer.textOptions?.variables && /\{\s*(?:camera|make)\s*\|\s*brand\s*\}/.test(layer.customValue)) ||
+      layer.fontFamily.split(',').some(name => ['Outfit','Antonio','Instrument Serif'].includes(name.trim())))));
+  if (!modern) return;
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?$/.exec(version);
+  if (!match) throw new Error('Invalid --min-app-version');
+  const [,major,minor,patch,pre] = match;
+  if (+major > 0 || +minor > 6 || (+minor === 6 && +patch > 0)) return;
+  if (+minor === 6 && +patch === 0) {
+    const [channel, number] = pre?.split('.') ?? [];
+    if (!pre || channel > 'beta' || (channel === 'beta' && number && (!/^\d+$/.test(number) || +number >= 3))) return;
+  }
+  throw new Error('These layouts require --min-app-version 0.6.0-beta.3 or later');
+}
 function validate(directory) {
   const index=read(resolve(directory,'index.json'));
   const signature=read(resolve(directory,'index.sig')).trim();
@@ -64,10 +83,11 @@ if(positionals[0]==='prepare') {
   const directory=resolve(feed,'releases',version);
   if(existsSync(directory)) throw new Error('Published template versions are immutable; choose a new version');
   if(existsSync(resolve(feed,'index.json')) && revision<=JSON.parse(read(resolve(feed,'index.json'))).revision) throw new Error('Revision must increase');
-  const input=JSON.parse(read(resolve(root,values.source??'src/data/builtin-templates.json')));
-  const backup=input.format==='yingkuang-template-backup'?parseTemplateBackup(JSON.stringify(input)):input;
+  const input=read(resolve(root,values.source??'templates/official.json'));
+  const backup=JSON.parse(input).format==='yingkuang-template-backup'?parseTemplateBackup(input):parseOfficialCatalog(input);
   const prepared=prepareOfficialCatalog(backup.templates,backup.defaultTemplateId,version,revision);
   const templates=prepared.templates;
+  checkRendererVersion(templates, values['min-app-version']);
   const source=JSON.stringify(prepared,null,2)+'\n';
   parseOfficialCatalog(source);
   const used=new Set(templates.flatMap(t=>Object.values(t.layouts).flatMap(doc=>doc.layers.flatMap(l=>l.fontFamily.split(',').map(name=>name.trim())))));
@@ -121,7 +141,7 @@ if(positionals[0]==='prepare') {
   if(!values.source || !values.output) throw new Error('Provide --source <file-or-dir> and --output <dir>');
   const version=values.version ?? new Date().toISOString().slice(0,10).replace(/-/g,'.');
   const revision=Number(values.revision ?? '1');
-  const minAppVersion=values['min-app-version'] ?? '0.6.0-beta.2';
+  const minAppVersion=values['min-app-version'] ?? '0.6.0-beta.3';
   if(!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(version) || !Number.isSafeInteger(revision) || revision<1) {
     throw new Error('Provide valid --version and positive integer --revision');
   }
@@ -156,6 +176,7 @@ if(positionals[0]==='prepare') {
   }
   if(!collected.length) throw new Error('No valid templates found in --source');
   if(collected.length>500) throw new Error('Custom feed supports at most 500 templates');
+  checkRendererVersion(collected,minAppVersion);
 
   const MAX_FEED_BYTES=8*1024*1024;
   const releaseDir=resolve(outDir,'releases',version);

@@ -45,7 +45,13 @@
   const documentForPhoto=()=>snapshot().documentsByPath[photo.path];
   // A saved layout can be resolved again on undo/restart. Ignore differences
   // far below a screen pixel, while comparing every layout/style/rule field.
-  const comparable=doc=>JSON.stringify(doc,(_key,value)=>typeof value==='number'?Math.round(value*1e9)/1e9:value);
+  const comparable=doc=>JSON.stringify(doc,(_key,value)=>{
+    if(typeof value==='number')return Math.round(value*1e9)/1e9;
+    // Frozen text options may be restored after letterSpacing. Only array order matters.
+    if(value && typeof value==='object' && !Array.isArray(value))
+      return Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]]));
+    return value;
+  });
   // Export freezes visible EXIF labels into literals. Verify their actual text
   // independently, then compare every geometry/style/rule field with the author document.
   const exportComparable=(actual,author,p)=>{
@@ -53,13 +59,16 @@
     for(const layer of result.layers){const expected=author.layers.find(item=>item.id===layer.id);t.assert(expected,'Export added an unexpected layer');
       if(expected.visible&&(expected.region==='canvas'||author.regions[expected.region].enabled)&&expected.source!=='signatureImage'){
         t.assert(layer.source==='custom'&&layer.customValue===resolveLayerText(expected,p).replace(/\r\n?/g,'\n'),'Export changed the frozen metadata text');
+        // The native renderer gets measured literals, never the author's fitting rules.
+        t.assert(!('textOptions' in layer),'Export retained browser-only text options');
+        if (expected.textOptions) layer.textOptions=expected.textOptions;
         layer.source=expected.source;layer.customValue=expected.customValue;
       }
     }return comparable(result);
   };
   const button=(label,scope=host)=>scope.querySelector(`button[aria-label="${label}"]`);
   const textButton=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
-  const card=()=>[...host.querySelectorAll('.template-card')].find(item=>item.querySelector('strong')?.textContent===template.name);
+  const card=()=>[...host.querySelectorAll('.template-card')].find(item=>item.querySelector('.template-card-copy')?.textContent===template.name);
   const crop=()=>snapshot().cropsByPath?.[photo.path];
   const assertNodes=(ctx,doc,p,message)=>{
     const geometry=calculateGeometry(p,doc);

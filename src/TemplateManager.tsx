@@ -15,23 +15,29 @@ import { listen, TauriEvent } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   ArrowCounterClockwise,
+  Aperture,
+  BookOpen,
   CaretDown,
   Check,
   ClipboardText,
   ClockCounterClockwise,
   Copy,
   DownloadSimple,
+  DeviceMobile,
   Export,
+  FilmStrip,
   FloppyDisk,
   FolderOpen,
+  FrameCorners,
   Globe,
   GridFour,
   MagnifyingGlass,
+  MagnifyingGlassPlus,
+  Moon,
   PencilSimple,
   Plus,
   Rows,
   SealCheck,
-  Sparkle,
   SquaresFour,
   Star,
   Tag,
@@ -42,13 +48,14 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { Modal } from "./Modal";
-import { TemplatePreview, TemplatePreviewRetry, TemplatePreviewScope } from "./TemplatePreview";
+import { TemplatePreview, templatePreviewRatio, TemplatePreviewRetry, TemplatePreviewScope } from "./TemplatePreview";
 import { builtInDefaultTemplateId, builtInTemplateChanges, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import type { TemplateUpdates } from "./use-template-updates";
 import type { OverrideBases } from "./template-library";
 import { diffTemplates, type TemplateChange } from "./template-diff";
 import {
   maxTemplateNameLength,
+  maxTemplateBackupBytes,
   templateNameError,
   findTemplateConflict,
   parseTemplateBackup,
@@ -80,11 +87,46 @@ import {
   type TemplateSort,
 } from "./template-organization";
 import { builtinFonts, fontSnapshot, subscribeFonts } from "./font-library";
-import { CURATED_SOURCE_ID, sourceDisplayName } from "./template-sources";
+import { sourceDisplayName } from "./template-sources";
 import type { TemplateSourcesController } from "./use-template-sources";
 import { TemplateSourcesPanel } from "./TemplateSourcesPanel";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
 import "./styles/templates.css";
+
+const categoryIcons: Record<TemplateCategory, typeof Tag> = {
+  minimal: FrameCorners,
+  blur: Aperture,
+  film: FilmStrip,
+  editorial: BookOpen,
+  dark: Moon,
+  social: DeviceMobile,
+  custom: Tag,
+};
+
+// Match the sidebar: vary widths so that each row has one common image height.
+// Leave the last row at its usual scale and keep cards as keyed siblings.
+const galleryGap = 14;
+function galleryFrames(templates: TemplateRecord[], photo: PhotoAsset | undefined, width: number) {
+  const ratios = templates.map(template => {
+    const sample = photo ?? buildInspectorPreviewPhoto("standard", "auto", undefined, template);
+    return sample ? templatePreviewRatio(template, sample) : 1;
+  });
+  const columns = Math.max(1, Math.floor((width + galleryGap) / (211 + galleryGap)));
+  const cellWidth = (width + galleryGap) / columns - galleryGap;
+  const frames: { width: number; aspectRatio: number }[] = [];
+  while (frames.length < ratios.length) {
+    const row = ratios.slice(frames.length, frames.length + columns);
+    let height = cellWidth * row.length / row.reduce((sum, ratio) => sum + ratio, 0);
+    // A wide cover beside a portrait must leave room for the title and actions.
+    while (row.length > 1 && Math.min(...row) * height < 165) {
+      row.pop();
+      height = width - galleryGap * (row.length - 1);
+      height /= row.reduce((sum, ratio) => sum + ratio, 0);
+    }
+    for (const aspectRatio of row) frames.push({ width: Math.floor(height * aspectRatio), aspectRatio });
+  }
+  return frames;
+}
 
 export type TemplateMetaPatch = {
   description?: string;
@@ -290,6 +332,7 @@ export function TemplateManager({
       "",
   );
 
+  const [expandedPreview, setExpandedPreview] = useState(false);
   const [previewOrientation, setPreviewOrientation] = useState<PreviewOrientationMode>("auto");
   const [previewSample, setPreviewSample] = useState<PreviewSampleMode>(() => (photo ? "current" : "standard"));
   const [descDraft, setDescDraft] = useState("");
@@ -349,7 +392,6 @@ export function TemplateManager({
 
   const scopeCounts = useMemo(() => {
     let official = 0;
-    let curated = 0;
     let personal = 0;
     let favorites = 0;
     let recent = 0;
@@ -357,7 +399,6 @@ export function TemplateManager({
     const favBySource: Record<string, number> = {};
     for (const template of templates) {
       if (template.builtIn) official++;
-      else if (template.sourceId === CURATED_SOURCE_ID) curated++;
       else if (template.sourceId) {
         bySource[template.sourceId] = (bySource[template.sourceId] ?? 0) + 1;
         if (favSet.has(template.id)) favBySource[template.sourceId] = (favBySource[template.sourceId] ?? 0) + 1;
@@ -365,7 +406,7 @@ export function TemplateManager({
       if (favSet.has(template.id)) favorites++;
       if (recentSet.has(template.id)) recent++;
     }
-    return { all: templates.length, official, curated, personal, favorites, recent, bySource, favBySource };
+    return { all: templates.length, official, personal, favorites, recent, bySource, favBySource };
   }, [templates, favSet, recentSet]);
 
   const categoryCounts = useMemo(() => {
@@ -504,10 +545,9 @@ export function TemplateManager({
   function copy(id: string) {
     const result = onDuplicate(id);
     if (!result) return;
-    // A personal copy must be reachable even from official/curated/favorites/recent/source filters.
+    // A personal copy must be reachable even from official/favorites/recent/source filters.
     if (
       filter === "official" ||
-      filter === "curated" ||
       filter === "favorites" ||
       filter === "recent" ||
       filter.startsWith("source:")
@@ -591,7 +631,7 @@ export function TemplateManager({
   }
 
   async function ingestFile(file: File) {
-    if (file.size > 32 * 1024 * 1024) {
+    if (file.size > maxTemplateBackupBytes) {
       setError("模板备份文件超过 32 MB");
       return;
     }
@@ -631,10 +671,10 @@ export function TemplateManager({
         `映框-模板备份-${new Date().toISOString().slice(0, 10)}.json`,
       );
       if (saved) {
-        const hasExternal = templates.some((item) => !!item.sourceId && item.sourceId !== CURATED_SOURCE_ID);
+        const hasExternal = templates.some((item) => !!item.sourceId);
         flashNotice(
           hasExternal
-            ? `已导出 ${localTemplates.length} 个本机模板备份（外部源与精选扩展模板未包含在备份中）`
+            ? `已导出 ${localTemplates.length} 个本机模板备份（外部源模板未包含在备份中）`
             : `已导出 ${localTemplates.length} 个本机模板备份`,
         );
       }
@@ -776,6 +816,20 @@ export function TemplateManager({
   const selectedUpstream = selectedStatus?.upstream ?? [];
   const selectedLatest = selectedStatus?.latest;
   const selectedCategory = selectedStatus?.category ?? (selectedTemplate ? effectiveTemplateCategory(selectedTemplate) : "minimal");
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null);
+  const [gridWidth, setGridWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!grid) return;
+    const measure = () => setGridWidth(Math.floor(grid.getBoundingClientRect().width));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [grid]);
+  const frames = useMemo(
+    () => viewMode === "grid" && gridWidth ? galleryFrames(visibleTemplates, photo, gridWidth) : [],
+    [visibleTemplates, photo, gridWidth, viewMode],
+  );
   const selectedStats = selectedTemplate ? templateLayoutSummary(selectedTemplate) : null;
   const selectedFonts = useMemo(() => (selectedTemplate ? templateUsedFonts(selectedTemplate) : []), [selectedTemplate]);
   const inspectorPreviewPhoto = useMemo(
@@ -793,7 +847,6 @@ export function TemplateManager({
   const scopeItems: ReadonlyArray<{ id: TemplateScopeFilter; label: string; count: number; icon: typeof SquaresFour }> = [
     { id: "all", label: "全部", count: scopeCounts.all, icon: SquaresFour },
     { id: "official", label: "官方模板", count: scopeCounts.official, icon: SealCheck },
-    ...(scopeCounts.curated > 0 ? [{ id: "curated" as const, label: "精选扩展库", count: scopeCounts.curated, icon: Sparkle }] : []),
     { id: "personal", label: "我的模板", count: scopeCounts.personal, icon: User },
     { id: "favorites", label: "我的收藏", count: scopeCounts.favorites, icon: Star },
     { id: "recent", label: "最近使用", count: scopeCounts.recent, icon: ClockCounterClockwise },
@@ -1164,6 +1217,7 @@ export function TemplateManager({
                     </button>
                     {templateCategories.map((cat) => {
                       const count = categoryCounts[cat.id] ?? 0;
+                      const Icon = categoryIcons[cat.id];
                       return (
                         <button
                           key={cat.id}
@@ -1172,7 +1226,7 @@ export function TemplateManager({
                           aria-pressed={categoryFilter === cat.id}
                           onClick={() => setCategoryFilter(cat.id)}
                         >
-                          <Tag aria-hidden="true" />
+                          <Icon aria-hidden="true" />
                           <span>{cat.label}</span>
                           <span className="template-nav-count">{count}</span>
                         </button>
@@ -1287,13 +1341,26 @@ export function TemplateManager({
                   )}
 
                   {visibleTemplates.length > 0 ? (
-                    <div className={`template-manager-list ${viewMode === "grid" ? "is-grid" : "is-list"}`}>
-                      {visibleTemplates.map((template) => {
+                    <div
+                      className={`template-manager-list ${viewMode === "grid" ? "is-grid" : "is-list"}`}
+                      ref={viewMode === "grid" ? setGrid : undefined}
+                      style={viewMode === "grid" ? { columnGap: galleryGap } : undefined}
+                    >
+                      {visibleTemplates.map((template, index) => {
                         const status = templateStatusMap.get(template.id);
                         const changes = status?.changes ?? [];
                         const upstream = status?.upstream ?? [];
                         const cat = status?.category ?? effectiveTemplateCategory(template);
                         const isSelected = selectedTemplate?.id === template.id;
+                        const selectionHandlers = {
+                          onClick: () => setSelectedId(template.id),
+                          onDoubleClick: () => {
+                            if (photo && onApply) {
+                              onApply(template);
+                              onClose();
+                            }
+                          },
+                        };
                         const isDefault = template.id === defaultTemplateId;
                         const isFav = favSet.has(template.id);
                         const isEditing = editingId === template.id;
@@ -1305,50 +1372,31 @@ export function TemplateManager({
                               : "竖图";
 
                         if (viewMode === "grid") {
+                          const modified = template.builtIn && (changes.length > 0 || !!overrideBases[template.id]);
+                          const featured = template.builtIn && template.tags?.includes("精选");
                           return (
                             <article
                               className={`template-manager-row template-gallery-card${isSelected ? " is-selected" : ""}`}
+                              style={{ width: frames[index]?.width }}
                               data-template-id={template.id}
                               key={template.id}
                               title={template.name}
                             >
-                              <div
+                              <button
+                                type="button"
                                 className="template-card-stage"
-                                onClick={() => setSelectedId(template.id)}
-                                onDoubleClick={() => {
-                                  if (photo && onApply) {
-                                    onApply(template);
-                                    onClose();
-                                  }
-                                }}
+                                aria-pressed={isSelected}
+                                aria-label={`预览 ${template.name}`}
+                                {...selectionHandlers}
                               >
                                 <TemplatePreview
                                   template={template}
                                   photo={photo}
-                                  maxSize={440}
+                                  aspectRatio={frames[index]?.aspectRatio}
+                                  maxSize={640}
                                   defer={visibleTemplates.length > 12}
                                 />
-                                <div className="template-card-badges">
-                                  {isDefault && <span className="template-badge is-accent">默认</span>}
-                                  {upstream.length > 0 && <span className="template-badge is-accent">有新版</span>}
-                                  {template.builtIn && (changes.length > 0 || overrideBases[template.id]) && (
-                                    <span className="template-badge is-warning">已修改</span>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  className="template-card-fav"
-                                  aria-pressed={isFav}
-                                  aria-label={`${isFav ? "取消收藏" : "收藏"} ${template.name}`}
-                                  title={isFav ? "取消收藏" : "收藏模板"}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    handleToggleFavorite(template.id);
-                                  }}
-                                >
-                                  <Star weight={isFav ? "fill" : "regular"} aria-hidden="true" />
-                                </button>
-                              </div>
+                              </button>
                               <div className="template-card-footer">
                                 <div className="template-card-title-row">
                                   {isEditing ? (
@@ -1360,70 +1408,74 @@ export function TemplateManager({
                                       onCancel={() => setEditingId("")}
                                     />
                                   ) : (
-                                    <>
+                                    <button
+                                      type="button"
+                                      className="template-card-select-btn"
+                                      aria-pressed={isSelected}
+                                      {...selectionHandlers}
+                                    >
+                                      {template.name}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="icon-button quiet template-card-fav"
+                                    aria-pressed={isFav}
+                                    aria-label={`${isFav ? "取消收藏" : "收藏"} ${template.name}`}
+                                    title={isFav ? "取消收藏" : "收藏模板"}
+                                    onClick={() => handleToggleFavorite(template.id)}
+                                  >
+                                    <Star weight={isFav ? "fill" : "regular"} aria-hidden="true" />
+                                  </button>
+                                </div>
+                                <div className="template-card-meta">
+                                  <span className="template-card-sub">
+                                    {categoryLabel(cat)}
+                                    <span className={template.builtIn ? "visually-hidden" : undefined}>
+                                      {" · "}{sourceDisplayName(template, sourceList)}
+                                    </span>
+                                    {layoutBrief !== "横竖" && ` · ${layoutBrief}`}
+                                  </span>
+                                  {isDefault && <span className="template-inline-pill">默认</span>}
+                                  {upstream.length > 0 && <span className="template-inline-pill">有新版</span>}
+                                  {modified && <span className="template-inline-pill is-warning">已修改</span>}
+                                  {featured && !isDefault && !modified && !upstream.length && (
+                                    <span className="template-featured">精选</span>
+                                  )}
+                                  {!isEditing && (
+                                    <div className="template-card-quick-actions">
                                       <button
+                                        className="icon-button quiet"
                                         type="button"
-                                        className="template-card template-card-select-btn"
-                                        aria-pressed={isSelected}
-                                        onClick={() => setSelectedId(template.id)}
-                                        onDoubleClick={() => {
-                                          if (photo && onApply) {
-                                            onApply(template);
-                                            onClose();
-                                          }
+                                        aria-label={`复制 ${template.name}`}
+                                        title="复制模板"
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          copy(template.id);
                                         }}
                                       >
-                                        {template.name}
+                                        <Copy />
                                       </button>
-                                      <div className="template-card-quick-actions">
+                                      {!template.sourceId && (
                                         <button
                                           className="icon-button quiet"
                                           type="button"
-                                          aria-label={`复制 ${template.name}`}
-                                          title="复制模板"
+                                          aria-label={`重命名 ${template.name}`}
+                                          title="重命名"
                                           onClick={(event) => {
                                             event.stopPropagation();
-                                            copy(template.id);
+                                            setSelectedId(template.id);
+                                            setEditingId(template.id);
+                                            setEditingName(template.name);
+                                            setError("");
                                           }}
                                         >
-                                          <Copy />
+                                          <PencilSimple />
                                         </button>
-                                        {!template.sourceId && (
-                                          <button
-                                            className="icon-button quiet"
-                                            type="button"
-                                            aria-label={`重命名 ${template.name}`}
-                                            title="重命名"
-                                            onClick={(event) => {
-                                              event.stopPropagation();
-                                              setSelectedId(template.id);
-                                              setEditingId(template.id);
-                                              setEditingName(template.name);
-                                              setError("");
-                                            }}
-                                          >
-                                            <PencilSimple />
-                                          </button>
-                                        )}
-                                      </div>
-                                    </>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
-                                <span className="template-card-sub">
-                                  {sourceDisplayName(template, sourceList)} · {categoryLabel(cat)} · {layoutBrief}
-                                </span>
-                                {!!template.tags?.length && (
-                                  <div className="template-card-tags">
-                                    {template.tags.slice(0, 3).map((tag) => (
-                                      <span key={tag} className="template-tag-chip">
-                                        {tag}
-                                      </span>
-                                    ))}
-                                    {template.tags.length > 3 && (
-                                      <span className="template-tag-chip">+{template.tags.length - 3}</span>
-                                    )}
-                                  </div>
-                                )}
                               </div>
                             </article>
                           );
@@ -1460,13 +1512,7 @@ export function TemplateManager({
                                     type="button"
                                     className="template-list-select-btn"
                                     aria-pressed={isSelected}
-                                    onClick={() => setSelectedId(template.id)}
-                                    onDoubleClick={() => {
-                                      if (photo && onApply) {
-                                        onApply(template);
-                                        onClose();
-                                      }
-                                    }}
+                                    {...selectionHandlers}
                                   >
                                     {template.name}
                                   </button>
@@ -1548,7 +1594,7 @@ export function TemplateManager({
                         {query.trim() || categoryFilter !== "all"
                           ? "没有符合当前筛选条件的模板。"
                           : filter === "favorites"
-                            ? "还没有收藏模板，点击任意模板卡片右上角的星标即可收藏。"
+                            ? "还没有收藏模板，点击模板名称旁的星标即可收藏。"
                             : filter === "recent"
                               ? "暂无最近使用记录，套用模板后会自动出现在这里。"
                               : filter === "personal"
@@ -1600,14 +1646,21 @@ export function TemplateManager({
                     </div>
 
                     <div className="template-detail-stage">
-                      <div className="template-detail-canvas">
+                      <button
+                        className="template-detail-canvas"
+                        type="button"
+                        aria-label="放大模板预览"
+                        title="放大模板预览"
+                        onClick={() => setExpandedPreview(true)}
+                      >
                         <TemplatePreview
                           template={selectedTemplate}
                           photo={inspectorPreviewPhoto}
                           orientation={previewOrientation}
-                          maxSize={720}
+                          maxSize={840}
                         />
-                      </div>
+                        <MagnifyingGlassPlus aria-hidden="true" />
+                      </button>
                       <div className="template-preview-controls">
                         <div className="template-orient-toggle" role="group" aria-label="预览方向">
                           <button
@@ -1752,7 +1805,7 @@ export function TemplateManager({
                             )}
                             {selectedTemplate.builtIn ? "重置原版" : "删除模板"}
                           </button>
-                        ) : sources && selectedTemplate.sourceId !== CURATED_SOURCE_ID ? (
+                        ) : sources ? (
                           <button
                             className="button secondary"
                             type="button"
@@ -1829,9 +1882,7 @@ export function TemplateManager({
                       <h4>信息与分类</h4>
                       {selectedTemplate.sourceId && (
                         <p className="template-source-readonly-hint">
-                          {selectedTemplate.sourceId === CURATED_SOURCE_ID
-                            ? "内置精选扩展模板，点击上方「复制副本」可转为我的模板自由编辑。"
-                            : `来自外部模板源「${sourceDisplayName(selectedTemplate, sourceList)}」，同步时自动更新；点击上方「复制副本」可转为我的模板自由编辑。`}
+                          {`来自外部模板源「${sourceDisplayName(selectedTemplate, sourceList)}」，同步时自动更新；点击上方「复制副本」可转为我的模板自由编辑。`}
                         </p>
                       )}
                       {onUpdateMeta && !selectedTemplate.sourceId ? (
@@ -1979,6 +2030,31 @@ export function TemplateManager({
                 <span>支持映框模板备份与单模板分享 JSON</span>
               </div>
             </div>
+          )}
+
+          {expandedPreview && selectedTemplate && (
+            <Modal className="template-expanded-preview" onClose={() => setExpandedPreview(false)}>
+              <section role="dialog" aria-modal="true" aria-label="模板大图预览">
+                <header>
+                  <strong>{selectedTemplate.name}</strong>
+                  <button
+                    type="button"
+                    className="icon-button quiet"
+                    aria-label="关闭大图预览"
+                    data-modal-initial
+                    onClick={() => setExpandedPreview(false)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </header>
+                <TemplatePreview
+                  template={selectedTemplate}
+                  photo={inspectorPreviewPhoto}
+                  orientation={previewOrientation}
+                  maxSize={1800}
+                />
+              </section>
+            </Modal>
           )}
 
           {confirmRollback && (

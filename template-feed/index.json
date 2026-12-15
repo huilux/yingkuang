@@ -1,19 +1,23 @@
 {
   "format": "yingkuang-template-feed",
   "schemaVersion": 1,
-  "revision": 3,
-  "version": "2026.10.3",
-  "minAppVersion": "0.5.9-beta.3",
-  "path": "releases/2026.10.3/templates.json",
-  "sha256": "f1645939863e34fa525575e04e2f7a65d4db7393a350443b0f99cf57998b4873",
-  "bytes": 62514,
-  "templateCount": 5,
-  "notes": "更新五款模板的横竖构图布局与参数排版",
+  "revision": 6,
+  "version": "2026.12.15.1",
+  "minAppVersion": "0.6.0-beta.3",
+  "path": "releases/2026.12.15.1/templates.json",
+  "sha256": "8b36ec7b6e0cde279052d1d3f2b8b1d47d195394fe50c569e7815ecf78e1b6f9",
+  "bytes": 476876,
+  "templateCount": 35,
+  "notes": "恢复五款经典模板的原始横竖布局，更新名称、说明和检索标签。",
   "fonts": [
     "Cormorant Garamond",
     "Allura",
     "Long Cang",
+    "Sacramento",
     "Cinzel",
-    "Space Mono"
+    "Space Mono",
+    "Outfit",
+    "Antonio",
+    "Instrument Serif"
   ]
 }

@@ -308,7 +308,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       json: { type: 'boolean' },
     },
   });
-  const source = resolve(root, values.source ?? 'src/data/builtin-templates.json');
+  const source = resolve(root, values.source ?? 'templates/official.json');
   const entries = loadTemplatesForAudit(source);
   const results = entries.map(({ template, file }) => auditTemplate(template, file));
   const totalErrors = results.reduce((sum, item) => sum + item.errors.length, 0);

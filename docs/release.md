@@ -106,35 +106,37 @@ Windows 测试包未做可信代码签名，缺少 WebView2 时需联网安装�
 
 ### 准备与验证
 
-在应用内验证不同照片、横竖构图和参数文字后，使用模板库的「更多 → 备份模板」导出完整备份，作为发布工具的输入。完整备份可能含私人照片封面，不要直接提交。准备工具只保留已知排版字段并替换封面，但名称、描述和固定文字仍需人工检查。
+统一编辑 [templates/official.json](../templates/official.json)。应用内的备份可能含私人照片封面和个人模板，只将核对过的版式合入创作源。文件职责、增删模板和常见问题见[官方模板维护](template-management.md)。
 
 查看 `template-feed/index.json`，选择未使用的版本和更大的 revision。下面以 Bash 为例。私钥路径指向维护者自行保管的位置，请勿把私钥写入仓库。
 
 ```sh
-template_version=2026.10.4
-template_revision=4
-node scripts/template-feed.mjs prepare \
-  --source /path/to/template-backup.json \
+template_version=2026.12.16
+template_revision=7
+npm run templates:audit -- --strict
+npm run templates:prepare -- \
   --version "$template_version" --revision "$template_revision" \
   --notes "说明新增或修改的模板" \
-  --min-app-version 0.5.9-beta.3 \
+  --min-app-version 0.6.0-beta.3 \
   --key /secure/path/official-ed25519.pem
 npm run templates:check
 npm test
 ```
 
-最低应用版本必须与所用渲染能力一致。`alignments` 和 `distributions[].range` 需要 `0.5.9-beta.3` 或更新版本。普通模板内容更新不必提高软件版本。
+最低应用版本必须与所用渲染能力一致。`alignments` 和 `distributions[].range` 需要 `0.5.9-beta.3` 或更新版本。含品牌格式、图形图层和新增字体的统一官方库需要 `0.6.0-beta.3` 或更新版本。普通模板内容更新不必提高软件版本。
+
+更新时提供完整官方目录，保留已有模板 ID（包括 `curated-` 前缀），以便沿用用户收藏、默认选择和本机修改。推荐款在 `tags` 中添加「精选」即可。
 
 ### 部署与离线快照
 
-提交新的 `template-feed/releases/<版本>/`、`template-feed/index.json` 和 `template-feed/index.sig`，通过 PR 合入 main。工作流拒绝修改或删除历史模板版本，并使用仓库 Secret `TEMPLATE_SIGNING_PRIVATE_KEY` 部署签名站点。部署后核对站点版本、签名和模板内容。
+提交 `templates/official.json`、新增的 `template-feed/releases/<版本>/`、`template-feed/index.json` 和 `template-feed/index.sig`，通过 PR 合入 main。工作流拒绝修改或删除历史模板版本，并使用仓库 Secret `TEMPLATE_SIGNING_PRIVATE_KEY` 部署签名站点。部署后核对站点版本、签名和模板内容。
 
 用户在应用内「检查更新」，或下载官方模板包离线导入。更新保留个人模板、本机修改、默认选择和已编辑照片。断网或校验失败时继续使用本地版本。
 
 若还需让后续安装包自带这批模板，先确认软件版本不低于模板最低版本，再在同一终端同步离线快照。
 
 ```sh
-node scripts/template-feed.mjs sync-bundled --version "$template_version"
+npm run templates:sync -- --version "$template_version"
 npm test
 npm run build
 ```

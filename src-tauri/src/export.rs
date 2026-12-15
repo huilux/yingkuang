@@ -6172,11 +6172,11 @@ mod tests {
     }
 
     #[test]
-    fn all_curated_templates_validate_and_render_in_native_export() {
-        let raw = include_str!("../../src/data/curated-templates.json");
+    fn all_official_templates_validate_and_render_in_native_export() {
+        let raw = include_str!("../../src/data/builtin-templates.json");
         let parsed: serde_json::Value = serde_json::from_str(raw).unwrap();
         let templates = parsed["templates"].as_array().unwrap();
-        assert_eq!(templates.len(), 24);
+        assert!(!templates.is_empty());
 
         let root = tempfile::tempdir().unwrap();
         let photo_path = root.path().join("demo.png");
@@ -6216,6 +6216,9 @@ mod tests {
             "curated-blur-cinema-palette",
             "curated-dark-studio-spec",
             "curated-social-4x5-palette",
+            "curated-lab-shot-on",
+            "curated-minimal-rag",
+            "curated-editorial-ink",
         ];
 
         for entry in templates {
@@ -6225,7 +6228,7 @@ mod tests {
                 let doc: EditorDocument =
                     serde_json::from_value(entry["layouts"][orient].clone()).unwrap();
                 validate_document(&doc)
-                    .unwrap_or_else(|e| panic!("Curated template {id}/{orient} failed: {e}"));
+                    .unwrap_or_else(|e| panic!("Official template {id}/{orient} failed: {e}"));
                 if orient == "landscape" && render_ids.contains(&id) {
                     let item = ExportItem {
                         source_revision: None,

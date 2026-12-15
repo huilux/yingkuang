@@ -6,7 +6,7 @@
   const {default:{createRoot}}=await import(moduleUrl('react-dom_client'));
   const {bundledCatalog}=await import('/src/builtin-template-catalog.ts');
   const {serializeUserTemplates}=await import('/src/template-library.ts');
-  const keys=['yingkuang-session-v2','yingkuang-templates-v3','yingkuang-templates-v2','yingkuang-default-template-v1'];
+  const keys=['yingkuang-session-v2','yingkuang-templates-v3','yingkuang-templates-v2','yingkuang-default-template-v1','yingkuang-template-prefs-v2'];
   const saved=keys.map(key=>[key,localStorage.getItem(key)]);keys.forEach(key=>localStorage.removeItem(key));
   const original=bundledCatalog(), modified=structuredClone(original.templates[0]);modified.name='保留我的修改';
   const personal={...structuredClone(original.templates[1]),id:'new-official',name:'我的私人模板',builtIn:false};
@@ -77,6 +77,19 @@
     offline=true;const checks=networkChecks;button('导入官方模板包').click();await t.waitFor(()=>imports===1,'Offline import did not finish');
     await t.waitFor(()=>button(`恢复上一版 · ${original.contentVersion}`),'Rollback missing');t.assert(networkChecks===checks,'Offline import contacted network');
     button(`恢复上一版 · ${original.contentVersion}`).click();await t.frame();button('确认恢复').click();await t.waitFor(()=>stored().catalog.revision===original.revision,'Rollback not applied');assertProtected(photo);
-    return {officialComparisonFollowsPhoto:true,collapsedByDefault:true,collapsedCandidateVisible:true,collapsedErrorVisible:true,noStartupNetwork:true,failedDownloadRetained:true,localEditsPreserved:true,personalCollisionAndDefaultPreserved:true,explicitOfficialChoicePreserved:true,editedPhotoUnchanged:true,restartOffline:true,offlineImport:true,rollback:true};
+    // A bundled upgrade can also claim an existing personal ID before any IPC runs.
+    root.unmount();
+    current=null;
+    const old=await fetch('/template-feed/releases/2026.10.3/templates.json').then(r=>r.json());
+    const local={...personal,id:'curated-lab-gear'};
+    localStorage.setItem(keys[1],serializeUserTemplates([...old.templates,local],old,{},local.id));
+    localStorage.setItem(keys[3],local.id);
+    localStorage.setItem(keys[4],JSON.stringify({favorites:[local.id],recent:[local.id]}));
+    root=createRoot(host);root.render(React.createElement(App));await t.context(host);
+    const moved=stored().custom.find(item=>item.name===local.name)?.id;
+    const prefs=JSON.parse(localStorage.getItem(keys[4]));
+    t.assert(moved && moved!==local.id && stored().defaultTemplateId===moved,'Bundled upgrade lost the personal default');
+    t.assert(prefs.favorites[0]===moved && prefs.recent[0]===moved,'Bundled upgrade moved favorites to an unrelated official template');
+    return {bundledPreferencesMigrated:true,officialComparisonFollowsPhoto:true,collapsedByDefault:true,collapsedCandidateVisible:true,collapsedErrorVisible:true,noStartupNetwork:true,failedDownloadRetained:true,localEditsPreserved:true,personalCollisionAndDefaultPreserved:true,explicitOfficialChoicePreserved:true,editedPhotoUnchanged:true,restartOffline:true,offlineImport:true,rollback:true};
   }finally{root.unmount();host.remove();clearMocks();saved.forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));}
 })();

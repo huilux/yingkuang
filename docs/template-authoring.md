@@ -1,5 +1,7 @@
 # 映框模板创作与翻译规范
 
+官方模板统一维护在 [templates/official.json](../templates/official.json)。目录结构、修改方法、签名发布和安装包同步见[官方模板维护指南](template-management.md)。
+
 这份指南定义创作原创模板，以及将市面优秀摄影水印/相框版式翻译为映框模板时的统一标准、坐标约定、字体/视觉基元与自动化质检流程。
 
 ## 1. 坐标系与响应式画布
@@ -66,6 +68,8 @@
 
 ## 5. 批量质检与发布工作流
 
+直接执行 `npm run templates:audit -- --strict` 检查官方创作源。下方示例用于检查其他模板文件并建立外部模板源。官方发布使用[签名更新流程](release.md#发布内置模板)。
+
 ```bash
 # 1. 对指定模板文件或目录运行自动化质检（Schema、字体、对比度、长 EXIF / 无 EXIF 压力测试）
 npm run templates:audit -- --source ./my-templates.json
@@ -78,6 +82,7 @@ node scripts/template-feed.mjs publish-custom \
   --source ./my-templates.json \
   --output ./dist-feed \
   --version 2026.12.1 \
+  --min-app-version 0.6.0-beta.3 \
   --split-by-category \
   --key ./my-keys/private.pem
 ```

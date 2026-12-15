@@ -4,8 +4,58 @@ import {bundledCatalog} from '../src/builtin-template-catalog.ts';
 import {readDefaultTemplateId,readTemplateLibrary,rebaseTemplateLibrary,serializeUserTemplates,templatesKey} from '../src/template-library.ts';
 import {remapTemplateReference} from '../src/template-references.ts';
 import {migrateSessionTemplateReferences} from '../src/session-storage.ts';
+import previousCatalog from '../template-feed/releases/2026.10.3/templates.json' with { type: 'json' };
+import {pruneTemplatePreferences, defaultTemplatePreferences, remapTemplatePreferences} from '../src/template-organization.ts';
 
 const original=bundledCatalog();
+test('bundled upgrade remaps favorites and recents only for the migrating personal copy', () => {
+  const id = 'curated-lab-gear';
+  const local = {...previousCatalog.templates[0], id, name: '自己的相框', builtIn: false};
+  let saved = serializeUserTemplates([...previousCatalog.templates, local], previousCatalog, {}, id);
+  const previous = globalThis.localStorage;
+  try {
+    globalThis.localStorage = {getItem: key => key === templatesKey ? saved : null};
+    const library = readTemplateLibrary();
+    const moved = library.referenceMap[id];
+    assert.equal(library.templates.find(t => t.id === moved)?.name, local.name);
+    const prefs = {...defaultTemplatePreferences(), favorites: [id], recent: ['wide-float', id]};
+    const remapped = remapTemplatePreferences(prefs, library.referenceMap);
+    assert.deepEqual(remapped.favorites, [moved]);
+    assert.deepEqual(remapped.recent, ['wide-float', moved]);
+    saved = serializeUserTemplates(library.templates, library.catalog, library.overrideBases, moved, library.referenceMigrations);
+    const next = { ...remapped, favorites: [id, moved] };
+    assert.deepEqual(remapTemplatePreferences(next, readTemplateLibrary().referenceMap), next);
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previous;
+  }
+});
+test('upgrading the five-template catalog retains the former curated default, favorites and edits', () => {
+  const favorite = 'curated-minimal-museum-mat';
+  const templates = structuredClone(previousCatalog.templates);
+  templates[0].name = '自定义图中文字';
+  const saved = serializeUserTemplates(templates, previousCatalog);
+  const previous = globalThis.localStorage;
+  try {
+    globalThis.localStorage = { getItem: key => key === templatesKey ? saved : key === 'yingkuang-default-template-v1' ? favorite : null };
+    const library = readTemplateLibrary();
+    assert.ok(library.canPersist);
+    assert.equal(library.templates.length, original.templates.length);
+    assert.equal(library.templates.find(t => t.id === templates[0].id).name, templates[0].name);
+    assert.equal(readDefaultTemplateId(library.templates, library.catalog, library.referenceMap), favorite);
+    const prefs = { ...defaultTemplatePreferences(), favorites: [favorite], recent: [favorite] };
+    assert.deepEqual(pruneTemplatePreferences(prefs, library.templates), prefs);
+    const promoted = library.templates.find(t => t.id === favorite);
+    assert.ok(promoted.builtIn && !promoted.sourceId);
+    promoted.layouts.landscape.frame.paddingX += 1;
+    const updated = JSON.parse(serializeUserTemplates(library.templates, library.catalog, library.overrideBases, favorite));
+    assert.ok(updated.overrides.some(t => t.id === favorite));
+    assert.deepEqual(updated.overrideBases[favorite], original.templates.find(t => t.id === favorite));
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previous;
+  }
+});
 test('an explicit choice of the new official ID survives restarting after an older personal ID collision',()=>{
   const personal={...structuredClone(original.templates[0]),id:'official-new',name:'私人旧模板',builtIn:false};
   const next=structuredClone(original);next.templates.push({...structuredClone(original.templates[0]),id:personal.id,name:'官方新模板'});

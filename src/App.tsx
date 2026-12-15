@@ -10,7 +10,6 @@ import { DeliveryProof, ProofVariant } from "./workspace/DeliveryProof";
 import { ExportWarnings } from "./workspace/ExportWarnings";
 import { OutputPath } from "./workspace/OutputPath";
 import { applyTemplateMode, deriveOppositeOrientationLayout, sameLayoutValue } from "./template-layout";
-import { curatedTemplates } from "./curated-templates";
 import { draftSuffix, readCollage, unpackLibrary, type DraftEntry, type DraftLibrary } from "./collage/library";
 import type { CollageMemory } from "./collage/memory";
 import { isPrintableMark, orderedPhotos, pageCapacity, sheetSignature, type Composition } from "./collage/geometry";
@@ -102,7 +101,7 @@ import type { UiPreferences } from "./ui-preferences";
 import { builtInDefaultTemplateId, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import {useTemplateUpdates} from "./use-template-updates";
 import { useTemplateSources } from "./use-template-sources";
-import { CURATED_SOURCE_ID, mergeTemplatesWithSources } from "./template-sources";
+import { mergeTemplatesWithSources } from "./template-sources";
 import type { EditorCanvasHandle } from "./EditorCanvas";
 import { LayerInspector, type LayerView } from "./LayerInspector";
 import { SliderRow, Segmented } from "./EditorControls";
@@ -123,7 +122,7 @@ import {
   photoOrientation,
 } from "./editor-model";
 import { maxTemplateNameLength, templateNameError, copyTemplateName, defaultTemplateKey, documentFromTemplate, importTemplates, readDefaultTemplateId, readTemplateLibrary, rebaseTemplateLibrary, serializeUserTemplates, templatesKey, type ImportDecision } from "./template-library";
-import { pruneTemplatePreferences, readTemplatePreferences, recordRecentTemplate, saveTemplatePreferences, toggleFavoriteTemplate, type TemplatePreferences } from "./template-organization";
+import { pruneTemplatePreferences, readTemplatePreferences, recordRecentTemplate, remapTemplatePreferences, saveTemplatePreferences, toggleFavoriteTemplate } from "./template-organization";
 import type { TemplateMetaPatch } from "./TemplateManager";
 import { buildExportPlan, createExportRequest, retryExportRequest, formatElapsed, type ExportIssue } from "./export-workflow";
 import { buildPresetBatch, type ExportJob } from "./export-presets";
@@ -282,18 +281,17 @@ function App() {
   const [templates, setTemplates] = useState<TemplateRecord[]>(initialLibrary.templates);
   const [officialCatalog,setOfficialCatalog] = useState(initialLibrary.catalog);
   const [overrideBases,setOverrideBases] = useState(initialLibrary.overrideBases);
-  const curatedList = useMemo(() => curatedTemplates(), []);
   const [initialStoredDefault] = useState<string | null>(() => {
     try { return localStorage.getItem(defaultTemplateKey); } catch { return null; }
   });
-  const [defaultTemplateId, setDefaultTemplateId] = useState(() => readDefaultTemplateId([...initialLibrary.templates, ...curatedList],initialLibrary.catalog,initialLibrary.referenceMap));
+  const [defaultTemplateId, setDefaultTemplateId] = useState(() => readDefaultTemplateId(initialLibrary.templates,initialLibrary.catalog,initialLibrary.referenceMap));
   const templateReferences=useRef(initialLibrary.referenceMigrations);
   const defaultTemplateRef=useRef(defaultTemplateId);defaultTemplateRef.current=defaultTemplateId;
   const localTemplatesRef=useRef(templates);localTemplatesRef.current=templates;
   const templateSources = useTemplateSources();
   const allTemplates = useMemo(
-    () => mergeTemplatesWithSources([...templates, ...curatedList], templateSources.sources),
-    [templates, curatedList, templateSources.sources],
+    () => mergeTemplatesWithSources(templates, templateSources.sources),
+    [templates, templateSources.sources],
   );
   const templatesRef=useRef(allTemplates);templatesRef.current=allTemplates;
   const restoredSourceDefault = useRef(false);
@@ -301,7 +299,7 @@ function App() {
     if (!templateSources.ready) return;
     if (!restoredSourceDefault.current) {
       restoredSourceDefault.current = true;
-      if (initialStoredDefault && initialStoredDefault !== defaultTemplateRef.current && allTemplates.some((item) => item.id === initialStoredDefault)) {
+      if (initialStoredDefault && initialStoredDefault !== defaultTemplateRef.current && allTemplates.some((item) => item.sourceId && item.id === initialStoredDefault)) {
         setDefaultTemplateId(initialStoredDefault);
         return;
       }
@@ -363,17 +361,17 @@ function App() {
   const [showCrop, setShowCrop] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [templateView, setTemplateView] = useState<TemplateView>({ source: "all", rows: false });
-  const [templatePrefs, setTemplatePrefs] = useState<TemplatePreferences>(() => readTemplatePreferences());
-  function updateTemplatePrefs(next: TemplatePreferences) {
-    setTemplatePrefs(next);
-    saveTemplatePreferences(next);
-  }
+  const [initialPrefs] = useState(readTemplatePreferences);
+  // Only this launch's collisions move favorites. On later launches the old ID
+  // can intentionally refer to the new official template.
+  const [templatePrefs, setTemplatePrefs] = useState(() =>
+    remapTemplatePreferences(initialPrefs, initialLibrary.referenceMap),
+  );
+  useEffect(() => {
+    if (templatePrefs !== initialPrefs) saveTemplatePreferences(templatePrefs);
+  }, [templatePrefs, initialPrefs]);
   function handleToggleFavoriteTemplate(id: string) {
-    setTemplatePrefs((current) => {
-      const next = toggleFavoriteTemplate(current, id);
-      saveTemplatePreferences(next);
-      return next;
-    });
+    setTemplatePrefs(current => toggleFavoriteTemplate(current, id));
   }
   const frameScroll = useRef(0);
   const [linkedMargins, setLinkedMargins] = useState(false);
@@ -449,19 +447,14 @@ function App() {
     // Persist the baseline and edits as one snapshot before changing the UI.
     localStorage.setItem(templatesKey,serializeUserTemplates(result.templates,catalog,result.overrideBases,persistedDefault,references));
     templateReferences.current=references;
-    defaultTemplateRef.current=nextDefault;templatesRef.current=mergeTemplatesWithSources([...result.templates, ...curatedList], templateSources.sources);
+    defaultTemplateRef.current=nextDefault;templatesRef.current=mergeTemplatesWithSources(result.templates, templateSources.sources);
     setTemplates(result.templates);setOfficialCatalog(catalog);setOverrideBases(result.overrideBases);
     if(nextDefault!==defaultTemplateId)setDefaultTemplateId(nextDefault);
     if(Object.keys(result.idMap).length) {
       restoredSession.current=migrateSessionTemplateReferences(restoredSession.current,references);
       setTemplateByPhoto(current=>Object.fromEntries(Object.entries(current).map(([id,template])=>[id,result.idMap[template]??template])));
       history.updateEntries(entry => { for(const [id,template] of Object.entries(entry.templates)) if(template && result.idMap[template])entry.templates[id]=result.idMap[template]; });
-      setTemplatePrefs((current) => {
-        const remap = (list: string[]) => [...new Set(list.map((id) => result.idMap[id] ?? id))];
-        const next = { ...current, favorites: remap(current.favorites), recent: remap(current.recent) };
-        saveTemplatePreferences(next);
-        return next;
-      });
+      setTemplatePrefs(current => remapTemplatePreferences(current, result.idMap));
     }
   }
 
@@ -1293,11 +1286,7 @@ function App() {
       return next;
     });
     setTemplateByPhoto((current) => ({ ...current, ...Object.fromEntries(targetIds.map((id) => [id, template.id])) }));
-    setTemplatePrefs((current) => {
-      const next = recordRecentTemplate(current, template.id);
-      if (next !== current) saveTemplatePreferences(next);
-      return next;
-    });
+    setTemplatePrefs(current => recordRecentTemplate(current, template.id));
     setMessage(`已应用“${template.name}”到 ${targetIds.length} 张照片`);
   }
 
@@ -1317,11 +1306,7 @@ function App() {
     currentDocument.current = nextDoc;
     setSelectedLayerIds([]);
     setDocuments((current) => ({ ...current, [activeId]: nextDoc }));
-    setTemplatePrefs((current) => {
-      const next = recordRecentTemplate(current, template.id);
-      if (next !== current) saveTemplatePreferences(next);
-      return next;
-    });
+    setTemplatePrefs(current => recordRecentTemplate(current, template.id));
     setMessage(`已仅套用“${template.name}”的${mode === "frame" ? "相框与留白" : "水印与图形排版"} · 可撤销`);
   }
 
@@ -1419,11 +1404,7 @@ function App() {
   function updateCurrentTemplate() {
     if (!activePhoto || !activeDocument) return;
     if (activeTemplateRecord?.sourceId) {
-      setMessage(
-        activeTemplateRecord.sourceId === CURATED_SOURCE_ID
-          ? "内置精选模板为只读，请使用「另存为模板」保存你的修改"
-          : "外部源模板为只读，请使用「另存为模板」保存你的修改",
-      );
+      setMessage("外部源模板为只读，请使用「另存为模板」保存你的修改");
       return;
     }
     const orientation = photoOrientation(activePhoto);
@@ -1520,12 +1501,7 @@ function App() {
         promoted.push(copy);
       }
       setTemplates((current) => [...current, ...promoted]);
-      setTemplatePrefs((current) => {
-        const remap = (list: string[]) => [...new Set(list.map((item) => promotedMap[item] ?? item))];
-        const next = { ...current, favorites: remap(current.favorites), recent: remap(current.recent) };
-        saveTemplatePreferences(next);
-        return next;
-      });
+      setTemplatePrefs(current => remapTemplatePreferences(current, promotedMap));
     }
     if (promotedMap[defaultTemplateRef.current]) {
       setDefaultTemplateId(promotedMap[defaultTemplateRef.current]);
@@ -1538,12 +1514,8 @@ function App() {
   function deleteTemplate(id: string) {
     const remainingLocal = localTemplatesRef.current.filter((template) => template.id !== id);
     setTemplates(remainingLocal);
-    const allRemaining = [...remainingLocal, ...curatedList, ...templateSources.syncedTemplates];
-    setTemplatePrefs((prefs) => {
-      const pruned = pruneTemplatePreferences(prefs, allRemaining);
-      if (pruned !== prefs) saveTemplatePreferences(pruned);
-      return pruned;
-    });
+    const allRemaining = [...remainingLocal, ...templateSources.syncedTemplates];
+    setTemplatePrefs(prefs => pruneTemplatePreferences(prefs, allRemaining));
     if (defaultTemplateId === id) setDefaultTemplateId(builtInDefaultTemplateId(officialCatalog));
     setTemplateByPhoto((current) => Object.fromEntries(Object.entries(current).filter(([, templateId]) => templateId !== id)));
     setMessage("已删除模板，已套用到照片的内容保持不变");
@@ -1558,7 +1530,9 @@ function App() {
   }
 
   function restoreTemplates(decisions: ImportDecision[], backupDefaultId: string, restoreDefault: boolean) {
-    const result = importTemplates(templates, decisions, new Set(curatedList.map((item) => item.id)));
+    // A shared template may still have the ID of a mounted, read-only source.
+    const sourceIds = new Set(templateSources.syncedTemplates.map(template => template.id));
+    const result = importTemplates(templates, decisions, sourceIds);
     setTemplates(result.templates);
     if (restoreDefault && result.idMap[backupDefaultId]) setDefaultTemplateId(result.idMap[backupDefaultId]);
     setMessage(`已导入 ${result.imported} 个模板`);
@@ -2753,7 +2727,7 @@ function App() {
           void importNativePhotos(importSummary.failures.map(entry => entry.path), true);
         } : undefined} />}
       <Suspense fallback={<div className="modal-backdrop" role="status">正在载入工具…</div>}>
-      {showTemplateManager && <TemplateManager templates={allTemplates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} sources={templateSources} onRemoveSource={removeCustomSource} defaultTemplateId={defaultTemplateId} activeTemplateId={activeTemplate} selectedPhotoCount={selectedCount > 1 || !checkedSet.has(activeId) ? selectedCount : 0} photo={activePhoto} preferences={templatePrefs} onPreferencesChange={updateTemplatePrefs} onToggleFavorite={handleToggleFavoriteTemplate} onApply={template => applyTemplate(template, [activeId])} onApplyPartial={applyTemplatePartial} onBatch={template => { commitTransaction(); setPendingTemplate(template); }} onSetDefault={setDefaultTemplateId} onUpdateMeta={updateTemplateMeta} onDeriveOrientation={deriveTemplateOrientation} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
+      {showTemplateManager && <TemplateManager templates={allTemplates} officialCatalog={officialCatalog} overrideBases={overrideBases} updates={templateUpdates} sources={templateSources} onRemoveSource={removeCustomSource} defaultTemplateId={defaultTemplateId} activeTemplateId={activeTemplate} selectedPhotoCount={selectedCount > 1 || !checkedSet.has(activeId) ? selectedCount : 0} photo={activePhoto} preferences={templatePrefs} onPreferencesChange={setTemplatePrefs} onToggleFavorite={handleToggleFavoriteTemplate} onApply={template => applyTemplate(template, [activeId])} onApplyPartial={applyTemplatePartial} onBatch={template => { commitTransaction(); setPendingTemplate(template); }} onSetDefault={setDefaultTemplateId} onUpdateMeta={updateTemplateMeta} onDeriveOrientation={deriveTemplateOrientation} onClose={() => setShowTemplateManager(false)} onRename={renameTemplate} onDuplicate={duplicateTemplate} onDelete={deleteTemplate} onReset={resetTemplate} onImport={restoreTemplates} />}
       {showContactSheet&&<ContactSheetDialog initial={collageDraft.current} onKeep={value=>{collageDraft.current=value;}}
         library={collageLibrary} onLibrary={setCollageLibrary} flush={collageFlush} onExportDrafts={exportCollages}
         saving={snapshotSaving} saveError={storageErrors.session}

@@ -15,6 +15,13 @@ import {serializeTemplateBackup} from '../src/template-library.ts';
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const latest=parseTemplateIndex(read('../template-feed/index.json'));
 const pack=JSON.parse(read(`../template-feed/releases/${latest.version}/official-templates.json`));
+test('the official authoring source reproduces the current signed release without a private key',()=>{
+  const source = parseOfficialCatalog(read('../templates/official.json'));
+  const prepared = prepareOfficialCatalog(source.templates, source.defaultTemplateId, latest.version, latest.revision);
+  const payload = JSON.stringify(prepared, null, 2) + '\n';
+  assert.equal(createHash('sha256').update(payload).digest('hex'), latest.sha256,
+    'templates/official.json 与当前发布目录不同，请核对源文件并生成新的模板版本');
+});
 test('publishing a personal backup removes embedded photos and all unknown private fields',()=>{
   const {catalog}=unpackOfficialTemplates(pack);
   const source=structuredClone(catalog.templates);
@@ -31,8 +38,8 @@ test('latest published offline package matches the signed feed index and uses of
   const key=createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(officialTemplateConfig.publicKey,'base64')]),type:'spki',format:'der'});
   assert.equal(verify(null,Buffer.from(pack.index),key,Buffer.from(pack.signature,'base64')),true);
   assert.equal(verify(null,Buffer.from(pack.index+' '),key,Buffer.from(pack.signature,'base64')),false);
-  assert.equal(catalog.templates.length,5);
-  assert.ok(catalog.templates.every(t=>t.builtIn && t.cover==='/demo.jpg' && Object.values(t.layouts).every(doc=>doc.distributions.length)));
+  assert.equal(catalog.templates.length,index.templateCount);
+  assert.ok(catalog.templates.every(t=>t.builtIn && !t.sourceId && t.cover==='/demo.jpg' && t.layouts.landscape && t.layouts.portrait));
 });
 test('remote feed rejects traversal, oversized payloads, external pictures, local photo covers and imported fonts',()=>{
   const index=JSON.parse(pack.index);
@@ -112,7 +119,8 @@ test('CLI keygen and publish-custom generate signed multi-pack CDN output with C
     const sigText=readFileSync(join(outDir,'index.sig'),'utf8').trim();
     const manifest=JSON.parse(indexText);
     assert.equal(manifest.schemaVersion,2);
-    assert.equal(manifest.templateCount,5);
+    assert.equal(manifest.minAppVersion,'0.6.0-beta.3');
+    assert.equal(manifest.templateCount,JSON.parse(read('../src/data/builtin-templates.json')).templates.length);
     assert.ok(Array.isArray(manifest.packs) && manifest.packs.length>=2);
     const key=createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(pubB64,'base64')]),type:'spki',format:'der'});
     assert.equal(verify(null,Buffer.from(indexText),key,Buffer.from(sigText,'base64')),true);
@@ -123,6 +131,12 @@ test('CLI keygen and publish-custom generate signed multi-pack CDN output with C
     }
     const headers=readFileSync(join(outDir,'_headers'),'utf8');
     assert.ok(headers.includes('Cache-Control: no-cache') && headers.includes('immutable'));
+    const publish = [new URL('./template-feed.mjs',import.meta.url).pathname, 'publish-custom',
+      '--source','templates/official.json', '--output',join(dir,'single')];
+    execFileSync(process.execPath, publish);
+    assert.equal(JSON.parse(readFileSync(join(dir,'single','index.json'),'utf8')).minAppVersion,'0.6.0-beta.3');
+    assert.throws(() => execFileSync(process.execPath, [...publish, '--min-app-version','0.6.0-beta.2'],
+      {stdio:'pipe'}), /require --min-app-version 0.6.0-beta.3/);
   } finally {
     rmSync(dir,{recursive:true,force:true});
   }

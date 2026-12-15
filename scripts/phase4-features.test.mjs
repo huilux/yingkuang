@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { curatedTemplates } from '../src/curated-templates.ts';
-import { CURATED_SOURCE_ID, mergeTemplatesWithSources, sourceDisplayName } from '../src/template-sources.ts';
-import { isValidEditorDocument, parseBuiltInCatalog } from '../src/builtin-template-catalog.ts';
+import { mergeTemplatesWithSources, sourceDisplayName } from '../src/template-sources.ts';
+import { isValidEditorDocument } from '../src/builtin-template-catalog.ts';
 import { applyTemplateMode, deriveOppositeOrientationLayout } from '../src/template-layout.ts';
 import { adaptiveFrameSwatches } from '../src/photo-colors.ts';
+import bundledPackage from '../src/data/bundled-template-package.json' with {type:'json'};
 import { prepareOfficialCatalog } from '../src/official-templates.ts';
 import { builtInTemplates, calculateGeometry, layerPosition, resolveLayerText } from '../src/editor-model.ts';
 import { isDistributionSeparator, resolveDocumentLayout } from '../src/document-layout.ts';
 import { graphicLayerDimensions, isGraphicSource } from '../src/layer-graphics.ts';
-import { filterAndSortTemplates } from '../src/template-organization.ts';
+import { effectiveTemplateCategory, filterAndSortTemplates } from '../src/template-organization.ts';
 import { contactSheetDocument } from '../src/contact-sheet.ts';
 import { originalPreviewDocument } from '../src/result-preview-model.ts';
 import { importTemplates } from '../src/template-library.ts';
@@ -37,15 +36,15 @@ const samplePhoto = {
   },
 };
 
-test('curated gallery pack ships 24 dual-orientation templates across all 6 core styles with zero audit errors or warnings', () => {
-  const list = curatedTemplates();
-  assert.equal(list.length, 24);
-  assert.equal(new Set(list.map((t) => t.id)).size, 24);
+test('official catalog ships dual-orientation templates across all 6 core styles with zero audit errors or warnings', () => {
+  const list = builtInTemplates();
+  assert.equal(list.length, JSON.parse(bundledPackage.index).templateCount);
+  assert.equal(new Set(list.map((t) => t.id)).size, list.length);
   const byCategory = new Map();
   for (const tpl of list) {
-    assert.equal(tpl.builtIn, false);
-    assert.equal(tpl.sourceId, CURATED_SOURCE_ID);
-    assert.equal(sourceDisplayName(tpl), '精选扩展库');
+    assert.equal(tpl.builtIn, true);
+    assert.equal(tpl.sourceId, undefined);
+    assert.equal(sourceDisplayName(tpl), '官方模板');
     assert.ok(tpl.layouts.landscape && tpl.layouts.portrait, `${tpl.id} must include both landscape and portrait`);
     // Multi-parameter EXIF bars must be individual native layers rather than combined smart-text templates.
     for (const layout of [tpl.layouts.landscape, tpl.layouts.portrait]) {
@@ -56,22 +55,58 @@ test('curated gallery pack ships 24 dual-orientation templates across all 6 core
         }
       }
     }
-    byCategory.set(tpl.category, (byCategory.get(tpl.category) ?? 0) + 1);
+    const category = effectiveTemplateCategory(tpl);
+    byCategory.set(category, (byCategory.get(category) ?? 0) + 1);
     const report = auditTemplate(tpl);
     assert.deepEqual(report.errors, [], `Errors in ${tpl.id}: ${report.errors.join('; ')}`);
     assert.deepEqual(report.warnings, [], `Warnings in ${tpl.id}: ${report.warnings.join('; ')}`);
   }
-  for (const cat of ['minimal', 'film', 'editorial', 'blur', 'dark', 'social']) {
-    assert.equal(byCategory.get(cat), 4, `Expected 4 curated templates in ${cat}`);
+  for (const category of ['minimal', 'film', 'editorial', 'blur', 'dark', 'social']) {
+    assert.ok(byCategory.has(category), `Missing category: ${category}`);
+    assert.equal(filterAndSortTemplates(list, {category}).length, byCategory.get(category));
   }
-  const filtered = filterAndSortTemplates([...builtInTemplates(), ...list], { scope: 'curated' });
-  assert.equal(filtered.length, 24);
+  assert.equal(filterAndSortTemplates(list, { scope: 'official' }).length, list.length);
+  const recommended = filterAndSortTemplates(list, { scope: 'official', query: '精选' });
+  assert.ok(recommended.length > 0);
+  assert.deepEqual(recommended, list.filter(t => t.tags?.includes("精选")));
+  assert.ok(recommended.every(template => template.tags.includes('精选')));
+});
+
+test('LUMIX layouts follow the photo and leave no branding or labels on a blank photo', () => {
+  const list = builtInTemplates();
+  const lab = filterAndSortTemplates(list, { query: 'LUMIX Lab' });
+  assert.equal(lab.length, 4);
+  for (const query of ['松下', 'lumixlab']) {
+    assert.deepEqual(filterAndSortTemplates(list, { query }), lab);
+  }
+  const photo = { ...samplePhoto, metadata: { make: 'Panasonic', model: 'DC-S5M2', camera: 'Panasonic DC-S5M2' } };
+  for (const template of lab) {
+    for (const doc of Object.values(template.layouts)) {
+      assert.deepEqual(doc.layers.map(l => resolveLayerText(l, { ...samplePhoto, metadata: {} })).filter(Boolean), []);
+      const labels = doc.layers.map(l => resolveLayerText(l, photo));
+      assert.ok(labels.some(label => label.includes('LUMIX')));
+      assert.ok(labels.some(label => label.includes('DC-S5M2')));
+      assert.ok(!labels.some(label => label.includes('Panasonic')));
+      // A square photo is the narrowest case in short-edge units for both layouts.
+      const row = doc.distributions.find(rule => rule.layerIds.includes('iso'));
+      const maximumWidth = row.layerIds.reduce((sum, id) =>
+        sum + doc.layers.find(layer => layer.id === id).textOptions.maxWidth * 10, 0);
+      assert.ok(row.range.ratio * 1000 - maximumWidth >= 5 * (row.layerIds.length - 1));
+      const brand = doc.layers.find(l => l.id === 'brand');
+      if (template.id === 'curated-lab-soft') continue;
+      assert.ok(brand);
+      assert.equal(resolveLayerText(brand, photo), 'LUMIX');
+      assert.equal(resolveLayerText(brand, samplePhoto), 'FUJIFILM');
+      assert.equal(resolveLayerText(brand, { ...photo, overrides: { make: 'Studio' } }), 'STUDIO');
+      assert.equal(resolveLayerText(brand, { ...photo, metadata: { make: 'Panasonic' } }), 'PANASONIC');
+    }
+  }
 });
 
 test('applyTemplateMode supports frame-only and layers-only partial application cleanly', () => {
-  const curated = curatedTemplates();
-  const darkGold = curated.find((t) => t.id === 'curated-dark-obsidian-gold');
-  const pantone = curated.find((t) => t.id === 'curated-editorial-pantone-card');
+  const official = builtInTemplates();
+  const darkGold = official.find((t) => t.id === 'curated-dark-obsidian-gold');
+  const pantone = official.find((t) => t.id === 'curated-editorial-pantone-card');
   const current = structuredClone(builtInTemplates().find((t) => t.id === 'blur-bottom').layouts.landscape);
   assert.equal(current.regions.bottom.enabled, false);
 
@@ -100,7 +135,7 @@ test('applyTemplateMode supports frame-only and layers-only partial application 
 });
 
 test('deriveOppositeOrientationLayout scales wide shapes, palette strips, and text widths safely', () => {
-  const splitRule = curatedTemplates().find((t) => t.id === 'curated-minimal-split-rule');
+  const splitRule = builtInTemplates().find((t) => t.id === 'curated-minimal-split-rule');
   const derivedPortrait = deriveOppositeOrientationLayout(splitRule.layouts.landscape, 'portrait');
   assert.equal(isValidEditorDocument(derivedPortrait), true);
   const line = derivedPortrait.layers.find((l) => l.id === 'hairline');
@@ -119,7 +154,7 @@ test('deriveOppositeOrientationLayout scales wide shapes, palette strips, and te
 });
 
 test('contactSheetDocument and originalPreviewDocument strip photo inner borders', () => {
-  const bordered = structuredClone(curatedTemplates().find((t) => t.id === 'curated-dark-obsidian-gold').layouts.landscape);
+  const bordered = structuredClone(builtInTemplates().find((t) => t.id === 'curated-dark-obsidian-gold').layouts.landscape);
   assert.equal(bordered.frame.photoBorderWidth, 2);
   const sheetDoc = contactSheetDocument(bordered, false);
   assert.equal(sheetDoc.frame.photoBorderWidth, undefined);
@@ -129,29 +164,14 @@ test('contactSheetDocument and originalPreviewDocument strip photo inner borders
   assert.equal(origDoc.frame.photoBorderColor, undefined);
 });
 
-test('re-importing a curated template avoids ID collisions and mergeTemplatesWithSources deduplicates', () => {
-  const curated = curatedTemplates();
-  const sample = structuredClone(curated[0]);
-  const reserved = new Set(curated.map((t) => t.id));
-  const imported = importTemplates(builtInTemplates(), [{ template: sample, choice: 'copy' }], reserved);
+test('re-importing an official template avoids ID collisions and mergeTemplatesWithSources deduplicates', () => {
+  const official = builtInTemplates();
+  const sample = official.find(t => t.id === 'curated-minimal-classic-bar');
+  const imported = importTemplates(official, [{ template: sample, choice: 'copy' }]);
   const copy = imported.templates.at(-1);
   assert.notEqual(copy.id, sample.id);
-  const merged = mergeTemplatesWithSources([...imported.templates, ...curated, curated[0]], []);
+  const merged = mergeTemplatesWithSources([...imported.templates, sample], []);
   assert.equal(new Set(merged.map((t) => t.id)).size, merged.length);
-});
-
-test('upgraded official v4 template draft passes schema and strict audit with zero issues', () => {
-  const raw = JSON.parse(readFileSync(new URL('../templates/official-v4-draft.json', import.meta.url), 'utf8'));
-  const catalog = parseBuiltInCatalog(raw);
-  assert.equal(catalog.templates.length, 5);
-  assert.equal(catalog.defaultTemplateId, 'wide-float');
-  for (const tpl of catalog.templates) {
-    assert.ok(tpl.layouts.landscape.distributions?.length >= 1);
-    assert.ok(tpl.layouts.portrait.distributions?.length >= 1);
-    const report = auditTemplate(tpl);
-    assert.deepEqual(report.errors, [], `${tpl.id} errors: ${report.errors.join('; ')}`);
-    assert.deepEqual(report.warnings, [], `${tpl.id} warnings: ${report.warnings.join('; ')}`);
-  }
 });
 
 test('adaptiveFrameSwatches derives 4 valid harmonized museum/Morandi matte colors', () => {
@@ -169,7 +189,7 @@ test('adaptiveFrameSwatches derives 4 valid harmonized museum/Morandi matte colo
 });
 
 test('prepareOfficialCatalog preserves Phase 3 frame borders, typography, and graphic layers', () => {
-  const sample = structuredClone(curatedTemplates().find((t) => t.id === 'curated-blur-cinema-palette'));
+  const sample = structuredClone(builtInTemplates().find((t) => t.id === 'curated-blur-cinema-palette'));
   const catalog = prepareOfficialCatalog([sample], sample.id, '2026.12.1', 4);
   const out = catalog.templates[0].layouts.landscape;
   assert.equal(out.frame.photoBorderWidth, 1.5);
@@ -179,7 +199,7 @@ test('prepareOfficialCatalog preserves Phase 3 frame borders, typography, and gr
 });
 
 test('resolveDocumentLayout prunes redundant distribution separators on partial or empty EXIF and stays idempotent', () => {
-  const classic = curatedTemplates().find((t) => t.id === 'curated-minimal-classic-bar').layouts.landscape;
+  const classic = builtInTemplates().find((t) => t.id === 'curated-minimal-classic-bar').layouts.landscape;
   const measure = (layer, text) =>
     isGraphicSource(layer.source)
       ? graphicLayerDimensions(layer)
@@ -214,7 +234,7 @@ test('resolveDocumentLayout prunes redundant distribution separators on partial 
   assert.deepEqual(visibleRowTexts({}), []);
 });
 
-test('curated templates restore dot separators cleanly and maintain strict multi-aspect alignment', () => {
+test('official templates restore dot separators cleanly and maintain strict multi-aspect alignment', () => {
   const measure = (layer, text) =>
     isGraphicSource(layer.source)
       ? graphicLayerDimensions(layer)
@@ -227,14 +247,20 @@ test('curated templates restore dot separators cleanly and maintain strict multi
     return { left: pos.x - dims.width / 2, right: pos.x + dims.width / 2, cx: pos.x };
   };
 
-  const list = curatedTemplates();
-  // At least 22 of 24 curated templates have inline dot separator layers inside EXIF groups
+  const list = builtInTemplates();
+  // Date-only, uncaptioned and spaced rows intentionally omit the separators.
   const withDots = list.filter((t) =>
     t.layouts.landscape.layers.some((l) => isDistributionSeparator(l) && l.customValue === '·'),
   );
-  assert.equal(withDots.length, 22);
+  assert.ok(withDots.some(t => t.id === 'curated-minimal-classic-bar'));
+  for (const template of withDots) {
+    const doc = template.layouts.landscape;
+    for (const dot of doc.layers.filter(isDistributionSeparator)) {
+      assert.ok(doc.distributions.some(rule => rule.layerIds.includes(dot.id)), template.id);
+    }
+  }
 
-  // Zero leaked separator dots on empty EXIF across all 24 templates (landscape & portrait)
+  // Zero leaked separator dots on empty EXIF in both orientations.
   const emptyPhoto = { ...samplePhoto, metadata: {} };
   for (const tpl of list) {
     for (const orient of ['landscape', 'portrait']) {

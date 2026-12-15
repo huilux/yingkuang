@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'templates/official.json'
       - 'template-feed/**'
       - 'scripts/template-feed.mjs'
       - 'src/official-templates.ts'
@@ -12,6 +13,7 @@ on:
       - '.github/workflows/templates.yml'
   pull_request:
     paths:
+      - 'templates/official.json'
       - 'template-feed/**'
       - 'scripts/template-feed.mjs'
       - 'src/official-templates.ts'
@@ -43,6 +45,10 @@ jobs:
           package-manager-cache: false
       - name: Verify current and historical template signatures
         run: node scripts/template-feed.mjs check
+      - name: Check official layouts and reproduce the release from source
+        run: |
+          node scripts/template-audit.mjs --strict
+          node --test scripts/template-feed.test.mjs
       - name: Reject changes to previously published versions
         if: github.event_name != 'workflow_dispatch'
         env:

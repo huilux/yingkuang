@@ -10,6 +10,13 @@ const legacyTemplatesKey = "yingkuang-templates-v1";
 export const defaultTemplateKey = "yingkuang-default-template-v1";
 const backupFormat = "yingkuang-template-backup";
 const backupVersion = 1;
+export const maxTemplateBackupBytes = 32 * 1024 * 1024;
+
+function checkBackupSize(source: string) {
+  if (new TextEncoder().encode(source).byteLength > maxTemplateBackupBytes) {
+    throw new Error("模板备份文件超过 32 MB");
+  }
+}
 
 export type TemplateBackup = {
   format: typeof backupFormat;
@@ -242,15 +249,18 @@ export function serializeTemplateBackup(templates: TemplateRecord[], defaultTemp
     defaultTemplateId,
     templates,
   };
-  return JSON.stringify(backup, null, 2);
+  const source = JSON.stringify(backup, null, 2);
+  checkBackupSize(source);
+  return source;
 }
 
-export function parseTemplateBackup(source: string): TemplateBackup {
+export function parseTemplateBackup(source: string, maxTemplates = Infinity): TemplateBackup {
+  checkBackupSize(source);
   let value: unknown;
   try { value = JSON.parse(source); } catch { throw new Error("备份文件不是有效的 JSON"); }
   if (!record(value) || value.format !== backupFormat || value.version !== backupVersion ||
       !Array.isArray(value.templates) || !text(value.defaultTemplateId, 100) ||
-      !text(value.exportedAt, 100) || value.templates.length > 500) {
+      !text(value.exportedAt, 100) || value.templates.length > maxTemplates) {
     throw new Error("文件不是受支持的映框模板备份");
   }
   const invalidIndex = value.templates.findIndex(template => !isValidTemplate(template));

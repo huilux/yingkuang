@@ -113,6 +113,18 @@ test('backup round trip preserves layouts and selected default', () => {
   assert.equal(backup.templates.length, builtIns.length + 1);
 });
 
+test('a local backup remains readable when the bundled catalog takes the total past 500', () => {
+  const personal = Array.from({ length: 466 }, (_, i) => ({
+    ...custom, id: `personal-${i}`, name: `个人模板 ${i}`, layouts: { landscape: custom.layouts.landscape },
+  }));
+  const templates = [...builtIns, ...personal];
+  const source = serializeTemplateBackup(templates, personal.at(-1).id);
+  const restored = parseTemplateBackup(source);
+  assert.equal(restored.templates.length, templates.length);
+  assert.equal(restored.defaultTemplateId, personal.at(-1).id);
+  assert.throws(() => parseTemplateBackup(source, 500), /备份/);
+});
+
 test('malformed backup and unsupported watermark source are rejected', () => {
   assert.throws(() => parseTemplateBackup('{'), /JSON/);
   const backup = JSON.parse(serializeTemplateBackup([custom], custom.id));
@@ -294,6 +306,7 @@ test('template organization infers categories, filters by scope/query/tags/fonts
     description: '深灰背景，极简排版',
     tags: ['暗色', '展览'],
   };
+  delete customDark.category;
   customDark.layouts.landscape.frame.type = 'solid';
   customDark.layouts.landscape.frame.color = '#181818';
   assert.equal(effectiveTemplateCategory(customDark), 'dark');
@@ -318,6 +331,10 @@ test('template organization infers categories, filters by scope/query/tags/fonts
   );
   assert.deepEqual(
     filterAndSortTemplates(list, { category: 'dark' }).map((t) => t.id),
+    [...builtIns.filter(t => t.category === 'dark').map(t => t.id), customDark.id],
+  );
+  assert.deepEqual(
+    filterAndSortTemplates(list, { category: 'dark', scope: 'personal' }).map((t) => t.id),
     [customDark.id],
   );
 });
@@ -338,9 +355,11 @@ test('importTemplates strips sourceId so imported templates stay editable local 
     name: '外部胶片框',
     sourceId: 'cdn',
   };
-  const imported = importTemplates(builtIns, [{ template: fromExternal, choice: 'copy' }]);
+  const imported = importTemplates(builtIns, [{ template: fromExternal, choice: 'copy' }], new Set([fromExternal.id]));
   const saved = imported.templates.find((item) => item.name === '外部胶片框');
   assert.ok(saved);
+  assert.notEqual(saved.id, fromExternal.id);
+  assert.equal(imported.idMap[fromExternal.id], saved.id);
   assert.equal(saved.sourceId, undefined);
   assert.equal(saved.builtIn, false);
 });

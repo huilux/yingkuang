@@ -22,11 +22,11 @@ import {
   filterAndSortTemplates,
   templateCategories,
 } from "../template-organization";
-import { CURATED_SOURCE_ID, sourceDisplayName, type SourceState } from "../template-sources";
+import { sourceDisplayName, type SourceState } from "../template-sources";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "../types";
 
 export type TemplateView = {
-  source: "all" | "favorites" | "builtin" | "curated" | "personal" | `source:${string}`;
+  source: "all" | "favorites" | "builtin" | "personal" | `source:${string}`;
   rows: boolean;
 };
 type TemplateProps = {
@@ -167,11 +167,9 @@ function TemplateMenu(props: TemplateProps) {
             props.onUpdate();
           }}
           title={
-            active?.sourceId === CURATED_SOURCE_ID
-              ? "内置精选模板为只读，请另存为我的模板"
-              : active?.sourceId
-                ? "外部源模板为只读，请另存为我的模板"
-                : "只更新当前方向，不改动其他照片"
+            active?.sourceId
+              ? "外部源模板为只读，请另存为我的模板"
+              : "只更新当前方向，不改动其他照片"
           }
         >
           <FloppyDisk />
@@ -255,12 +253,9 @@ function navigateTemplates(event: KeyboardEvent<HTMLDivElement>) {
 
 // Shipped names use a subtitle for the variant. Keep user-defined names intact.
 function TemplateGridLabel({ template }: { template: TemplateRecord }) {
-  const parts =
-    template.sourceId === CURATED_SOURCE_ID
-      ? template.name.match(/^(.+?)( · )(.+)$/)
-      : template.builtIn
-        ? template.name.match(/^(.+-.+)(-)(.+)$/)
-        : null;
+  const parts = template.builtIn
+    ? template.name.match(/^(.+?)( · )(.+)$/) ?? template.name.match(/^(.+-.+)(-)(.+)$/)
+    : null;
   return (
     <>
       <strong>{parts?.[1] ?? template.name}</strong>
@@ -360,7 +355,6 @@ export function TemplateBrowser(props: TemplateProps) {
             <option value="all">全部模板</option>
             <option value="favorites">我的收藏</option>
             <option value="builtin">官方模板</option>
-            <option value="curated">精选扩展库</option>
             <option value="personal">我的模板</option>
             {sourceList
               .filter((item) => item.config.enabled)

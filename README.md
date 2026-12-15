@@ -44,7 +44,7 @@ Windows 测试包尚未使用可信证书签名，缺少 WebView2 时需联网�
 
 ## 隐私与模板
 
-照片无需上传。内置模板和六款字体可离线使用，也能导入本地 TTF / OTF 字体。手动检查或下载官方模板时才会访问模板站点，也可以[下载离线模板包](https://huilux.github.io/yingkuang/)。
+照片无需上传。当前源码随应用提供 35 款官方模板和 9 款离线字体，也能导入本地 TTF / OTF 字体。搜索「精选」即可查看推荐款。官方模板可在应用内独立更新，也可[下载离线模板包](https://huilux.github.io/yingkuang/)。详见[模板与备份](docs/user-guide.md#模板与备份)。
 
 分享成品前，请分别检查 EXIF、GPS 选项和画面上可见的文字。普通项目引用本机原片路径。便携项目包含原片副本，完整模板备份可能带有私人照片封面。
 
@@ -59,7 +59,7 @@ npm run tauri dev
 
 应用使用 React、TypeScript、Konva 和 Tauri 2 / Rust。`npm run dev` 只启动浏览器工作区，原生文件操作和正式导出需要桌面版。
 
-[架构说明](docs/architecture.md) · [界面规范](docs/design-system.md) · [构建与发布](docs/release.md) · [安全反馈](SECURITY.md)
+[架构说明](docs/architecture.md) · [界面规范](docs/design-system.md) · [模板维护](docs/template-management.md) · [模板创作](docs/template-authoring.md) · [构建与发布](docs/release.md) · [安全反馈](SECURITY.md)
 
 ## 许可与样片
 

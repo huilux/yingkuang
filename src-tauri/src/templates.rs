@@ -539,11 +539,12 @@ pub(crate) fn read_limited(path: &Path, max: usize) -> Result<String, String> {
     }
     String::from_utf8(data).map_err(|_| "模板文件不是 UTF-8".into())
 }
-fn read_package(path: &Path) -> Result<OfficialPackage, String> {
+fn read_package(path: &Path) -> Result<Option<OfficialPackage>, String> {
     let pack = serde_json::from_str(&read_limited(path, MAX_PACKAGE)?)
         .map_err(|_| "本机官方模板缓存损坏")?;
-    verify_package(&pack)?;
-    Ok(pack)
+    // An older installation may have cached a catalog with fewer templates.
+    let revision = verify_package(&pack)?.revision;
+    Ok((revision >= config().bundled_revision).then_some(pack))
 }
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("模板缓存目录无效")?;
@@ -561,9 +562,11 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 fn status(directory: &Path) -> CacheStatus {
     let current = directory.join("current.json");
-    let previous = read_package(&directory.join("previous.json")).ok();
+    let previous = read_package(&directory.join("previous.json"))
+        .ok()
+        .flatten();
     match read_package(&current) {
-        Ok(pack) => CacheStatus {
+        Ok(Some(pack)) => CacheStatus {
             previous_version: previous
                 .filter(|p| p.index != pack.index)
                 .and_then(|p| verify_package(&p).ok().map(|m| m.version)),
@@ -575,7 +578,7 @@ fn status(directory: &Path) -> CacheStatus {
             previous_version: None,
             issue: Some(format!("{error}；继续使用可用的离线模板")),
         },
-        Err(_) => CacheStatus {
+        Ok(None) | Err(_) => CacheStatus {
             current: previous,
             previous_version: None,
             issue: None,
@@ -780,7 +783,8 @@ pub(crate) async fn rollback_official_templates(
     let path = directory(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = CACHE_LOCK.lock().map_err(|_| "模板缓存正忙")?;
-        let previous = read_package(&path.join("previous.json"))?;
+        let previous = read_package(&path.join("previous.json"))?
+            .ok_or("上一版模板早于软件内置版本，已保留当前模板")?;
         atomic_write(
             &path.join("current.json"),
             &serde_json::to_vec(&previous).map_err(|_| "模板回退失败")?,
@@ -812,6 +816,14 @@ mod tests {
             .expect("Tauri blocking worker completed");
         });
     }
+    fn published_catalog() -> (Value, usize) {
+        let pack = published();
+        let index: Manifest = serde_json::from_str(&pack.index).unwrap();
+        (
+            serde_json::from_str(&pack.catalog).unwrap(),
+            index.template_count,
+        )
+    }
     fn published() -> OfficialPackage {
         serde_json::from_str(include_str!("../../src/data/bundled-template-package.json")).unwrap()
     }
@@ -842,7 +854,20 @@ mod tests {
     #[test]
     fn actual_published_package_has_valid_signature_hash_fonts_and_documents() {
         let value = verify_package(&published()).unwrap();
-        assert_eq!(value.template_count, 5);
+        let bundled = include_str!("../../src/data/builtin-templates.json");
+        validate_catalog(bundled, value.template_count).unwrap();
+    }
+    #[test]
+    fn older_signed_cache_cannot_replace_the_bundled_catalog_or_become_a_rollback() {
+        let temp = tempfile::tempdir().unwrap();
+        let old = include_bytes!("../../template-feed/releases/2026.10.3/official-templates.json");
+        for file in ["current.json", "previous.json"] {
+            fs::write(temp.path().join(file), old).unwrap();
+        }
+        let initial = status(temp.path());
+        assert!(initial.current.is_none() && initial.issue.is_none());
+        let updated = install(temp.path(), published()).unwrap();
+        assert!(updated.current.is_some() && updated.previous_version.is_none());
     }
     #[test]
     fn tampering_and_unsupported_payloads_do_not_replace_existing_cache() {
@@ -881,8 +906,7 @@ mod tests {
     }
     #[test]
     fn distribution_ranges_validate_ratios_references_and_two_members() {
-        let pack = published();
-        let mut catalog: Value = serde_json::from_str(&pack.catalog).unwrap();
+        let (mut catalog, count) = published_catalog();
         let document = &mut catalog["templates"][0]["layouts"]["landscape"];
         let members: Vec<Value> = document["layers"]
             .as_array()
@@ -894,7 +918,7 @@ mod tests {
         let range = serde_json::json!({"reference":"canvas","ratio":0.6,"anchor":0.5});
         document["distributions"] =
             serde_json::json!([{"axis":"x","layerIds":members,"range":range}]);
-        assert!(validate_catalog(&catalog.to_string(), 5).is_ok());
+        assert!(validate_catalog(&catalog.to_string(), count).is_ok());
         for invalid_range in [
             Value::Null,
             serde_json::json!({}),
@@ -906,18 +930,17 @@ mod tests {
             let mut invalid = catalog.clone();
             invalid["templates"][0]["layouts"]["landscape"]["distributions"][0]["range"] =
                 invalid_range;
-            assert!(validate_catalog(&invalid.to_string(), 5).is_err());
+            assert!(validate_catalog(&invalid.to_string(), count).is_err());
         }
         catalog["templates"][0]["layouts"]["landscape"]["distributions"][0]
             .as_object_mut()
             .unwrap()
             .remove("range");
-        assert!(validate_catalog(&catalog.to_string(), 5).is_err());
+        assert!(validate_catalog(&catalog.to_string(), count).is_err());
     }
     #[test]
     fn alignment_rules_validate_references_axes_and_members() {
-        let pack = published();
-        let mut catalog: Value = serde_json::from_str(&pack.catalog).unwrap();
+        let (mut catalog, count) = published_catalog();
         let document = &mut catalog["templates"][0]["layouts"]["landscape"];
         let members: Vec<Value> = document["layers"]
             .as_array()
@@ -928,7 +951,7 @@ mod tests {
             .collect();
         let rule = serde_json::json!({"action":"center-x","reference":"bottom","layerIds":members});
         document["alignments"] = serde_json::json!([rule.clone()]);
-        assert!(validate_catalog(&catalog.to_string(), 5).is_ok());
+        assert!(validate_catalog(&catalog.to_string(), count).is_ok());
         for (field, value) in [
             ("action", serde_json::json!("execute")),
             ("reference", serde_json::json!("missing")),
@@ -938,7 +961,7 @@ mod tests {
         ] {
             let mut invalid = catalog.clone();
             invalid["templates"][0]["layouts"]["landscape"]["alignments"][0][field] = value;
-            assert!(validate_catalog(&invalid.to_string(), 5).is_err());
+            assert!(validate_catalog(&invalid.to_string(), count).is_err());
         }
         for action in [
             "third-1",
@@ -956,15 +979,15 @@ mod tests {
             second["reference"] = serde_json::json!("left");
             catalog["templates"][0]["layouts"]["landscape"]["alignments"] =
                 serde_json::json!([rule, second]);
-            assert!(validate_catalog(&catalog.to_string(), 5).is_err());
+            assert!(validate_catalog(&catalog.to_string(), count).is_err());
             catalog["templates"][0]["layouts"]["landscape"]["alignments"][1]["reference"] =
                 serde_json::json!("bottom");
-            assert!(validate_catalog(&catalog.to_string(), 5).is_ok());
+            assert!(validate_catalog(&catalog.to_string(), count).is_ok());
         }
         for action in ["quarter-0", "quarter-4", "fifth-0", "fifth-5"] {
             catalog["templates"][0]["layouts"]["landscape"]["alignments"][1]["action"] =
                 serde_json::json!(action);
-            assert!(validate_catalog(&catalog.to_string(), 5).is_err());
+            assert!(validate_catalog(&catalog.to_string(), count).is_err());
         }
         for action in [
             "third-1",
@@ -980,15 +1003,14 @@ mod tests {
             catalog["templates"][0]["layouts"]["landscape"]["alignments"] =
                 serde_json::json!([{"action":action,"reference":"selection","layerIds":members}]);
             assert_eq!(
-                validate_catalog(&catalog.to_string(), 5).is_ok(),
+                validate_catalog(&catalog.to_string(), count).is_ok(),
                 action.starts_with("third-")
             );
         }
     }
     #[test]
     fn malformed_rules_external_covers_and_missing_fonts_are_rejected() {
-        let pack = published();
-        let catalog: Value = serde_json::from_str(&pack.catalog).unwrap();
+        let (catalog, count) = published_catalog();
         for (pointer, value) in [
             (
                 "/templates/0/cover",
@@ -1005,7 +1027,7 @@ mod tests {
         ] {
             let mut changed = catalog.clone();
             *changed.pointer_mut(pointer).unwrap() = value;
-            assert!(validate_catalog(&changed.to_string(), 5).is_err());
+            assert!(validate_catalog(&changed.to_string(), count).is_err());
         }
     }
 }

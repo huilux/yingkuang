@@ -11,8 +11,17 @@ export function isValidTextOptions(value: unknown): value is TextOptions {
     (data.wrap===undefined || typeof data.wrap==='boolean');
 }
 
-function formatValue(value: string, format: string) {
+function formatValue(value: string, format: string, key: string, resolve: (key:string)=>string|undefined) {
   if (!format) return value;
+  // Display the camera line without rewriting EXIF or unrelated manufacturer fields.
+  if (format === 'brand') {
+    if (key === 'camera') return value.replace(/^Panasonic\s+(?=(?:DMC|DC)-)/i, 'LUMIX ');
+    if (key === 'make') {
+      const lumix = /^panasonic$/i.test(value.trim()) && /^(?:DMC|DC)-/i.test(resolve('model')?.trim() ?? '');
+      return lumix ? 'LUMIX' : value.trim().toUpperCase();
+    }
+    throw new Error('brand 格式仅适用于 make 和 camera');
+  }
   if (format==='upper') return value.toLocaleUpperCase();
   if (format==='lower') return value.toLocaleLowerCase();
   if (!['YYYY-MM-DD','YYYY/MM/DD','DD/MM/YYYY','YYYY-MM','YYYY','HH:mm','HH:mm:ss'].includes(format)) throw new Error(`不支持的文字格式：${format}`);
@@ -49,7 +58,7 @@ export function expandTextPattern(pattern: string, resolve: (key:string)=>string
             if(!value?.trim()) {
               absent=true;if(!optional)missing.add(key);
               if(!optional&&options.missing==='fallback')output+=options.fallback??'';
-            } else output+=formatValue(value,format);
+            } else output+=formatValue(value,format,key,resolve);
           }catch(error){issues.push(error instanceof Error?error.message:String(error));}
         }
         index=end+1;continue;

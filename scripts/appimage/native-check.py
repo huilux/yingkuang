@@ -99,9 +99,13 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                   await waitFor(() => stage() && document.querySelector('#tab-template:enabled'), 'Imported photo did not open in the editor');
                   // Frame controls open first. Only the active template browser generates previews.
                   document.querySelector('#tab-template').click();
-                  await waitFor(() => stage()?.findOne('.preview-photo').image().naturalWidth === 4096 && document.querySelectorAll('.template-card .template-preview img').length === templateCount && !document.querySelector('.canvas-photo-status'), '24 MP photo and template previews not ready');
+                  const cards = () => document.querySelectorAll('.template-list .template-card');
+                  await waitFor(() => stage()?.findOne('.preview-photo').image().naturalWidth === 4096 && cards().length === templateCount && !document.querySelector('.canvas-photo-status'), '24 MP photo and template list not ready');
                   const samples = [];
-                  for (const card of document.querySelectorAll('.template-card')) {
+                  // Offscreen cards release their rasters. Check each while it is visible.
+                  for (const card of cards()) {
+                    card.scrollIntoView({block:'nearest', behavior:'instant'});
+                    await waitFor(() => card.querySelector('.template-preview img')?.naturalWidth, 'Preview not ready: '+card.textContent);
                     const image = card.querySelector('.template-preview img'); await image.decode();
                     const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
                     const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
@@ -124,7 +128,7 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                       innerWidth <= initialWidth && innerHeight <= initialHeight, 'Native restore did not resize the viewport');
                   }
                   return {passed:true,templatePhotoPreviews:'passed',editorBitmapWidth:stage().findOne('.preview-photo').image().naturalWidth,devicePixelRatio,cssWidth,backingWidth,samples};
-                })().then(done,error=>done({passed:false,reason:String(error)}));''', [str(display_photo), wayland, len(json.loads((root / 'src/data/builtin-templates.json').read_text())['templates']) + len(json.loads((root / 'src/data/curated-templates.json').read_text())['templates'])])
+                })().then(done,error=>done({passed:false,reason:String(error)}));''', [str(display_photo), wayland, len(json.loads((root / 'src/data/builtin-templates.json').read_text())['templates'])])
             if not display_checks.get('passed'): raise RuntimeError(display_checks)
             resized = request('POST', f'/session/{session}/window/rect', {'width':1200,'height':800})
             if (resized['width'], resized['height']) != (1200, 800): raise RuntimeError('Native window size did not change')
@@ -201,5 +205,5 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                 except (RuntimeError, urllib.error.URLError): pass
             if driver: stop_process_group(driver)
             if compositor: stop_process_group(compositor)
-report.write_text(json.dumps({'nativePhotoProcessing': 'passed', 'displayBackend': 'wayland' if wayland else 'x11', 'displayChecks': display_checks, 'offlineFontFamilies': [font['family'] for font in catalog], 'legacyFontMigration': 'passed', 'missingGlyphPreflight': 'passed', 'checks': ['24 MP import and 4096px editor bitmap', 'all five template photo pixels', 'canvas display pixel ratio and native window sizing', 'PNG import and preview', '90 degree rotation and native JPEG export', 'JPEG reimport and native PNG export', 'Chinese and space paths', 'shipped default template and font resources', 'all selected offline fonts with Chinese and symbol fallback', 'retired family names and missing-glyph preflight'], 'method': 'Unmodified release AppImage launched by WebKitWebDriver with Tauri automation enabled only via the test process environment. Real Rust IPC; no dialogs or file processing mocked.'}, indent=2) + '\n')
+report.write_text(json.dumps({'nativePhotoProcessing': 'passed', 'displayBackend': 'wayland' if wayland else 'x11', 'displayChecks': display_checks, 'offlineFontFamilies': [font['family'] for font in catalog], 'legacyFontMigration': 'passed', 'missingGlyphPreflight': 'passed', 'checks': ['24 MP import and 4096px editor bitmap', f'all {len(display_checks["samples"])} template photo pixels', 'canvas display pixel ratio and native window sizing', 'PNG import and preview', '90 degree rotation and native JPEG export', 'JPEG reimport and native PNG export', 'Chinese and space paths', 'shipped default template and font resources', 'all selected offline fonts with Chinese and symbol fallback', 'retired family names and missing-glyph preflight'], 'method': 'Unmodified release AppImage launched by WebKitWebDriver with Tauri automation enabled only via the test process environment. Real Rust IPC; no dialogs or file processing mocked.'}, indent=2) + '\n')
 print('AppImage real PNG/JPEG decoding, rotation, default template/font rendering and native exports passed')

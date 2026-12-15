@@ -52,11 +52,9 @@ export type SourceTestResult = {
   message: string;
 };
 
-export const CURATED_SOURCE_ID = "curated";
-
 const reservedSourceIds = new Set([
   "official",
-  CURATED_SOURCE_ID,
+  "curated", // Reserved by previous versions and the native source validator.
   "personal",
   "all",
   "favorites",
@@ -103,7 +101,9 @@ export function namespacedSourceTemplateId(sourceId: string, originalId: string)
 export function unpackSourceTemplates(state: SourceState): TemplateRecord[] {
   if (!state.config.enabled || !state.current?.catalog) return [];
   try {
-    const parsed = parseTemplateBackup(state.current.catalog);
+    // External feeds keep the native per-source limit. Full local backups may
+    // contain more entries after an upgrade adds new official templates.
+    const parsed = parseTemplateBackup(state.current.catalog, 500);
     return parsed.templates.map((template) => ({
       ...template,
       id: namespacedSourceTemplateId(state.config.id, template.id),
@@ -143,7 +143,6 @@ export function sourceDisplayName(
 ): string {
   if (template.builtIn) return "官方模板";
   if (!template.sourceId) return "自定义模板";
-  if (template.sourceId === CURATED_SOURCE_ID) return "精选扩展库";
   const match = sources.find((item) => item.config.id === template.sourceId);
   return match ? match.config.name : `外部源 · ${template.sourceId}`;
 }

@@ -1,5 +1,4 @@
 import { isNonTextSource } from "./layer-graphics.ts";
-import { CURATED_SOURCE_ID } from "./template-sources.ts";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
 
 export const templatePrefsKey = "yingkuang-template-prefs-v2";
@@ -37,7 +36,7 @@ export const suggestedTemplateTags: readonly string[] = [
 
 export type TemplateSort = "default" | "recent" | "updated" | "name";
 export type TemplateManagerView = "grid" | "list";
-export type TemplateScopeFilter = "all" | "official" | "curated" | "personal" | "favorites" | "recent" | `source:${string}`;
+export type TemplateScopeFilter = "all" | "official" | "personal" | "favorites" | "recent" | `source:${string}`;
 
 export type TemplatePreferences = {
   favorites: string[];
@@ -147,6 +146,12 @@ export function saveTemplatePreferences(prefs: TemplatePreferences): void {
   }
 }
 
+export function remapTemplatePreferences(prefs: TemplatePreferences, idMap: Record<string, string>): TemplatePreferences {
+  if (!Object.keys(idMap).length) return prefs;
+  const remap = (ids: string[]) => [...new Set(ids.map(id => Object.prototype.hasOwnProperty.call(idMap, id) ? idMap[id] : id))];
+  return { ...prefs, favorites: remap(prefs.favorites), recent: remap(prefs.recent) };
+}
+
 export function toggleFavoriteTemplate(prefs: TemplatePreferences, id: string): TemplatePreferences {
   const exists = prefs.favorites.includes(id);
   return {
@@ -223,7 +228,6 @@ export function filterAndSortTemplates(
 
   const filtered = templates.filter((template) => {
     if (scope === "official" && !template.builtIn) return false;
-    if (scope === "curated" && template.sourceId !== CURATED_SOURCE_ID) return false;
     if (scope === "personal" && (template.builtIn || !!template.sourceId)) return false;
     if (scope === "favorites" && !favSet.has(template.id)) return false;
     if (scope === "recent" && !recentIndex.has(template.id)) return false;
@@ -236,11 +240,9 @@ export function filterAndSortTemplates(
       const tokens = query.split(/\s+/).filter(Boolean);
       const sourceLabel = template.builtIn
         ? "官方模板 内置"
-        : template.sourceId === CURATED_SOURCE_ID
-          ? "精选扩展库 精选 内置"
-          : template.sourceId
-            ? `外部源 ${template.sourceId} ${options.sourceNames?.[template.sourceId] ?? ""}`
-            : "自定义模板 我的模板";
+        : template.sourceId
+          ? `外部源 ${template.sourceId} ${options.sourceNames?.[template.sourceId] ?? ""}`
+          : "自定义模板 我的模板";
       const haystack = [
         template.name,
         template.description,

@@ -2,7 +2,7 @@
   "name": "yingkuang",
   "private": true,
   "license": "MIT",
-  "version": "0.6.0-beta.2",
+  "version": "0.6.0-beta.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,6 +16,7 @@
     "test:templates": "node --test scripts/template-library.test.mjs",
     "templates:check": "node scripts/template-feed.mjs check",
     "templates:prepare": "node scripts/template-feed.mjs prepare",
+    "templates:sync": "node scripts/template-feed.mjs sync-bundled",
     "templates:audit": "node scripts/template-audit.mjs",
     "tauri": "node scripts/tauri.mjs",
     "version:check": "node scripts/version.mjs",

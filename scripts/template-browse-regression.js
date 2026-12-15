@@ -4,6 +4,8 @@
   const resource = name => performance.getEntriesByType('resource').find(entry => entry.name.includes(`/deps/${name}.js?`)).name;
   const { default: React } = await import(resource('react'));
   const { default: { createRoot } } = await import(resource('react-dom_client'));
+  const { builtInTemplates } = await import('/src/builtin-template-catalog.ts');
+  const bundled = builtInTemplates();
   const retiredOrgKey = 'yingkuang-template-organization-v1';
   const prefsKey = 'yingkuang-template-prefs-v2';
   const sessionKey = 'yingkuang-session-v2';
@@ -27,6 +29,32 @@
   const button = (text, scope = host) => [...scope.querySelectorAll('button')].find(node => node.textContent.trim() === text);
   const navButton = (label, scope = manager()) => [...scope.querySelectorAll('.template-nav-item')].find(node => node.querySelector('span')?.textContent.trim() === label);
   const rows = () => [...manager().querySelectorAll('.template-manager-row')];
+  const checkGallery = () => {
+    const cards = rows();
+    const first = cards[0].getBoundingClientRect();
+    const topRow = cards.filter(card => Math.abs(card.getBoundingClientRect().top - first.top) < 1);
+    const gallery = manager().querySelector('.template-manager-list');
+    t.near(topRow.at(-1).getBoundingClientRect().right, gallery.getBoundingClientRect().right,
+      'Template row did not fill the available width', topRow.length + 1);
+    const expectedHeight = cards[0].querySelector('.template-card-stage').offsetHeight;
+    for (const card of topRow) {
+      const stage = card.querySelector('.template-card-stage');
+      const preview = stage.querySelector('.template-preview');
+      t.near(preview.clientWidth, card.clientWidth, 'Gallery preview is inset horizontally', 1);
+      t.near(preview.clientHeight, stage.clientHeight, 'Gallery preview is inset vertically', 1);
+      t.near(stage.offsetHeight, expectedHeight, 'Gallery frame heights differ', 2);
+      for (const element of [stage, preview]) {
+        t.assert(getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)', 'Gallery added a backdrop');
+        t.assert(getComputedStyle(element).borderRadius === '0px', 'Gallery clipped the frame corners');
+      }
+      const image = preview.querySelector('img');
+      if (image?.naturalWidth) {
+        t.near(image.clientWidth, stage.clientWidth, 'Extra space beside gallery frame', 1);
+        t.near(stage.clientHeight, stage.clientWidth * image.naturalHeight / image.naturalWidth,
+          'Gallery changed the frame ratio', 2);
+      }
+    }
+  };
   const orientation = async (scope, portrait) => {
     await t.waitFor(() => {
       const image = scope.querySelector('.template-preview img');
@@ -76,7 +104,16 @@
     t.assert(!host.querySelector('.header-actions').textContent.includes('模板库'), 'Duplicate header entry remains');
     await orientation(sidebar, false);
     checkSidebarPreview(sidebar);
+    // Match the native package check: every preview is available when scrolled
+    // into view, even though the complete gallery need not be resident at once.
+    for (const card of sidebar.querySelectorAll('.template-list .template-card')) {
+      card.scrollIntoView({block: 'nearest', behavior: 'instant'});
+      await t.waitFor(() => card.querySelector('.template-preview img')?.naturalWidth, 'Missing preview: ' + card.textContent);
+    }
+    sidebar.querySelector('.template-list').scrollTo({top: 0, behavior: 'instant'});
+    await t.waitFor(() => sidebar.querySelector('.template-card')?.querySelector('img')?.naturalWidth, 'First preview did not reload');
     sidebar.querySelector('.template-view').click(); await t.frame();
+    await orientation(sidebar, false);
     checkSidebarPreview(sidebar);
     sidebar.querySelector('.template-view').click(); await t.frame();
 
@@ -84,6 +121,8 @@
     const sidebarSearch = sidebar.querySelector('input[aria-label="筛选模板"]');
     const sidebarStyle = sidebar.querySelector('select[aria-label="模板风格分类"]');
     const resultCount = () => parseInt(sidebar.querySelector('.template-count').textContent, 10);
+    t.change(sidebarSearch, '松下'); await t.frame();
+    t.assert(resultCount() === 4, 'LUMIX layouts are missing in the sidebar');
     t.change(sidebarSearch, '双栏参数'); await t.frame();
     const match = sidebar.querySelector('.template-card-copy');
     t.assert(resultCount() === 1 && match.querySelector('strong').textContent === '经典底栏'
@@ -112,15 +151,19 @@
     // Source filtering in left navigation rail.
     navButton('官方模板').click(); await t.frame();
     const officialCount = rows().length;
-    t.assert(officialCount > 0 && rows().every(row => row.textContent.includes('官方模板')), 'Official source filter failed');
-    navButton('精选扩展库').click(); await t.frame();
-    const curatedCount = rows().length;
-    t.assert(curatedCount === 24 && rows().every(row => row.textContent.includes('精选扩展库')), 'Curated source filter failed');
+    t.assert(officialCount === bundled.length && rows().every(row => row.textContent.includes('官方模板')), 'Official source filter failed');
+    t.assert(!manager().textContent.includes('精选扩展库'), 'Retired source remains in the manager');
+    const tagSearch = manager().querySelector('input[aria-label="搜索模板"]');
+    t.change(tagSearch, '精选'); await t.frame();
+    t.assert(rows().length === bundled.filter(t => t.tags?.includes('精选')).length, 'Featured tag should narrow the official catalog');
+    t.change(tagSearch, '松下'); await t.frame();
+    t.assert(rows().length === 4 && rows().every(row => row.textContent.includes('官方模板')), 'LUMIX source mismatch');
+    t.change(tagSearch, ''); await t.frame();
     navButton('我的模板').click(); await t.frame();
     const personalCount = rows().length;
     t.assert(rows().every(row => row.textContent.includes('自定义模板')), 'Personal source filter failed');
     if (!personalCount) t.assert(manager().textContent.includes('还没有个人模板'), 'Personal empty state has no next step');
-    t.assert(officialCount + curatedCount + personalCount === count, 'Source filters lost templates');
+    t.assert(officialCount + personalCount === count, 'Source filters lost templates');
     navButton('全部').click(); await t.frame();
     t.assert(rows().length === count, 'All templates did not return');
 
@@ -132,8 +175,10 @@
     t.assert(rows().length === count, 'Resetting category did not restore all templates');
 
     const search = manager().querySelector('input[aria-label="搜索模板"]');
+    t.change(search, '素白'); await t.frame();
+    t.assert(rows().length === 1 && rows()[0].textContent.includes('素白'), 'Search did not filter templates');
     t.change(search, '纯白相框'); await t.frame();
-    t.assert(rows().length > 0 && rows().every(row => row.textContent.includes('纯白相框')), 'Search did not filter templates');
+    t.assert(rows().length === 2, 'Original white-frame search no longer finds both layouts');
     t.change(search, '色卡'); await t.frame();
     t.assert(rows().length >= 4 && rows().length < count, 'Curated tag/title search did not filter templates');
     manager().querySelector('[aria-label="清空搜索"]').click(); await t.frame();
@@ -157,11 +202,20 @@
     const detailStage = manager().querySelector('.template-detail-canvas');
     button('竖图', manager().querySelector('.template-orient-toggle')).click();
     await orientation(detailStage, true);
+    detailStage.focus();
+    detailStage.click();
+    await t.waitFor(() => manager().querySelector('.template-expanded-preview img')?.naturalWidth, 'Missing expanded preview');
+    const expanded = manager().querySelector('.template-expanded-preview img');
+    t.assert(expanded.naturalHeight > expanded.naturalWidth && expanded.height > detailStage.clientHeight, 'Expanded preview lost orientation or size');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await t.frame();
+    t.assert(manager() && !manager().querySelector('.template-expanded-preview') && document.activeElement === detailStage, 'Closing the preview lost focus or closed the manager');
     button('横图', manager().querySelector('.template-orient-toggle')).click();
     await orientation(detailStage, false);
     button('自动', manager().querySelector('.template-orient-toggle')).click();
 
     await orientation(manager().querySelector('.template-manager-list'), false);
+    checkGallery();
     manager().querySelector('[aria-label="关闭模板库"]').click(); await t.frame();
 
     // Switching to portrait photo updates previews automatically.
@@ -180,6 +234,7 @@
     star.click(); await t.frame();
     button('管理模板库').click(); await t.waitFor(manager, 'Manager did not reopen');
     await orientation(manager().querySelector('.template-manager-list'), true);
+    checkGallery();
     // Verify partial apply actions exist in detail inspector without mutating workspace during browsing.
     t.assert(button('仅套用相框', manager()) && button('仅套用水印', manager()), 'Partial apply buttons missing from inspector');
     t.assert(defaultField.value === nextDefault, 'Browsing another photo changed the import default');
@@ -189,7 +244,7 @@
       threePaneStudio: true,
       sidebarSearchAndStyle: true,
       justifiedPreviews: true,
-      curatedPackLoaded: curatedCount === 24,
+      officialTemplates: officialCount, featuredTag: true,
       sourceAndCategoryFilters: true,
       searchAndViewToggle: true,
       favoritesRoundTrip: true,
