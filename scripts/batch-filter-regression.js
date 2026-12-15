@@ -30,9 +30,13 @@
   locate.click(); await t.frame();
   t.assert(list.scrollLeft === 0 && document.activeElement === list.querySelector('[aria-current="true"]'),
     'Did not locate and focus first virtual photo');
-  list.scrollLeft = 100 * host.querySelector('.photo-row').offsetWidth;
+  // Each fixture group contains one landscape, one portrait and one square.
+  const groupWidth = [...list.querySelectorAll('.photo-row')].slice(0,3)
+    .reduce((sum, row) => sum + row.offsetWidth, 0);
+  list.scrollLeft = 33 * groupWidth;
   list.dispatchEvent(new Event('scroll')); await t.frame();
   const middle = host.querySelector('[data-photo-id="photo-102"] .photo-open-button');
+  t.assert(middle, 'Mixed-width virtual window skipped the expected group');
   middle.click(); await t.frame();
   locate.focus();
   list.scrollLeft = 0; list.dispatchEvent(new Event('scroll')); await t.frame();

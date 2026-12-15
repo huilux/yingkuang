@@ -2642,8 +2642,8 @@ function App() {
             textScale={ui.textScale} onCheck={toggleChecked} onExtend={extendChecked} onActivate={activatePhoto}
             photos={visiblePhotos} activeId={activePhoto?.id} empty={!photos.length ? (
               <button className="library-empty" type="button" onClick={() => handleImport()}><ImageSquare /><strong>还没有照片</strong><span>添加照片或导入整个文件夹</span></button>
-            ) : <div className="photo-filter-empty"><strong>没有匹配的照片</strong><button className="button secondary" type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>} renderPhoto={photo=>(
-              <div key={photo.id} data-photo-context={photo.id} className={`photo-row ${photo.id === activePhoto?.id ? "active" : ""} ${checkedSet.has(photo.id) ? "checked" : ""}`}>
+            ) : <div className="photo-filter-empty"><strong>没有匹配的照片</strong><button className="button secondary" type="button" onClick={() => setPhotoFilter(emptyPhotoFilter)}>清除筛选</button></div>} renderPhoto={(photo, width)=>(
+              <div key={photo.id} data-photo-context={photo.id} style={{ width }} className={`photo-row ${photo.id === activePhoto?.id ? "active" : ""} ${checkedSet.has(photo.id) ? "checked" : ""}`}>
                 <button type="button" className="photo-check-button" aria-label={`${checkedSet.has(photo.id) ? "取消勾选" : "勾选"} ${photo.fileName}`} aria-pressed={checkedSet.has(photo.id)} onClick={event => toggleChecked(photo.id,event.shiftKey)}><span className="check-control" aria-hidden /></button>
                 <button type="button" className="photo-open-button"
                   title={`${photo.fileName} · ${formatPixels(photo)} · 双击预览`}

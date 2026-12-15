@@ -78,11 +78,18 @@
     );
     const original = JSON.stringify(session().documentsByPath);
     const row = (id) => q(`[data-photo-id="grid-${id}"] .photo-open-button`);
-    for (const i of [0, 1, 2, 3]) {
-      const image = row(i).querySelector("img").getBoundingClientRect();
-      const ratio = photos[i].width / photos[i].height;
-      t.near(image.width, image.height * ratio, "Filmstrip reserved space outside the photograph", 2);
+    function checkMixedStrip() {
+      const images = [0, 1, 2, 3].map(i => row(i).querySelector("img").getBoundingClientRect());
+      const gap = images[1].left - images[0].right;
+      t.assert(gap >= 8 && gap <= 24, "Portrait left an oversized gap in the filmstrip: " + gap);
+      images.forEach((image, i) => {
+        t.near(image.width, image.height * photos[i].width / photos[i].height, "Thumbnail ratio changed", 2);
+        t.near(image.top, images[0].top, "Mixed images are misaligned", 1);
+        t.near(image.height, images[0].height, "Mixed thumbnails have unequal heights", 1);
+        if (i) t.near(image.left - images[i - 1].right, gap, "Uneven gap in the filmstrip", 1);
+      });
     }
+    checkMixedStrip();
     const serial = row(1).querySelector(".filename-number");
     const caption = row(1).querySelector(".photo-row-copy");
     t.assert(
@@ -99,6 +106,7 @@
       () => row(1).offsetWidth > compactWidth,
       "Taller filmstrip did not increase thumbnail width",
     );
+    checkMixedStrip();
     row(0).focus();
     await press(row(0), "End");
     await t.waitFor(

@@ -1,7 +1,7 @@
 (async () => {
   const t = await import('/scripts/konva-test-utils.js');
   const { studioFixture } = await import('/scripts/studio-test-utils.js');
-  const { q, all, button, click, press, stored, restart, cleanup } = await studioFixture(18);
+  const { q, all, button, click, press, stored, restart, cleanup } = await studioFixture(36);
   const byLabel = name => q('[aria-label="' + name + '"]');
   const box = selector => q(selector).getBoundingClientRect();
   const prefs = () => JSON.parse(localStorage.getItem('yingkuang-ui-preferences-v1'));

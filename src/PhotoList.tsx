@@ -3,14 +3,13 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { motionFor } from "./workspace/motion";
 import { reveal, stopReveal, useSelectionMotion } from "./workspace/navigation-motion";
 import type { PhotoAsset } from "./types";
-import { firstPhotoIndex, photoListWindow, filmstripCardWidth, filmstripTarget, virtualPhotoThreshold, type FilmstripSide } from "./photo-list-window";
+import { filmstripOffsets, photoListWindow, filmstripTarget, numberedSeries, virtualPhotoThreshold, type FilmstripSide } from "./photo-list-window";
 
 /** Only cards in the viewport own image elements; the complete photo data stays in App. */
 export function PhotoList({
@@ -30,7 +29,7 @@ export function PhotoList({
   textScale: number;
   locateRequest: number;
   onPositionChange: (side: FilmstripSide) => void;
-  renderPhoto: (photo: PhotoAsset) => ReactNode;
+  renderPhoto: (photo: PhotoAsset, width: number) => ReactNode;
   empty: ReactNode;
   onActivate: (id: string) => void;
   onExtend: (from: string, to: string) => void;
@@ -45,10 +44,15 @@ export function PhotoList({
   const inset = useRef(0);
   const pendingFocus = useRef<{ id: string; part: string; locate?: boolean } | undefined>(undefined);
   const virtual = photos.length > virtualPhotoThreshold;
-  const photoCardWidth = filmstripCardWidth(view.height, textScale);
+  const numbered = useMemo(() => numberedSeries(photos), [photos]);
+  const edges = useMemo(
+    () => filmstripOffsets(photos, view.height, view.width, textScale),
+    [photos, view.height, view.width, textScale],
+  );
+  const slotWidth = (index: number) => edges[index + 1] - edges[index];
   const activeIndex = useMemo(() => photos.findIndex(photo => photo.id === activeId), [photos, activeId]);
   const lastLocate = useRef(locateRequest);
-  const range = photoListWindow(photos.length, view.left, view.width, photoCardWidth);
+  const range = photoListWindow(edges, view.left, view.width);
   const indexes = Array.from({ length: range.end - range.start }, (_, i) => range.start + i);
   const focusedIndex = useMemo(
     () => (virtual && focusedId ? photos.findIndex((photo) => photo.id === focusedId) : -1),
@@ -77,7 +81,7 @@ export function PhotoList({
     track.current!.style.width = `${node.scrollWidth}px`;
     lastSyncedLeft.current = node.scrollLeft;
     rail.scrollLeft = lastSyncedLeft.current;
-  }, [photos.length, photoCardWidth, view.width]);
+  }, [edges]);
 
   function onScrollbarScroll() {
     const left = scrollbar.current!.scrollLeft;
@@ -98,22 +102,21 @@ export function PhotoList({
       scrollbar.current!.scrollLeft = left;
     }
     if (activeIndex >= 0) {
-      onPositionChange(filmstripTarget(activeIndex, photoCardWidth, inset.current, view.width, left).side);
+      onPositionChange(filmstripTarget(edges, activeIndex, inset.current, view.width, left).side);
     }
     if (!virtual) return;
     setView((previous) => {
-      const first = (offset: number) => firstPhotoIndex(photos.length, offset, photoCardWidth);
-      return first(left) === first(previous.left) ? previous : { ...previous, left };
+      const before = previous === view ? range : photoListWindow(edges, previous.left, previous.width);
+      const next = photoListWindow(edges, left, previous.width);
+      return before.start === next.start && before.end === next.end ? previous : { ...previous, left };
     });
   }
   const lastShown = useRef<number | undefined>(undefined);
   function show(index: number, nearby = false) {
     const node = list.current;
     if (!node) return;
-    const left = index * photoCardWidth;
-    const right = left + photoCardWidth + inset.current;
-    const target = left < node.scrollLeft ? left : Math.max(node.scrollLeft, right - node.clientWidth);
-    reveal(node, "scrollLeft", target, nearby, updateView);
+    const target = filmstripTarget(edges, index, inset.current, node.clientWidth, node.scrollLeft);
+    reveal(node, "scrollLeft", target.reveal, nearby, updateView);
     updateView();
   }
   useLayoutEffect(() => {
@@ -161,7 +164,10 @@ export function PhotoList({
   }, []);
   useLayoutEffect(() => {
     const node = list.current;
-    if (!node || !view.width || !node.clientWidth || activeIndex < 0) return;
+    if (!node || !view.width || !node.clientWidth || activeIndex < 0) {
+      lastShown.current = undefined;
+      return;
+    }
     const previous = lastShown.current;
     lastShown.current = activeIndex;
     if (lastLocate.current !== locateRequest && activeId) {
@@ -169,20 +175,20 @@ export function PhotoList({
       // then focus the current item even if the virtual window has to move.
       if (view.height !== node.parentElement!.clientHeight || view.width !== node.clientWidth) return;
       lastLocate.current = locateRequest;
-      const { center } = filmstripTarget(activeIndex, photoCardWidth, inset.current, node.clientWidth, node.scrollLeft);
+      const { center } = filmstripTarget(edges, activeIndex, inset.current, node.clientWidth, node.scrollLeft);
       pendingFocus.current = { id: activeId, part: "photo-open-button", locate: true };
-      reveal(node, "scrollLeft", Math.min(center, node.scrollWidth - node.clientWidth), true, updateView);
+      reveal(node, "scrollLeft", Math.min(center, node.scrollWidth - node.clientWidth), previous !== undefined, updateView);
       updateView();
     } else {
       show(activeIndex, previous !== undefined && previous >= 0 && Math.abs(activeIndex - previous) === 1);
     }
-  }, [activeId, activeIndex, photos, view.width, view.height, photoCardWidth, locateRequest]);
+  }, [activeId, activeIndex, edges, view.width, view.height, locateRequest]);
   useLayoutEffect(() => {
     const node = list.current;
     if (!node || !view.width || activeIndex < 0) return;
-    onPositionChange(filmstripTarget(activeIndex, photoCardWidth, inset.current, view.width, node.scrollLeft).side);
-  }, [activeIndex, photoCardWidth, view.width, onPositionChange]);
-  useSelectionMotion(list, activeId, ".strip-cursor", photoCardWidth);
+    onPositionChange(filmstripTarget(edges, activeIndex, inset.current, view.width, node.scrollLeft).side);
+  }, [activeIndex, edges, view.width, onPositionChange]);
+  useSelectionMotion(list, activeId, ".strip-cursor", edges);
   function restoreFocus() {
     const target = pendingFocus.current;
     if (!target) return;
@@ -272,8 +278,8 @@ export function PhotoList({
   return (<>
     <div
       className="photo-list"
+      data-numbered={numbered || undefined}
       ref={list}
-      style={{ "--photo-card-width": `${photoCardWidth}px` } as CSSProperties}
       onScroll={onScroll}
       onKeyDown={onKeyDown}
       onFocusCapture={(event) => {
@@ -290,13 +296,13 @@ export function PhotoList({
       {!photos.length ? (
         empty
       ) : !virtual ? (
-        photos.map(renderPhoto)
+        photos.map((photo, index) => renderPhoto(photo, slotWidth(index)))
       ) : (
         <div
           className="virtual-photo-list"
           role="list"
           aria-label="项目照片"
-          style={{ width: photos.length * photoCardWidth }}
+          style={{ width: edges[photos.length] }}
         >
           {indexes.map((index) => (
             <div
@@ -306,9 +312,9 @@ export function PhotoList({
               aria-setsize={photos.length}
               key={photos[index].id}
               data-photo-id={photos[index].id}
-              style={{ left: index * photoCardWidth, width: photoCardWidth }}
+              style={{ left: edges[index], width: slotWidth(index) }}
             >
-              {renderPhoto(photos[index])}
+              {renderPhoto(photos[index], slotWidth(index))}
             </div>
           ))}
         </div>
