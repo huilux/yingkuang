@@ -7,6 +7,8 @@
  const base={...good.layers[0],source:'custom',customValue:'Ready',fontFamily:'Space Mono',region:'canvas',visible:true,locked:false};good.layers=[base];
  bad.layers=[{...base,id:'glyph',name:'缺少字形',customValue:String.fromCodePoint(0x10ffff)},{...base,id:'missing-lens',name:'镜头',source:'lens'},{...base,id:'missing-shutter',name:'快门',source:'shutter'},{...base,id:'required',name:'必填参数',customValue:'{iso}',textOptions:{variables:true,missing:'error'}},{...base,id:'missing-font',name:'缺失字体',fontFamily:'YingkuangFont'+'a'.repeat(64)},{...base,id:'overflow',name:'过长文字',customValue:'Long text '.repeat(20),textOptions:{maxWidth:1,minFontSize:80},fontSize:80}];
  const photos=['check-a.jpg','check-b.jpg'].map((path,index)=>({id:path,path,fileName:path,width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{camera:'Camera'}}));
+ photos[1].metadata.camera='Review camera';
+ bad.layers.push({...base,id:'camera',source:'camera',name:'检查机型',fontFamily:'YingkuangFont'+'a'.repeat(64)});
  const missingPaths=['/checked/check-missing.jpg','/unchecked/check-missing.jpg'];
  const replacement={...photos[0],id:'replacement',path:'/replacement.jpg',fileName:'replacement.jpg'};
  let finishRestore;
@@ -83,6 +85,28 @@
   t.assert(blockingFilter()?.checked,'Return cleared the blocker filter');
   t.assert(button('已勾选 3').getAttribute('aria-pressed')==='true','Return reset the previous inspection scope');
   t.assert(host.querySelector('.photo-issues-dialog .compact-dialog-body').scrollTop===anchor,'Return lost result position');
+  button('返回编辑').click();await t.frame();
+  await t.photoFilters(host);
+  t.change(host.querySelector('[aria-label="筛选相机"]'),'review');
+  await t.frame();host.querySelector('.photo-filters').open=false;
+  check.click();await t.waitFor(()=>button('筛选结果 1'),'Camera filter did not select a single photo');
+  button('筛选结果 1').click();
+  await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查 1'),'Filtered review failed');
+  host.querySelector('[aria-label="定位 check-b.jpg 的检查机型"]').click();
+  await t.waitFor(()=>host.querySelector('.metadata-value-field input')?.value==='Review camera','Wrong camera layer');
+  t.change(host.querySelector('.metadata-value-field input'),'Fixed');
+  await t.waitFor(()=>!host.querySelector('.photo-row'),'Editing the metadata did not change the live filter');
+  button('下一处问题').click();await t.frame();
+  t.assert(!host.querySelector('.photo-issues-dialog') && host.querySelector('.selected-layer-header h2')?.textContent!=='检查机型',
+    'Next issue lost a reviewed photo that no longer matched the live filter');
+  await t.photoFilters(host);
+  button('清除筛选').click();await t.frame();host.querySelector('.photo-filters').open=false;
+  button('返回检查结果').click();
+  await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查'),'Review did not reopen');
+  t.assert(button('筛选结果 1')?.getAttribute('aria-pressed')==='true' &&
+    host.querySelector('.photo-check-summary').textContent.startsWith('已检查 1') && !host.querySelector('.photo-check-missing'),
+    'Clearing live filters broadened the active review');
+  button('全部 4').click();await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.startsWith('已检查 2'),'Could not explicitly leave the original scope');
   const {PhotoIssuesDialog}=await import('/src/PhotoIssuesDialog.tsx'),many={...good,layers:Array.from({length:100},(_,i)=>({...base,id:`missing-${i}`,source:'lens',name:`镜头 ${i}`}))};
   const manyMissing=Array.from({length:200},(_,i)=>({path:`/missing/photo-${i}.jpg`,reason:'原图不存在'}));
   root.render(React.createElement(PhotoIssuesDialog,{sets:{all:photos,selected:photos,hiddenSelected:0},documents:Object.fromEntries(photos.map(photo=>[photo.id,many])),checkedIds:photos.map(photo=>photo.id),missing:manyMissing,savedCheckedPaths:manyMissing.slice(0,150).map(item=>item.path),onClose:()=>{},onLocate:()=>{},onRelink:()=>{}}));await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large check did not complete');

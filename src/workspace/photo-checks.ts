@@ -10,6 +10,9 @@ import { layoutWatermarkText } from "../watermark-text";
 type CheckedPhoto = { design: EditorDocument; fonts: number; issues: PhotoIssue[] };
 export type CheckCursor = {
   range: ReviewRange;
+  scopeLabel: string;
+  photoIds: string[];
+  missingPaths: string[];
   onlyBlocking: boolean;
   limit: number;
   missingLimit: number;

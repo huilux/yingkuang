@@ -2875,7 +2875,7 @@ function App() {
           </WorkspaceTabs>
           {ui.inspectorVisible && <>
           {reviewCursor && !showPhotoIssues && !overview && (
-            <IssueReviewBar cursor={reviewCursor} sets={scopes} documents={documents}
+            <IssueReviewBar cursor={reviewCursor} photos={photoIndex} documents={documents}
               onReturn={() => { commitTransaction(); setShowPhotoIssues(true); }}
               onEnd={() => setReviewCursor(undefined)} onLocate={locateIssue} />
           )}

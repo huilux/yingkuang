@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "@phosphor-icons/react";
-import { photosInRange, type ReviewSets } from "../photo-scope";
-import type { EditorDocument } from "../types";
+import type { EditorDocument, PhotoAsset } from "../types";
 import { checkPhoto, type CheckCursor, type LocateIssue } from "./photo-checks";
 
-export function IssueReviewBar({ cursor, sets, documents, onReturn, onLocate, onEnd }: {
+export function IssueReviewBar({ cursor, photos, documents, onReturn, onLocate, onEnd }: {
   cursor: CheckCursor;
-  sets: ReviewSets;
+  photos: ReadonlyMap<string, PhotoAsset>;
   documents: Record<string, EditorDocument>;
   onReturn: () => void;
   onLocate: LocateIssue;
@@ -17,10 +16,11 @@ export function IssueReviewBar({ cursor, sets, documents, onReturn, onLocate, on
   useEffect(() => {
     setChecking(false);
     return () => task.current?.abort();
-  }, [sets, cursor, documents]);
+  }, [photos, cursor, documents]);
 
   async function next() {
-    const photos = new Map(photosInRange(sets, cursor.range).map(photo => [photo.id, photo]));
+    // The trail already describes the reviewed set. Editing an ISO value
+    // can remove its photo from the live filter without resolving other rows.
     task.current?.abort();
     const controller = new AbortController();
     task.current = controller;

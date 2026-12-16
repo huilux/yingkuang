@@ -34,7 +34,8 @@ export function PhotoIssuesDialog({
   const body = useRef<HTMLDivElement>(null);
   const scroll = useRef(resume?.scrollTop ?? 0);
   const cache = useRef<CheckCursor["cache"]>(resume?.cache ?? new WeakMap());
-  const [range, setRange] = useState<ReviewRange>(resume?.range === "filtered" && !sets.filtered ? "all" : resume?.range ?? "all"),
+  const [retained, setRetained] = useState(resume);
+  const [range, setRange] = useState<ReviewRange>(resume?.range ?? "all"),
     [issues, setIssues] = useState<PhotoIssue[]>([]),
     [progress, setProgress] = useState(0),
     [running, setRunning] = useState(true),
@@ -43,12 +44,24 @@ export function PhotoIssuesDialog({
   const [missingLimit, setMissingLimit] = useState(resume?.missingLimit ?? pageSize);
   const [onlyBlocking, setOnlyBlocking] = useState(resume?.onlyBlocking ?? false);
   const { all: photos, selected, filtered } = sets;
-  const targets = photosInRange(sets, range);
+  // Retain membership and ordering, but inspect the latest photo objects.
+  // Switching ranges explicitly starts a new scope.
+  const targets = useMemo(() => {
+    if (!retained) return photosInRange(sets, range);
+    const latest = new Map(photos.map(photo => [photo.id, photo]));
+    return retained.photoIds.flatMap(id => latest.get(id) ?? []);
+  }, [retained, photos, sets, range]);
   const checkedMissing = useMemo(() => {
     const checked = new Set(savedCheckedPaths);
     return missing.filter((item) => checked.has(item.path));
   }, [missing, savedCheckedPaths]);
-  const missingTargets = range === "all" ? missing : range === "selected" ? checkedMissing : [];
+  const missingTargets = useMemo(() => {
+    if (!retained) return range === "all" ? missing : range === "selected" ? checkedMissing : [];
+    const paths = new Set(retained.missingPaths);
+    return missing.filter(item => paths.has(item.path));
+  }, [retained, missing, checkedMissing, range]);
+  const count = targets.length + missingTargets.length;
+  const filterLabel = retained?.scopeLabel ?? scopeLabel;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -80,6 +93,7 @@ export function PhotoIssuesDialog({
   }, [running]);
   function changeRange(next: ReviewRange) {
     if (next === range) return;
+    setRetained(undefined);
     scroll.current = 0;
     setLimit(pageSize);
     setMissingLimit(pageSize);
@@ -99,10 +113,16 @@ export function PhotoIssuesDialog({
   function locate(photoId: string, layerId: string) {
     onLocate(photoId, layerId, {
       range, onlyBlocking, limit, missingLimit, scrollTop: body.current?.scrollTop ?? 0,
+      photoIds: targets.map(photo => photo.id), missingPaths: missingTargets.map(item => item.path),
+      scopeLabel: filterLabel,
       list: issueTrail(results, photoId, layerId), index: 0, cache: cache.current,
     });
   }
-  const hidden = range === "selected" ? sets.hiddenSelected : photos.length - (filtered?.length ?? 0);
+  const hidden = useMemo(() => {
+    if (!filtered) return 0;
+    const visible = new Set(filtered.map(photo => photo.id));
+    return targets.filter(photo => !visible.has(photo.id)).length;
+  }, [filtered, targets]);
   return (
     <Modal onClose={onClose}>
       <section
@@ -119,10 +139,10 @@ export function PhotoIssuesDialog({
             label="检查范围"
             value={range}
             options={[
-              { value: "all", label: `全部 ${photos.length + missing.length}` },
-              { value: "selected", label: `已勾选 ${selected.length + checkedMissing.length}` },
-              ...(filtered
-                ? [{ value: "filtered" as const, label: `${scopeLabel} ${filtered.length}` }]
+              { value: "all", label: `全部 ${range === "all" ? count : photos.length + missing.length}` },
+              { value: "selected", label: `已勾选 ${range === "selected" ? count : selected.length + checkedMissing.length}` },
+              ...(filtered || range === "filtered"
+                ? [{ value: "filtered" as const, label: `${filterLabel} ${range === "filtered" ? count : filtered?.length}` }]
                 : []),
             ]}
             onChange={changeRange}
@@ -138,7 +158,8 @@ export function PhotoIssuesDialog({
                   {issues.length > blockers.length && ` · 提示 ${issues.length - blockers.length} 项`}
                 </>
               )}
-              {filtered && range !== "filtered" && hidden > 0 && <span>含筛选外 {hidden} 张</span>}
+              {retained && <span>沿用上次检查范围</span>}
+              {hidden > 0 && <span>含筛选外 {hidden} 张</span>}
             </p>
             {!running && (onlyBlocking || (!!blockers.length && blockers.length < issues.length)) && (
               <label className="check-field">
