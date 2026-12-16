@@ -111,7 +111,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib --locked \
   templates::tests::official_feed_network_smoke -- --ignored --nocapture
 ```
 
-画布性能可通过界面回归入口执行 `zoom-performance.js`；原生导出基准参数见 `python3 scripts/benchmark-export.py --help`。记录系统、CPU、构建模式、照片尺寸、模板和重复次数，区分预览与导出耗时。
+画布性能可通过界面回归入口执行 `zoom-performance.js`。运行 `bash scripts/ci/webkit.sh workspace-benchmark.js` 可比较千张模拟照片的项目摘要、换片、批量预演和模板合并，并检查 6,000 张照片的项目体积。脚本预热两轮后记录九轮同步耗时的中位数，不计文件读写、界面绘制和异步摘要耗时。计时器分辨率不足时可能显示 0。原生导出基准参数见 `python3 scripts/benchmark-export.py --help`。记录系统、CPU、构建模式、照片尺寸、模板和重复次数，区分预览与导出耗时。
 
 ## 提交与兼容性
 
