@@ -196,6 +196,11 @@
     query(".preset-multiple-toggle").click();
     await t.frame();
     const preset = (name) => query(`input[aria-label="导出规格 ${name}"]`);
+    // Compare the same screen position after the dialog's entrance translation.
+    // Two animation frames may still be inside the 170 ms transition.
+    await t.waitFor(() => !query(".export-dialog").getAnimations().some(
+      animation => animation.animationName === "lift-tools" && animation.playState === "running",
+    ), "Export dialog did not settle");
     const y = preset("高清留存").getBoundingClientRect().top;
     preset("社交分享").click();
     await t.frame();
