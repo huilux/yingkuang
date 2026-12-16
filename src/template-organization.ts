@@ -1,3 +1,4 @@
+import { cropPixels, fitCropRatio, normalizedCrop, photoOrientation, rotationDimensions } from "./photo-crop.ts";
 import { isNonTextSource } from "./layer-graphics.ts";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
 
@@ -337,7 +338,8 @@ function syntheticBackdropDataUrl(kind: "dark", landscape: boolean): string {
   return url;
 }
 
-const sampleAssetCache = new Map<string, PhotoAsset>();
+const sampleAssetCache = new WeakMap<NonNullable<PhotoAsset["profile"]>, Map<string, PhotoAsset>>();
+const anonymousSamples = new Map<string, PhotoAsset>();
 
 /** Build a clean PhotoAsset for the inspector preview stage without mutating any workspace photo. */
 export function buildInspectorPreviewPhoto(
@@ -346,39 +348,28 @@ export function buildInspectorPreviewPhoto(
   activePhoto: PhotoAsset | undefined,
   template: TemplateRecord,
 ): PhotoAsset | undefined {
-  const desiredLandscape =
-    orientation === "landscape"
-      ? true
-      : orientation === "portrait"
-        ? false
-        : activePhoto
-          ? activePhoto.width >= activePhoto.height
-          : !!template.layouts.landscape;
+  const current = activePhoto && photoOrientation(activePhoto);
+  const direction = orientation === "auto"
+    ? current ?? (template.layouts.landscape ? "landscape" : "portrait")
+    : orientation;
+  const desiredLandscape = direction === "landscape";
 
   if (mode === "current" && activePhoto) {
-    if (orientation === "auto") return activePhoto;
-    const isCurrentLandscape = activePhoto.width >= activePhoto.height;
-    if (isCurrentLandscape === desiredLandscape) return activePhoto;
-    // Use standard demo aspect in the requested orientation while keeping active photo's metadata/profile
-    return {
-      id: `preview-oriented-${desiredLandscape ? "l" : "p"}-${activePhoto.id}`,
-      path: "",
-      fileName: activePhoto.fileName,
-      width: desiredLandscape ? 1500 : 1000,
-      height: desiredLandscape ? 1000 : 1500,
-      megapixels: 1.5,
-      thumbnailDataUrl: activePhoto.thumbnailDataUrl,
-      metadata: activePhoto.metadata,
-      overrides: activePhoto.overrides,
-      profile: activePhoto.profile,
-    };
+    if (direction === current) return activePhoto;
+    // Frame a temporary crop inside the real, rotated image. Changing the
+    // declared width alone stretches the pixels and discards the rotation.
+    const bounds = cropPixels(activePhoto);
+    const rotated = rotationDimensions(activePhoto.width, activePhoto.height, activePhoto.crop?.rotation);
+    const rect = fitCropRatio(bounds, desiredLandscape ? 1.5 : 2 / 3, { ...rotated, x: 0, y: 0 });
+    return { ...activePhoto, crop: normalizedCrop(rect, activePhoto, activePhoto.crop?.rotation) };
   }
 
-  const profileKey = activePhoto?.profile
-    ? `${activePhoto.profile.name}|${activePhoto.profile.copyright}|${activePhoto.profile.signatureDataUrl?.slice(-16) ?? ""}`
-    : "";
-  const cacheKey = `${mode}:${desiredLandscape ? "l" : "p"}:${profileKey}`;
-  const cached = sampleAssetCache.get(cacheKey);
+  // PNGs often share the same final bytes. Profiles are immutable in the workspace.
+  const profile = activePhoto?.profile;
+  const samples = profile ? sampleAssetCache.get(profile) ?? new Map<string, PhotoAsset>() : anonymousSamples;
+  if (profile) sampleAssetCache.set(profile, samples);
+  const cacheKey = mode + ":" + direction;
+  const cached = samples.get(cacheKey);
   if (cached) return cached;
 
   const width = desiredLandscape ? 1500 : 1000;
@@ -395,7 +386,6 @@ export function buildInspectorPreviewPhoto(
     metadata: mode === "no-exif" ? {} : sampleMetadata,
     profile: activePhoto?.profile,
   };
-  if (sampleAssetCache.size >= 24) sampleAssetCache.delete(sampleAssetCache.keys().next().value!);
-  sampleAssetCache.set(cacheKey, asset);
+  samples.set(cacheKey, asset);
   return asset;
 }

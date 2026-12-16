@@ -58,3 +58,16 @@ test("bulk fill respects shared, locked and grouped variables while visibility r
   for (const layer of design.layers) if (missing.layerIds.has(layer.id)) layer.visible = false;
   assert.equal(worksWithoutExif({layouts:{portrait: design}}, photo), true);
 });
+
+test('a locked manufacturer brand also protects the camera model that controls its display', () => {
+  const design = createDefaultDocument();
+  const layer = {...design.layers[0], region: 'canvas', visible: true};
+  design.layers = [
+    {...layer, id:'brand', source:'custom', customValue:'{make|brand}', textOptions:{variables:true}, locked:true},
+    {...layer, id:'model', source:'model'},
+  ];
+  const panasonic = {...photo,metadata:{make:'Panasonic'}};
+  assert.deepEqual(missingMetadata(design, panasonic).editable, []);
+  design.layers[0].customValue = '{make|upper}';
+  assert.deepEqual(missingMetadata(design, panasonic).editable, ['model']);
+});

@@ -52,6 +52,11 @@ export function cropPixels(photo: CropPhoto): Rect {
   return { x, y, width: right - x, height: bottom - y };
 }
 
+export function photoOrientation(photo: CropPhoto): "landscape" | "portrait" {
+  const crop = cropPixels(photo);
+  return crop.width >= crop.height ? "landscape" : "portrait";
+}
+
 export function normalizedCrop(rect: Rect, photo: Pick<PhotoAsset, "width" | "height">, rotation = 0): PhotoCrop | undefined {
   const angle = normalizeRotation(rotation);
   const bounds = rotationDimensions(photo.width, photo.height, angle);

@@ -33,7 +33,7 @@ function formatValue(value: string, format: string, key: string, resolve: (key:s
 }
 
 /** A small data formatter, with no evaluation or recursive expansion of metadata. */
-export function expandTextPattern(pattern: string, resolve: (key:string)=>string|undefined, options: TextOptions={}) {
+export function expandTextPattern(pattern: string, resolve: (key:string, format?: string)=>string|undefined, options: TextOptions={}) {
   const issues:string[]=[],missing=new Set<string>();
   function section(text:string,optional=false): {text:string;absent:boolean} {
     let output='',absent=false;
@@ -54,7 +54,7 @@ export function expandTextPattern(pattern: string, resolve: (key:string)=>string
         if(extra.length || !/^(?:[A-Za-z][A-Za-z0-9]*|exif:[^{}|\r\n]{1,120})$/.test(key) || key==='signatureImage')issues.push(`无效的文字变量：${key}`);
         else {
           try {
-            const value=resolve(key);
+            const value=resolve(key, format);
             if(!value?.trim()) {
               absent=true;if(!optional)missing.add(key);
               if(!optional&&options.missing==='fallback')output+=options.fallback??'';

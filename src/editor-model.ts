@@ -9,7 +9,8 @@ import type {
   WatermarkLayer,
 } from "./types";
 import { builtInDefaultTemplateId, builtInTemplates } from "./builtin-template-catalog.ts";
-import { cropPixels } from "./photo-crop.ts";
+import { cropPixels, photoOrientation } from "./photo-crop.ts";
+export { photoOrientation };
 import { isProfileSource } from "./personal-profile.ts";
 import {
   defaultMarkOptions,
@@ -139,11 +140,6 @@ export function createDefaultDocument(): EditorDocument {
 
 export function cloneDocument(document: EditorDocument): EditorDocument {
   return structuredClone(document);
-}
-
-export function photoOrientation(photo: PhotoAsset): "landscape" | "portrait" {
-  const crop = cropPixels(photo);
-  return crop.width >= crop.height ? "landscape" : "portrait";
 }
 
 export function templateLayoutFor(

@@ -370,3 +370,25 @@ test('buildInspectorPreviewPhoto returns a cached reference for repeat sample pr
   assert.ok(first);
   assert.strictEqual(first, second);
 });
+
+test('inspector matches the turned crop and never stretches a forced opposite preview', () => {
+  const photo = {id: 'p', width: 6000, height: 4000, crop: {x: .1, y: .1, width: .8, height: .8, rotation: 90}};
+  const before = structuredClone(photo);
+  assert.equal(buildInspectorPreviewPhoto('current', 'portrait', photo, builtIns[0]), photo);
+  const landscape = buildInspectorPreviewPhoto('current', 'landscape', photo, builtIns[0]);
+  assert.equal(landscape.crop.rotation, 90);
+  assert.equal(landscape.crop.x, .1);
+  assert.ok(landscape.crop.width * 4000 > landscape.crop.height * 6000);
+  assert.equal(landscape.width, photo.width);
+  assert.equal(buildInspectorPreviewPhoto('standard', 'auto', photo, builtIns[0]).height, 1500);
+  assert.deepEqual(photo, before);
+});
+
+test('switching signatures with the same PNG trailer refreshes the inspector sample', () => {
+  const sample = signatureDataUrl => buildInspectorPreviewPhoto('standard', 'auto',
+    {width: 600, height: 400, profile: {name: 'A', copyright: '', signatureDataUrl}}, builtIns[0]);
+  const first = sample('AAAA' + 'AAAAAElFTkSuQmCC');
+  const second = sample('BBBB' + 'AAAAAElFTkSuQmCC');
+  assert.notEqual(first.profile.signatureDataUrl, second.profile.signatureDataUrl);
+  assert.equal(sample(undefined).profile.signatureDataUrl, undefined);
+});

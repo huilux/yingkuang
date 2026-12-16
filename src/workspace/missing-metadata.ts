@@ -6,7 +6,7 @@ import type { EditorDocument, MetadataKey, PhotoAsset, TemplateRecord } from "..
 
 // A photo override affects every occurrence of the field, including variables
 // in other layers, even if only one layer prompted the user to fill it.
-function protectedFields(design: EditorDocument) {
+export function protectedFields(design: EditorDocument) {
   const locked = new Set<string>();
   const groups = new Set<string>();
   for (const layer of design.layers) {
@@ -15,8 +15,9 @@ function protectedFields(design: EditorDocument) {
   for (const layer of design.layers) {
     if (!layer.locked && !(layer.groupId && groups.has(layer.groupId))) continue;
     if (layer.source === "custom" && layer.textOptions?.variables) {
-      expandTextPattern(layer.customValue, key => {
+      expandTextPattern(layer.customValue, (key, format) => {
         locked.add(key);
+        if (key === "make" && format === "brand") locked.add("model");
         return undefined;
       });
     } else {
