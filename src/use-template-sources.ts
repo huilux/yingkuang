@@ -25,6 +25,7 @@ export function useTemplateSources() {
 
   const applySnapshot = useCallback((snapshot: SourcesSnapshot | undefined) => {
     if (!snapshot || !alive.current) return;
+    setReady(true);
     setOfficialBaseUrl(snapshot.officialBaseUrl || officialTemplateConfig.baseUrl);
     setOfficialMirrorUrl(snapshot.officialMirrorUrl ?? null);
     setSources(Array.isArray(snapshot.sources) ? snapshot.sources : []);
@@ -36,13 +37,13 @@ export function useTemplateSources() {
     if (native) {
       void invoke<SourcesSnapshot>("list_template_sources")
         .then((snapshot) => {
-          if (!cancelled) applySnapshot(snapshot);
+          if (cancelled) return;
+          if (snapshot) applySnapshot(snapshot);
+          else setReady(true);
         })
-        .catch(() => {
-          // Graceful fallback when running under minimal IPC mocks that omit custom source commands.
-        })
-        .finally(() => {
-          if (!cancelled) setReady(true);
+        .catch((cause) => {
+          // Do not replace a stored external default with a fallback on a failed read.
+          if (!cancelled) setError(String(cause));
         });
     }
     return () => {

@@ -78,6 +78,8 @@ pub(crate) struct SyncedSourceCache {
     pub synced_at: u64,
     pub verified_signature: bool,
     pub mode: String,
+    #[serde(default)]
+    catalog_sha256: Option<String>,
     pub catalog: String,
     pub template_count: usize,
 }
@@ -331,15 +333,29 @@ fn source_cache_dir(dir: &Path, id: &str) -> PathBuf {
     dir.join("sources").join(id)
 }
 
-fn read_registry(dir: &Path) -> SourceRegistry {
+fn read_registry(dir: &Path) -> Result<SourceRegistry, String> {
     let path = registry_path(dir);
-    let Ok(raw) = read_limited(&path, 512 * 1024) else {
-        return SourceRegistry::default();
-    };
-    serde_json::from_str::<SourceRegistry>(&raw)
-        .ok()
-        .filter(|reg| reg.version == 1)
-        .unwrap_or_default()
+    match fs::symlink_metadata(&path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(SourceRegistry::default());
+        }
+        Ok(meta) if meta.is_file() => (),
+        _ => return Err("无法读取模板源配置，已保留原记录。请检查 sources.json".into()),
+    }
+    let raw = read_limited(&path, 512 * 1024)?;
+    let registry: SourceRegistry =
+        serde_json::from_str(&raw).map_err(|_| "模板源配置损坏，请先备份并恢复 sources.json")?;
+    let mut ids = HashSet::new();
+    if registry.version != 1
+        || registry.sources.len() > MAX_SOURCES
+        || registry
+            .sources
+            .iter()
+            .any(|cfg| validate_source_id(&cfg.id).is_err() || !ids.insert(&cfg.id))
+    {
+        return Err("模板源配置版本或内容不受支持，已保留原记录。请先备份 sources.json".into());
+    }
+    Ok(registry)
 }
 
 fn write_registry(dir: &Path, registry: &SourceRegistry) -> Result<(), String> {
@@ -348,8 +364,9 @@ fn write_registry(dir: &Path, registry: &SourceRegistry) -> Result<(), String> {
 }
 
 pub(crate) fn effective_official_base_url(dir: &Path) -> String {
-    let reg = read_registry(dir);
-    reg.official_mirror_url
+    read_registry(dir)
+        .ok()
+        .and_then(|registry| registry.official_mirror_url)
         .filter(|url| validate_remote_url(url, false).is_ok())
         .unwrap_or_else(|| official_config().base_url)
 }
@@ -360,7 +377,7 @@ fn read_source_cache(
     is_remote: bool,
 ) -> Result<SyncedSourceCache, String> {
     let raw = read_limited(path, MAX_SOURCE_CACHE)?;
-    let cache: SyncedSourceCache =
+    let mut cache: SyncedSourceCache =
         serde_json::from_str(&raw).map_err(|_| "自定义模板源缓存损坏")?;
     if cache.format != "yingkuang-source-cache" || cache.version != 1 {
         return Err("自定义模板源缓存格式不支持".into());
@@ -372,10 +389,23 @@ fn read_source_cache(
     {
         return Err("自定义模板源缓存校验失败".into());
     }
+    // The feed checksum describes the original payload, not this normalized catalog.
+    if let Some(digest) = &cache.catalog_sha256
+        && *digest != sha256_hex(cache.catalog.as_bytes())
+    {
+        return Err("自定义模板源缓存内容校验失败".into());
+    }
     let validated = extract_templates_from_document(&cache.catalog, expected_source_id, is_remote)?;
     if validated.len() != cache.template_count {
         return Err("自定义模板源缓存模板数量校验失败".into());
     }
+    cache.catalog = pack_normalized_catalog(
+        expected_source_id,
+        &cache.feed_version,
+        cache.revision,
+        &validated,
+    )?;
+    cache.catalog_sha256 = Some(sha256_hex(cache.catalog.as_bytes()));
     Ok(cache)
 }
 
@@ -408,18 +438,18 @@ fn source_state(dir: &Path, config: TemplateSourceConfig) -> SourceState {
     }
 }
 
-fn snapshot_at(dir: &Path) -> SourcesSnapshot {
-    let reg = read_registry(dir);
+fn snapshot_at(dir: &Path) -> Result<SourcesSnapshot, String> {
+    let reg = read_registry(dir)?;
     let sources = reg
         .sources
         .into_iter()
         .map(|cfg| source_state(dir, cfg))
         .collect();
-    SourcesSnapshot {
+    Ok(SourcesSnapshot {
         official_base_url: official_config().base_url,
         official_mirror_url: reg.official_mirror_url,
         sources,
-    }
+    })
 }
 
 fn download_url(
@@ -731,6 +761,7 @@ fn sync_remote_feed(
         } else {
             "https-feed".into()
         },
+        catalog_sha256: Some(sha256_hex(catalog.as_bytes())),
         catalog,
         template_count: all_templates.len(),
     })
@@ -810,6 +841,7 @@ fn fetch_remote_source(
                 } else {
                     "https-package".into()
                 },
+                catalog_sha256: Some(sha256_hex(catalog.as_bytes())),
                 catalog,
                 template_count: items.len(),
             }))
@@ -839,6 +871,7 @@ fn fetch_remote_source(
                 synced_at: now_ms(),
                 verified_signature: false,
                 mode: "direct-json".into(),
+                catalog_sha256: Some(sha256_hex(catalog.as_bytes())),
                 catalog,
                 template_count: items.len(),
             }))
@@ -907,6 +940,7 @@ fn fetch_local_source(config: &TemplateSourceConfig) -> Result<SyncedSourceCache
             synced_at: now_ms(),
             verified_signature,
             mode: "local-feed".into(),
+            catalog_sha256: Some(sha256_hex(catalog.as_bytes())),
             catalog,
             template_count: all_templates.len(),
         });
@@ -991,6 +1025,7 @@ fn fetch_local_source(config: &TemplateSourceConfig) -> Result<SyncedSourceCache
         synced_at: now_ms(),
         verified_signature: false,
         mode: "local-folder".into(),
+        catalog_sha256: Some(sha256_hex(catalog.as_bytes())),
         catalog,
         template_count: all_templates.len(),
     })
@@ -1020,7 +1055,7 @@ fn persist_synced_cache(
 fn sync_source_at(dir: &Path, id: &str) -> Result<SourceState, String> {
     let (config, existing_cache) = {
         let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
-        let reg = read_registry(dir);
+        let reg = read_registry(dir)?;
         let cfg = reg
             .sources
             .into_iter()
@@ -1046,7 +1081,7 @@ fn sync_source_at(dir: &Path, id: &str) -> Result<SourceState, String> {
     };
 
     let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
-    let latest_reg = read_registry(dir);
+    let latest_reg = read_registry(dir)?;
     let current_cfg = latest_reg
         .sources
         .into_iter()
@@ -1105,7 +1140,7 @@ fn test_source_config(raw: TemplateSourceConfig) -> Result<SourceTestResult, Str
 fn save_source_at(dir: &Path, raw: TemplateSourceConfig) -> Result<SourcesSnapshot, String> {
     let config = validate_source_config(&raw)?;
     let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
-    let mut reg = read_registry(dir);
+    let mut reg = read_registry(dir)?;
     let duplicate_name = reg
         .sources
         .iter()
@@ -1133,26 +1168,26 @@ fn save_source_at(dir: &Path, raw: TemplateSourceConfig) -> Result<SourcesSnapsh
         reg.sources.push(config);
     }
     write_registry(dir, &reg)?;
-    Ok(snapshot_at(dir))
+    snapshot_at(dir)
 }
 
 fn remove_source_at(dir: &Path, id: &str) -> Result<SourcesSnapshot, String> {
     validate_source_id(id)?;
     let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
-    let mut reg = read_registry(dir);
+    let mut reg = read_registry(dir)?;
     reg.sources.retain(|item| item.id != id);
     write_registry(dir, &reg)?;
     let cache_dir = source_cache_dir(dir, id);
     if cache_dir.exists() {
         let _ = fs::remove_dir_all(&cache_dir);
     }
-    Ok(snapshot_at(dir))
+    snapshot_at(dir)
 }
 
 fn rollback_source_at(dir: &Path, id: &str) -> Result<SourceState, String> {
     validate_source_id(id)?;
     let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
-    let reg = read_registry(dir);
+    let reg = read_registry(dir)?;
     let config = reg
         .sources
         .into_iter()
@@ -1178,7 +1213,7 @@ pub(crate) async fn list_template_sources(
     let dir = directory(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
-        Ok(snapshot_at(&dir))
+        snapshot_at(&dir)
     })
     .await
     .map_err(|_| "读取模板源列表失败")?
@@ -1193,10 +1228,10 @@ pub(crate) async fn set_official_mirror(
     tauri::async_runtime::spawn_blocking(move || {
         let normalized = normalize_mirror_url(url)?;
         let _guard = SOURCES_LOCK.lock().map_err(|_| "模板源正忙")?;
-        let mut reg = read_registry(&dir);
+        let mut reg = read_registry(&dir)?;
         reg.official_mirror_url = normalized;
         write_registry(&dir, &reg)?;
-        Ok(snapshot_at(&dir))
+        snapshot_at(&dir)
     })
     .await
     .map_err(|_| "保存官方镜像地址失败")?
@@ -1360,6 +1395,19 @@ mod tests {
         };
         write_registry(temp.path(), &reg).unwrap();
         assert_eq!(effective_official_base_url(temp.path()), mirror);
+    }
+
+    #[test]
+    fn invalid_registries_are_never_overwritten_by_source_edits() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = registry_path(temp.path());
+        assert!(snapshot_at(temp.path()).unwrap().sources.is_empty());
+        for raw in ["{broken", r#"{"version":99,"sources":[]}"#] {
+            fs::write(&path, raw).unwrap();
+            assert!(snapshot_at(temp.path()).is_err());
+            assert!(remove_source_at(temp.path(), "my-local").is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), raw);
+        }
     }
 
     #[test]
@@ -1585,9 +1633,25 @@ mod tests {
         let cache_path = source_cache_dir(root.path(), "tamper-test").join("current.json");
         let mut cache_json: Value =
             serde_json::from_str(&fs::read_to_string(&cache_path).unwrap()).unwrap();
+        let mut altered = cache_json.clone();
+        let mut catalog: Value =
+            serde_json::from_str(altered["catalog"].as_str().unwrap()).unwrap();
+        catalog["templates"][0]["name"] = json!("意外修改");
+        altered["catalog"] = json!(catalog.to_string());
+        fs::write(&cache_path, altered.to_string()).unwrap();
+        assert!(read_source_cache(&cache_path, "tamper-test", false).is_err());
+        // Legacy records lack the local checksum. Re-validate and normalize them.
+        altered.as_object_mut().unwrap().remove("catalogSha256");
+        fs::write(&cache_path, altered.to_string()).unwrap();
+        assert!(
+            read_source_cache(&cache_path, "tamper-test", false)
+                .unwrap()
+                .catalog_sha256
+                .is_some()
+        );
         cache_json["sourceId"] = Value::String("other-source".into());
         fs::write(&cache_path, serde_json::to_vec(&cache_json).unwrap()).unwrap();
-        let snap = snapshot_at(root.path());
+        let snap = snapshot_at(root.path()).unwrap();
         let state = snap
             .sources
             .iter()
