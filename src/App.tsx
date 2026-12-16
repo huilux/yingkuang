@@ -110,7 +110,7 @@ import type { UiPreferences } from "./ui-preferences";
 import { builtInDefaultTemplateId, type BuiltInTemplateCatalog } from "./builtin-template-catalog";
 import {useTemplateUpdates} from "./use-template-updates";
 import { useTemplateSources } from "./use-template-sources";
-import { mergeTemplatesWithSources } from "./template-sources";
+import { mergeTemplatesWithSources, sourceDefaultPending } from "./template-sources";
 import type { EditorCanvasHandle } from "./EditorCanvas";
 import { LayerInspector, type LayerView } from "./LayerInspector";
 import { SliderRow, Segmented } from "./EditorControls";
@@ -296,12 +296,9 @@ function App() {
   const [templates, setTemplates] = useState<TemplateRecord[]>(initialLibrary.templates);
   const [officialCatalog,setOfficialCatalog] = useState(initialLibrary.catalog);
   const [overrideBases,setOverrideBases] = useState(initialLibrary.overrideBases);
-  const [initialStoredDefault] = useState<string | null>(() => {
-    try { return localStorage.getItem(defaultTemplateKey); } catch { return null; }
-  });
-  const [defaultTemplateId, setDefaultTemplateId] = useState(() => readDefaultTemplateId(initialLibrary.templates,initialLibrary.catalog,initialLibrary.referenceMap));
-  const templateReferences=useRef(initialLibrary.referenceMigrations);
-  const defaultTemplateRef=useRef(defaultTemplateId);defaultTemplateRef.current=defaultTemplateId;
+  const [preferredTemplateId, setDefaultTemplateId] = useState(() =>
+    readDefaultTemplateId(initialLibrary.templates, initialLibrary.catalog, initialLibrary.referenceMap));
+  const templateReferences = useRef(initialLibrary.referenceMigrations);
   const localTemplatesRef=useRef(templates);localTemplatesRef.current=templates;
   const templateSources = useTemplateSources();
   const allTemplates = useMemo(
@@ -309,20 +306,17 @@ function App() {
     [templates, templateSources.syncedTemplates],
   );
   const templatesRef=useRef(allTemplates);templatesRef.current=allTemplates;
-  const restoredSourceDefault = useRef(false);
+  // A missing source cache changes what we can apply, not what the user chose.
+  const defaultTemplateId = useMemo(() => allTemplates.some(item => item.id === preferredTemplateId)
+    ? preferredTemplateId : builtInDefaultTemplateId(officialCatalog),
+    [allTemplates, preferredTemplateId, officialCatalog]);
+  const defaultTemplateRef = useRef(defaultTemplateId);
+  defaultTemplateRef.current = defaultTemplateId;
   useEffect(() => {
-    if (!templateSources.ready) return;
-    if (!restoredSourceDefault.current) {
-      restoredSourceDefault.current = true;
-      if (initialStoredDefault && initialStoredDefault !== defaultTemplateRef.current && allTemplates.some((item) => item.sourceId && item.id === initialStoredDefault)) {
-        setDefaultTemplateId(initialStoredDefault);
-        return;
-      }
-    }
-    if (!allTemplates.some((item) => item.id === defaultTemplateRef.current)) {
-      setDefaultTemplateId(builtInDefaultTemplateId(officialCatalog));
-    }
-  }, [templateSources.ready, allTemplates, initialStoredDefault, officialCatalog]);
+    if (!templateSources.ready || preferredTemplateId === defaultTemplateId ||
+        sourceDefaultPending(preferredTemplateId, templateSources.sources)) return;
+    setDefaultTemplateId(defaultTemplateId);
+  }, [templateSources.ready, templateSources.sources, preferredTemplateId, defaultTemplateId]);
   const [templateByPhoto, setTemplateByPhoto] = useState<Record<string, string>>(startEmpty ? {} : { [demoPhoto.id]: builtInDefaultTemplateId() });
   const [projectInfo,setProjectInfo] = useState<ProjectInfo>();
   const [projectDirty,setProjectDirty] = useState(false);
@@ -468,14 +462,14 @@ function App() {
     if(templateWriteBlocked.current)throw new Error("本机模板库尚未恢复，已保留原记录");
     const result=rebaseTemplateLibrary(templates,officialCatalog,catalog,overrideBases);
     const references=appendTemplateReferenceMigration(templateReferences.current,result.idMap);
-    const nextDefault=result.idMap[defaultTemplateId]??defaultTemplateId;
+    const nextDefault=result.idMap[preferredTemplateId]??preferredTemplateId;
     const persistedDefault = result.templates.some((item) => item.id === nextDefault) ? nextDefault : undefined;
     // Persist the baseline and edits as one snapshot before changing the UI.
     localStorage.setItem(templatesKey,serializeUserTemplates(result.templates,catalog,result.overrideBases,persistedDefault,references));
     templateReferences.current=references;
     defaultTemplateRef.current=nextDefault;templatesRef.current=mergeTemplatesWithSources(result.templates, templateSources.syncedTemplates);
     setTemplates(result.templates);setOfficialCatalog(catalog);setOverrideBases(result.overrideBases);
-    if(nextDefault!==defaultTemplateId)setDefaultTemplateId(nextDefault);
+    if(nextDefault!==preferredTemplateId)setDefaultTemplateId(nextDefault);
     if(Object.keys(result.idMap).length) {
       restoredSession.current=migrateSessionTemplateReferences(restoredSession.current,references);
       setTemplateByPhoto(current=>Object.fromEntries(Object.entries(current).map(([id,template])=>[id,result.idMap[template]??template])));
@@ -560,16 +554,16 @@ function App() {
 
   useEffect(() => {
     if (templateWriteBlocked.current) { storageError("templates", initialLibrary.issue); return; }
-    const persistedDefault = templates.some((item) => item.id === defaultTemplateId) ? defaultTemplateId : undefined;
+    const persistedDefault = templates.some(item => item.id === preferredTemplateId) ? preferredTemplateId : undefined;
     try { localStorage.setItem(templatesKey, serializeUserTemplates(templates,officialCatalog,overrideBases,persistedDefault,templateReferences.current)); storageError("templates", ""); }
     catch (error) { storageError("templates", `模板库暂未保存，请先导出备份：${String(error)}`); }
-  }, [templates,officialCatalog,overrideBases,defaultTemplateId]);
+  }, [templates,officialCatalog,overrideBases,preferredTemplateId]);
 
   useEffect(() => {
     if (!templateSources.ready) return;
-    try { localStorage.setItem(defaultTemplateKey, defaultTemplateId); storageError("defaultTemplate", ""); }
+    try { localStorage.setItem(defaultTemplateKey, preferredTemplateId); storageError("defaultTemplate", ""); }
     catch { storageError("defaultTemplate", "默认模板未能保存，下次启动可能恢复旧设置。"); }
-  }, [defaultTemplateId, templateSources.ready]);
+  }, [preferredTemplateId, templateSources.ready]);
 
   useEffect(() => {
     if (!isNative) return;
@@ -765,7 +759,7 @@ function App() {
   }, []);
 
   function retryDefaultTemplateSave() {
-    try { localStorage.setItem(defaultTemplateKey, defaultTemplateId); storageError("defaultTemplate", ""); }
+    try { localStorage.setItem(defaultTemplateKey, preferredTemplateId); storageError("defaultTemplate", ""); }
     catch { storageError("defaultTemplate", "默认模板仍未能保存，请检查可用存储空间后重试。"); }
   }
 
@@ -774,7 +768,7 @@ function App() {
     try {
       const key = scope === "session" ? sessionKey : templatesKey;
       const keys = scope === "session" ? [key] : [key, "yingkuang-templates-v2", "yingkuang-templates-v1"];
-      const persistedDefault = templates.some((item) => item.id === defaultTemplateId) ? defaultTemplateId : undefined;
+      const persistedDefault = templates.some(item => item.id === preferredTemplateId) ? preferredTemplateId : undefined;
       const currentContent = scope === "session" ? JSON.stringify(captureSession()) : serializeUserTemplates(templates,officialCatalog,overrideBases,persistedDefault,templateReferences.current);
       if (scope === "session") parseSession(currentContent);
       setPendingStorageRecovery({ scope, key, label: scope === "session" ? "工作记录" : "模板库",
@@ -1591,7 +1585,7 @@ function App() {
     const toKeep = keepFavorites
       ? sourceItems.filter((item) => templatePrefs.favorites.includes(item.id))
       : [];
-    const defaultBelongedToSource = sourceItems.some((item) => item.id === defaultTemplateRef.current);
+    const defaultBelongedToSource = sourceItems.some(item => item.id === preferredTemplateId);
 
     const removed = await templateSources.removeSource(sourceId);
     if (!removed) return false;
@@ -1617,8 +1611,8 @@ function App() {
       setTemplates((current) => [...current, ...promoted]);
       setTemplatePrefs(current => remapTemplatePreferences(current, promotedMap));
     }
-    if (promotedMap[defaultTemplateRef.current]) {
-      setDefaultTemplateId(promotedMap[defaultTemplateRef.current]);
+    if (promotedMap[preferredTemplateId]) {
+      setDefaultTemplateId(promotedMap[preferredTemplateId]);
     } else if (defaultBelongedToSource) {
       setDefaultTemplateId(builtInDefaultTemplateId(officialCatalog));
     }

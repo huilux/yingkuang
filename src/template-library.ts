@@ -198,6 +198,8 @@ export function readDefaultTemplateId(templates: TemplateRecord[], catalog = bun
     if(saved?.version===3 && typeof snapshotDefault==="string" && templates.some(template=>template.id===snapshotDefault))return snapshotDefault;
     const stored = localStorage.getItem(defaultTemplateKey);
     const id=stored?resolveTemplateReference(stored,referenceMap):null;
+    // External templates arrive asynchronously, after the local library.
+    if (id && id.length <= 100 && /^src_[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(id)) return id;
     return templates.some((template) => template.id === id) ? id! : builtInDefaultTemplateId(catalog);
   } catch { return builtInDefaultTemplateId(catalog); }
 }

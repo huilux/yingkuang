@@ -123,6 +123,17 @@ export function unpackSourceTemplates(state: SourceState): TemplateRecord[] {
   }
 }
 
+// A disabled or deliberately removed source falls back normally. A failed
+// read or an unpopulated cache may still provide the preferred ID after sync.
+export function sourceDefaultPending(id: string, sources: readonly SourceState[]) {
+  return sources.some(state => {
+    const key = state.config.id;
+    if (!state.config.enabled || !(id.startsWith(`src_${key}__`) ||
+        (key.length > 32 && id.startsWith(`src_${key.slice(0, 32)}__`)))) return false;
+    return !!state.issue || !state.current || !unpackSourceTemplates(state).length;
+  });
+}
+
 export function mergeTemplatesWithSources(
   localTemplates: readonly TemplateRecord[],
   syncedTemplates: readonly TemplateRecord[],

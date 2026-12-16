@@ -67,6 +67,7 @@
     }
     if (command === 'sync_template_source') {
       const target = customSources.find(item => item.config.id === args.id);
+      target.issue = null;
       target.current = {
         format: 'yingkuang-source-cache', version: 1, sourceId: args.id,
         feedVersion: '2026.12.1', revision: 1, notes: '测试 CDN 同步',
@@ -133,8 +134,33 @@
     const rows = [...manager().querySelectorAll('.template-manager-row')];
     t.assert(rows.length === 1 && rows[0].textContent.includes('CDN 胶片宽幅'), 'Synced template not shown under source filter');
 
+    const sourceDefault = 'src_' + customSources[0].config.id + '__' + remoteTpl.id;
+    const defaultField = () => host.querySelector('select[aria-label="新照片使用模板"]');
+    defaultField().value = sourceDefault;
+    defaultField().dispatchEvent(new Event('change', {bubbles:true}));
+    await t.waitFor(() => localStorage.getItem(keys[2]) === sourceDefault, 'Could not set source default');
+    // A failed cache validation still returns the configured source in a successful IPC response.
+    customSources[0].current = null;
+    customSources[0].issue = '缓存不可用，请重新同步';
+    root.render(null);
+    await t.frame();
+    root.render(React.createElement(App, {key:'restart'}));
+    await t.browseTemplates(host);
+    await t.waitFor(() => defaultField() && !host.querySelector('[aria-label="项目管理"]').disabled, 'Restart did not finish');
+    button('管理模板库').click();
+    await t.waitFor(manager, 'Manager missing after source cache failure');
+    manager().querySelector('.template-source-summary').click();
+    await t.waitFor(() => manager().textContent.includes('缓存不可用'), 'Missing cache warning');
+    t.assert(localStorage.getItem(keys[2]) === sourceDefault && defaultField().value !== sourceDefault,
+      'A temporary fallback overwrote the saved source default');
+    button('立即同步', manager()).click();
+    await t.waitFor(() => defaultField().value === sourceDefault, 'Sync did not restore the preferred source template');
+    button('返回模板库', manager()).click();
+    await t.waitFor(() => manager().querySelector('.template-manager-workspace'), 'Cannot return after sync');
+    [...manager().querySelectorAll('.template-nav-item')].find(el => el.textContent.includes('我的 R2 胶片源')).click();
+    await t.frame();
     // Star the synced template, then delete the source while keeping favorites as personal templates.
-    rows[0].querySelector('.template-card-fav').click();
+    manager().querySelector('.template-manager-row .template-card-fav').click();
     await t.frame();
     manager().querySelector('.template-source-summary').click();
     await t.waitFor(() => manager().querySelector('.template-sources-view'), 'Sources view did not reopen');
@@ -152,6 +178,7 @@
     t.assert(personalRows.length === 1 && personalRows[0].textContent.includes('CDN 胶片宽幅'), 'Favorited template was not preserved as personal copy');
 
     return {
+      sourceDefaultRecovered: true,
       mirrorConfigured: true,
       customSourceTestedAndSynced: true,
       syncedTemplateBrowsableBySource: true,

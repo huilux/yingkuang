@@ -425,9 +425,13 @@ fn source_state(dir: &Path, config: TemplateSourceConfig) -> SourceState {
         },
         Err(error) if current_path.exists() => SourceState {
             config,
+            issue: Some(if previous.is_some() {
+                format!("{error}；已回退到可用缓存")
+            } else {
+                format!("{error}；没有可用缓存，请重新同步")
+            }),
             current: previous,
             previous_version: None,
-            issue: Some(format!("{error}；已回退到可用缓存")),
         },
         Err(_) => SourceState {
             config,
@@ -1658,7 +1662,7 @@ mod tests {
             .find(|s| s.config.id == "tamper-test")
             .unwrap();
         assert!(state.current.is_none());
-        assert!(state.issue.is_some());
+        assert!(state.issue.as_ref().unwrap().contains("请重新同步"));
     }
 
     #[cfg(unix)]
