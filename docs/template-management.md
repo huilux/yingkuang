@@ -4,6 +4,8 @@
 
 [创作规范](template-authoring.md) · [签名与部署](release.md#发布内置模板) · [用户操作](user-guide.md#模板与备份) · [校验与缓存](architecture.md#模板更新与安全边界)
 
+[无参数示例](../templates/no-exif.json)是用户可选的个人模板备份，独立于官方签名目录。可通过「模板库 → 更多 → 添加无参数模板」导入。修改示例后运行 `npm run templates:audit -- --source templates/no-exif.json --strict` 及模板导入回归。
+
 ## 文件分工
 
 | 位置 | 用途 | 维护方式 |
