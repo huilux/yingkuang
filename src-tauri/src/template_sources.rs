@@ -423,7 +423,7 @@ fn source_state(dir: &Path, config: TemplateSourceConfig) -> SourceState {
             current: Some(current),
             issue: None,
         },
-        Err(error) if current_path.exists() => SourceState {
+        Err(error) if current_path.exists() || previous.is_some() => SourceState {
             config,
             issue: Some(if previous.is_some() {
                 format!("{error}；已回退到可用缓存")
@@ -1440,6 +1440,14 @@ mod tests {
         let second = sync_source_at(data_dir.path(), "my-local").unwrap();
         assert_ne!(second.current.as_ref().unwrap().feed_version, first_ver);
         assert_eq!(second.previous_version.as_deref(), Some(first_ver.as_str()));
+
+        // A missing current file is still a fallback, not a successful sync
+        // that deliberately removed any templates added in the newer cache.
+        let current = source_cache_dir(data_dir.path(), "my-local").join("current.json");
+        fs::rename(&current, current.with_extension("missing")).unwrap();
+        let fallback = source_state(data_dir.path(), second.config.clone());
+        assert_eq!(fallback.current.as_ref().unwrap().feed_version, first_ver);
+        assert!(fallback.issue.as_ref().unwrap().contains("回退"));
 
         let rolled = rollback_source_at(data_dir.path(), "my-local").unwrap();
         assert_eq!(rolled.current.as_ref().unwrap().feed_version, first_ver);
