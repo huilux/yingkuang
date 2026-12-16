@@ -254,11 +254,6 @@ export async function documentPreviewImage(
   const oriented = detail && rotatedPhotoBitmap(detail, photo.width, photo.height, photo.crop?.rotation);
   const canvas = await rasterize(source, document.frame, geometry, signal, true, maxSize, photo, warmFrame, oriented);
   if (!canvas || signal.aborted) return null;
-  await ensureFontsLoaded(
-    document.layers
-      .filter((layer) => !isNonTextSource(layer.source) && isVisible(layer, document.regions))
-      .map((layer) => layer.fontFamily),
-  );
   await window.document.fonts.ready;
   if (signal.aborted) return null;
   const maxPaletteCount = document.layers

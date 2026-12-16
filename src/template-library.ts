@@ -270,9 +270,19 @@ export function parseTemplateBackup(source: string, maxTemplates = Infinity): Te
   return value as TemplateBackup;
 }
 
-export function findTemplateConflict(existing: TemplateRecord[], incoming: TemplateRecord): TemplateRecord | undefined {
-  return existing.find((item) => item.id === incoming.id) ??
-    existing.find((item) => item.name.trim().toLocaleLowerCase() === incoming.name.trim().toLocaleLowerCase());
+export function templateConflictLookup(existing: TemplateRecord[]) {
+  const byId = new Map<string, TemplateRecord>();
+  const byName = new Map<string, TemplateRecord>();
+  for (const item of existing) {
+    const name = item.name.trim().toLocaleLowerCase();
+    if (!byId.has(item.id)) byId.set(item.id, item);
+    if (!byName.has(name)) byName.set(name, item);
+  }
+  return (item: TemplateRecord) => byId.get(item.id) ?? byName.get(item.name.trim().toLocaleLowerCase());
+}
+
+export function findTemplateConflict(existing: TemplateRecord[], incoming: TemplateRecord) {
+  return templateConflictLookup(existing)(incoming);
 }
 
 export function importTemplates(existing: TemplateRecord[], decisions: ImportDecision[], reservedIds?: ReadonlySet<string>): { templates: TemplateRecord[]; imported: number; idMap: Record<string, string> } {

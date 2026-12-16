@@ -298,8 +298,8 @@ function App() {
   const localTemplatesRef=useRef(templates);localTemplatesRef.current=templates;
   const templateSources = useTemplateSources();
   const allTemplates = useMemo(
-    () => mergeTemplatesWithSources(templates, templateSources.sources),
-    [templates, templateSources.sources],
+    () => mergeTemplatesWithSources(templates, templateSources.syncedTemplates),
+    [templates, templateSources.syncedTemplates],
   );
   const templatesRef=useRef(allTemplates);templatesRef.current=allTemplates;
   const restoredSourceDefault = useRef(false);
@@ -459,7 +459,7 @@ function App() {
     // Persist the baseline and edits as one snapshot before changing the UI.
     localStorage.setItem(templatesKey,serializeUserTemplates(result.templates,catalog,result.overrideBases,persistedDefault,references));
     templateReferences.current=references;
-    defaultTemplateRef.current=nextDefault;templatesRef.current=mergeTemplatesWithSources(result.templates, templateSources.sources);
+    defaultTemplateRef.current=nextDefault;templatesRef.current=mergeTemplatesWithSources(result.templates, templateSources.syncedTemplates);
     setTemplates(result.templates);setOfficialCatalog(catalog);setOverrideBases(result.overrideBases);
     if(nextDefault!==defaultTemplateId)setDefaultTemplateId(nextDefault);
     if(Object.keys(result.idMap).length) {

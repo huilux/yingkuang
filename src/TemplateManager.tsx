@@ -57,7 +57,7 @@ import {
   maxTemplateNameLength,
   maxTemplateBackupBytes,
   templateNameError,
-  findTemplateConflict,
+  templateConflictLookup,
   parseTemplateBackup,
   serializeSingleTemplateExport,
   serializeTemplateBackup,
@@ -741,7 +741,7 @@ export function TemplateManager({
   function applyImport() {
     if (!backup) return;
     const decisions: ImportDecision[] = backup.templates.map((template, index) => {
-      const conflict = findTemplateConflict(localTemplates, template);
+      const conflict = conflicts[index];
       return { template, conflictId: conflict?.id, choice: conflict ? (choices[index] as ImportChoice) : "copy" };
     });
     if (decisions.some((decision) => !decision.choice)) {
@@ -756,8 +756,8 @@ export function TemplateManager({
   function resolveAllConflicts(choice: ImportChoice) {
     if (!backup) return;
     const next: Record<number, ImportChoice> = {};
-    backup.templates.forEach((template, index) => {
-      if (findTemplateConflict(localTemplates, template)) next[index] = choice;
+    conflicts.forEach((conflict, index) => {
+      if (conflict) next[index] = choice;
     });
     setChoices((current) => ({ ...current, ...next }));
     setError("");
@@ -800,13 +800,12 @@ export function TemplateManager({
     void ingestFile(file);
   }
 
-  const backupConflicts = useMemo(
-    () => (backup ? backup.templates.filter((template) => !!findTemplateConflict(localTemplates, template)).length : 0),
+  const conflicts = useMemo(
+    () => backup ? backup.templates.map(templateConflictLookup(localTemplates)) : [],
     [backup, localTemplates],
   );
-  const unresolved = backup?.templates.some(
-    (template, index) => findTemplateConflict(localTemplates, template) && !choices[index],
-  );
+  const backupConflicts = conflicts.filter(Boolean).length;
+  const unresolved = conflicts.some((item, index) => item && !choices[index]);
   const defaultName = templates.find((template) => template.id === defaultTemplateId)?.name;
   const viewMode: TemplateManagerView = effectivePrefs.managerView;
   const hasActiveFilter = filter !== "all" || categoryFilter !== "all" || query.trim().length > 0;
@@ -1088,7 +1087,7 @@ export function TemplateManager({
               <div className="template-import-body" ref={library} data-preview-scroll>
                 <div className="template-import-list">
                   {backup.templates.map((template, index) => {
-                    const conflict = findTemplateConflict(localTemplates, template);
+                    const conflict = conflicts[index];
                     return (
                       <div className="template-import-row" key={`${template.id}-${index}`}>
                         <TemplatePreview template={template} photo={photo} defer={backup.templates.length > 12} />

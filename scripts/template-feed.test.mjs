@@ -84,7 +84,13 @@ test('custom source helpers namespace IDs cleanly, merge enabled sources only, a
   assert.equal(unpacked[0].builtIn,false);
   assert.equal(unpackSourceTemplates(disabledState).length,0);
 
-  const merged=mergeTemplatesWithSources(catalog.templates,[enabledState,disabledState]);
+  const synced = [enabledState,disabledState].flatMap(unpackSourceTemplates);
+  assert.equal(synced[0], unpacked[0]);
+  const updated = {...enabledState, current: {...enabledState.current,
+    catalog: serializeTemplateBackup([{...sample, name:"新版"}],sample.id)}};
+  assert.equal(unpackSourceTemplates(updated)[0].name, "新版");
+  const merged=mergeTemplatesWithSources(catalog.templates,synced);
+  assert.equal(merged.at(-1), synced[0]);
   assert.equal(merged.length,catalog.templates.length+1);
   assert.equal(sourceDisplayName(merged.at(-1),[enabledState]),'我的 R2 源');
 

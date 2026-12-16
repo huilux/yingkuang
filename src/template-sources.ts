@@ -98,18 +98,26 @@ export function namespacedSourceTemplateId(sourceId: string, originalId: string)
   return `src_${safeSrc}__${safeOrig}_${suffix}`.slice(0, 100);
 }
 
+// Each sync replaces only the changed cache object. Keep the other sources'
+// validated records and preview identities while the snapshot is alive.
+const unpacked = new WeakMap<SyncedSourceCache, { id: string; catalog: string; records: TemplateRecord[] }>();
+
 export function unpackSourceTemplates(state: SourceState): TemplateRecord[] {
   if (!state.config.enabled || !state.current?.catalog) return [];
+  const cached = unpacked.get(state.current);
+  if (cached?.id === state.config.id && cached.catalog === state.current.catalog) return cached.records;
   try {
     // External feeds keep the native per-source limit. Full local backups may
     // contain more entries after an upgrade adds new official templates.
     const parsed = parseTemplateBackup(state.current.catalog, 500);
-    return parsed.templates.map((template) => ({
+    const records = parsed.templates.map((template) => ({
       ...template,
       id: namespacedSourceTemplateId(state.config.id, template.id),
       builtIn: false,
       sourceId: state.config.id,
     }));
+    unpacked.set(state.current, { id: state.config.id, catalog: state.current.catalog, records });
+    return records;
   } catch {
     return [];
   }
@@ -117,7 +125,7 @@ export function unpackSourceTemplates(state: SourceState): TemplateRecord[] {
 
 export function mergeTemplatesWithSources(
   localTemplates: readonly TemplateRecord[],
-  sources: readonly SourceState[],
+  syncedTemplates: readonly TemplateRecord[],
 ): TemplateRecord[] {
   const seen = new Set<string>();
   const merged: TemplateRecord[] = [];
@@ -126,13 +134,10 @@ export function mergeTemplatesWithSources(
     seen.add(template.id);
     merged.push(template);
   }
-  for (const state of sources) {
-    if (!state.config.enabled) continue;
-    for (const template of unpackSourceTemplates(state)) {
-      if (seen.has(template.id)) continue;
-      seen.add(template.id);
-      merged.push(template);
-    }
+  for (const template of syncedTemplates) {
+    if (seen.has(template.id)) continue;
+    seen.add(template.id);
+    merged.push(template);
   }
   return merged;
 }
