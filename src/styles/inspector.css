@@ -493,3 +493,14 @@
 .template-tryout b { color: var(--accent); }
 .template-tryout strong { font-weight: 540; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .template-tryout > div span { flex: none; color: var(--text-tertiary); }
+
+.template-suggestion-note {
+  margin: 0; padding: 0 var(--template-inset) 8px; font-size: var(--caption);
+  color: var(--text-secondary); line-height: 1.5;
+}
+.template-tryout [role=status] .tryout-notice {
+  color: var(--warning); max-width: 42%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@container (max-width: 220px) {
+  .template-shortcuts button { padding-inline: 0; }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
+import { tryoutNotice } from "./template-suggestions";
 import { TemplatePreview } from "../TemplatePreview";
 import type { PhotoAsset, TemplateRecord } from "../types";
 
@@ -21,6 +22,7 @@ export function useTemplateTryout(
   const comparing = !!comparison;
   const [a, b] = comparison?.ids.map(id => templates.find(item => item.id === id)) ?? [];
   const candidate = comparison ? (comparison.index ? b : a) : hover;
+  const notice = candidate && tryoutNotice(candidate, photo);
   const target = candidate && list.current?.closest(".workbench")?.querySelector(".editor-panel");
 
   function leave() {
@@ -117,6 +119,7 @@ export function useTemplateTryout(
         <div role="status">
           <b>{comparison ? (comparison.index ? "B" : "A") : "试用"}</b>
           <strong>{candidate.name}</strong>
+          {notice && <span className="tryout-notice" title={notice}>{notice}</span>}
           <span>{comparison ? "Esc 退出对比" : "单击套用"}</span>
         </div>
       </div>, target,

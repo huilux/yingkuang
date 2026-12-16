@@ -71,3 +71,21 @@ test('a locked manufacturer brand also protects the camera model that controls i
   design.layers[0].customValue = '{make|upper}';
   assert.deepEqual(missingMetadata(design, panasonic).editable, ['model']);
 });
+
+test('suggestions follow the cropped frame, actual fallback text, manual values and profile', async () => {
+  const {suggestedTemplates,tryoutNotice} = await import('../src/workspace/template-suggestions.ts');
+  const doc = createDefaultDocument();
+  const template = (id, source, ratio = 1.5, textOptions) => {
+    const layout = {...doc,frame:{...doc.frame,canvasRatio:ratio},
+      layers:source ? [{...doc.layers[0],source,region:'canvas',visible:true,textOptions}] : []};
+    return {id,layouts:{portrait:layout,landscape:layout}};
+  };
+  const templates = [template('name','profileName'),template('blank'),template('iso','iso'),
+    template('portrait',null,2/3),template('alt','lens',1.5,{missing:'fallback',fallback:'Studio'})];
+  const ids = p => suggestedTemplates(templates,p).map(t=>t.id);
+  assert.deepEqual(ids(photo),['blank','portrait','alt']);
+  assert.equal(ids({...photo,crop:{x:0,y:0,width:1,height:1,rotation:90}})[0],'portrait');
+  assert.deepEqual(ids({...photo,profile:{name:'A'},overrides:{iso:'ISO50'}}),['name','blank','iso','portrait','alt']);
+  assert.match(tryoutNotice(templates[2],photo), /缺少/);
+  assert.match(tryoutNotice(templates[4],photo), /替代/);
+});

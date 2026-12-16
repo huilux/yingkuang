@@ -60,6 +60,13 @@
     await undo();
     await click(button("无参数模板"));
     t.assert(card("curated-minimal-rag") && !card("solid-white"), "Template filter ignores active EXIF dependencies");
+    const untouched = JSON.stringify(stored().documentsByPath);
+    await click(button("推荐"));
+    t.assert(card("curated-minimal-rag") && !card("solid-white") && q(".template-suggestion-note"),
+      "Suggestions ignored missing parameters");
+    await click(button("推荐"));
+    t.assert(card("solid-white") && JSON.stringify(stored().documentsByPath) === untouched,
+      "Browsing suggestions changed the document or lost the full gallery");
 
     await t.openExport(host, "selected");
     await click(q("[data-export-close]"));

@@ -1,3 +1,4 @@
+import { suggestedTemplates } from "./template-suggestions";
 import { worksWithoutExif } from "./missing-metadata";
 import { useTemplateTryout } from "./useTemplateTryout";
 import { useTemplateMotion } from "./panel-motion";
@@ -28,7 +29,7 @@ import { sourceDisplayName, type SourceState } from "../template-sources";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "../types";
 
 export type TemplateView = {
-  source: "all" | "favorites" | "recent" | "noExif" | "builtin" | "personal" | `source:${string}`;
+  source: "all" | "suggested" | "favorites" | "recent" | "noExif" | "builtin" | "personal" | `source:${string}`;
   rows: boolean;
 };
 type TemplateProps = {
@@ -310,11 +311,11 @@ export function TemplateBrowser(props: TemplateProps) {
     [sourceList],
   );
   const favSet = useMemo(() => new Set(props.favorites ?? []), [props.favorites]);
-  const scope = source === "builtin" ? "official" : source === "noExif" ? "all" : source;
+  const scope = source === "builtin" ? "official" : source === "noExif" || source === "suggested" ? "all" : source;
   const pool = useMemo(() => source === "noExif"
     ? props.templates.filter(item => worksWithoutExif(item, props.photo)) : props.templates,
     [source, props.templates, props.photo]);
-  const entries = useMemo(
+  const filtered = useMemo(
     () =>
       filterAndSortTemplates(pool, {
         scope,
@@ -328,6 +329,8 @@ export function TemplateBrowser(props: TemplateProps) {
     [pool, scope, category, query, props.favorites, props.recent, source, sourceNames],
   );
 
+  const entries = useMemo(() => source === "suggested"
+    ? suggestedTemplates(filtered, props.photo) : filtered, [filtered, source, props.photo]);
   const gridItems = useMemo(() => templateGridItems(entries, props.photo), [entries, props.photo]);
 
   useLayoutEffect(() => {
@@ -362,6 +365,7 @@ export function TemplateBrowser(props: TemplateProps) {
             <option value="all">全部模板</option>
             <option value="favorites">我的收藏</option>
             <option value="recent">最近使用</option>
+            <option value="suggested">适合此照片</option>
             <option value="noExif">无参数模板</option>
             <option value="builtin">官方模板</option>
             <option value="personal">我的模板</option>
@@ -403,8 +407,12 @@ export function TemplateBrowser(props: TemplateProps) {
               {key === "recent" ? "最近" : "收藏"}
             </button>
           ))}
+          <button type="button" aria-pressed={source === "suggested"} title="根据当前照片的裁切、拍摄参数和个人署名推荐"
+            onClick={() => { prepare(); props.onView({ source: source === "suggested" ? "all" : "suggested", rows }); }}>推荐</button>
           <button type="button" aria-pressed={trial.comparing} onClick={trial.toggle}>对比</button>
         </div>
+        {source === "suggested" && !trial.comparing &&
+          <p className="template-suggestion-note">优先匹配裁切比例，隐藏缺参数或署名的样式。</p>}
         {trial.panel}
         {trial.overlay}
         <div className="template-browser-filter">
@@ -556,6 +564,7 @@ export function TemplateBrowser(props: TemplateProps) {
                 {filterActive
                   ? "没有匹配的模板。"
                   : source === "recent" ? "套用过的模板会显示在这里。"
+                  : source === "suggested" ? "没有匹配当前照片的模板，可切回全部或补充参数。"
                   : source === "noExif" ? "没有适合当前画幅的无参数模板。"
                   : source === "favorites"
                     ? "还没有收藏模板，点模板左上角星标即可收藏。"
