@@ -1,4 +1,5 @@
 import { SelectControl } from "./SelectControl";
+import noExifSamples from "../templates/no-exif.json";
 import {
   useEffect,
   useId,
@@ -579,12 +580,12 @@ export function TemplateManager({
     }
   }
 
-  function receiveBackup(source: string) {
+  function receiveBackup(source: string, suggestDefault = true) {
     try {
       const parsed = parseTemplateBackup(source);
       setBackup(parsed);
       setChoices({});
-      setRestoreDefault(parsed.templates.length > 1);
+      setRestoreDefault(suggestDefault && parsed.templates.length > 1);
       setError("");
       setNotice("");
     } catch (cause) {
@@ -938,6 +939,17 @@ export function TemplateManager({
                   >
                     <ClipboardText aria-hidden="true" />
                     从剪贴板导入
+                  </button>
+                  <button
+                    type="button"
+                    title="预览并导入三款不依赖拍摄参数的横竖相框"
+                    onClick={() => {
+                      closeMoreMenu();
+                      receiveBackup(JSON.stringify(noExifSamples), false);
+                    }}
+                  >
+                    <FrameCorners aria-hidden="true" />
+                    添加无参数模板
                   </button>
                   <button
                     type="button"

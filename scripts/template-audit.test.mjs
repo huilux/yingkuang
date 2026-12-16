@@ -112,3 +112,21 @@ test('template audit validates built-in catalog, catches low contrast, and write
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('optional frames work on screenshots and finished photos without EXIF or a personal profile', async () => {
+  const {parseTemplateBackup} = await import('../src/template-library.ts');
+  const {photoContentIssues} = await import('../src/photo-issues.ts');
+  const pack = parseTemplateBackup(readFileSync('templates/no-exif.json', 'utf8'));
+  assert.equal(pack.templates.length, 3);
+  for (const template of pack.templates) {
+    const report = auditTemplate(template);
+    assert.deepEqual([...report.errors, ...report.warnings], []);
+    assert.equal(template.builtIn, false);
+    assert.ok(!builtInTemplates().some(item => item.id === template.id));
+    for (const [width, height] of [[1170, 2532], [2560, 1440], [1080,1080]]) {
+      const photo = {id:'shot', width, height, metadata:{}, fileName:'shot.png'};
+      const doc = template.layouts[width >= height ? 'landscape' : 'portrait'];
+      assert.deepEqual(photoContentIssues(photo, doc), []);
+    }
+  }
+});
