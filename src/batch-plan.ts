@@ -13,6 +13,7 @@ export type BatchTargets = {
   photos: PhotoAsset[];
   documents: Record<string, EditorDocument>;
   templates: Record<string, string>;
+  rawDocuments?: Record<string, EditorDocument>;
 };
 
 export type BatchItem = {
@@ -28,7 +29,7 @@ export type BatchPlan = ReturnType<typeof planBatch>;
 
 // A plan holds immutable references. Rendering samples and committing use the
 // same targets, layer decisions and overrides, including filtered-out photos.
-export function planBatch({ photos, documents, templates }: BatchTargets, operation: Operation) {
+export function planBatch({ photos, documents, templates, rawDocuments }: BatchTargets, operation: Operation) {
   const items: BatchItem[] = [];
   let skipped = 0, attention = 0;
   for (const original of photos) {
@@ -45,7 +46,12 @@ export function planBatch({ photos, documents, templates }: BatchTargets, operat
       const templateId = operation.kind === "canvas" ? operation.templateId : operation.template.id;
       const document = operation.kind === "canvas" ? operation.document : templateLayoutFor(operation.template, original);
       if (!document) throw new Error("模板缺少可用布局");
-      const changed = templates[original.id] !== templateId || !sameLayoutValue(current, document);
+      // A template was already applied if its unmeasured document matches.
+      // Reflowed layer coordinates alone are not a new edit.
+      const authored = rawDocuments?.[original.id];
+      const unchanged = authored === document || sameLayoutValue(current, document) ||
+        (authored !== current && sameLayoutValue(authored, document));
+      const changed = templates[original.id] !== templateId || !unchanged;
       item = { photo: original, document, templateId, changed, skipped: 0 };
     }
     const issues = photoContentIssues(item.photo, item.document);

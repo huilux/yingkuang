@@ -1,6 +1,7 @@
 import { dimensions, pixelCount, pixelLabel, pixelDetail } from "./pixels";
 import { flushSync } from "react-dom";
 import { NumberField } from "./NumberField";
+import { protectedFields } from "./workspace/missing-metadata";
 import { IssueReviewBar } from "./workspace/IssueReviewBar";
 import type { CheckCursor } from "./workspace/photo-checks";
 import { BatchSyncDialog } from "./BatchSyncDialog";
@@ -1472,8 +1473,8 @@ function App() {
   const batchTargets = useMemo(() => {
     if (!showBatchSync && !pendingTemplate) return;
     const targets = pendingTemplate ? scopes.selected : scopes.selected.filter(photo => photo.id !== activeId);
-    return { photos: targets, documents, templates: templateByPhoto };
-  }, [showBatchSync, pendingTemplate, scopes.selected, activeId, documents, templateByPhoto]);
+    return { photos: targets, documents, rawDocuments, templates: templateByPhoto };
+  }, [showBatchSync, pendingTemplate, scopes.selected, activeId, documents, rawDocuments, templateByPhoto]);
 
   function commitBatch(plan: BatchPlan) {
     commitTransaction();
@@ -1686,6 +1687,10 @@ function App() {
 
   function updatePhotoOverride(source: LayerSource, value?: string) {
     if (!activePhoto || source === "custom" || isGraphicSource(source) || activePhoto.overrides?.[source] === value || (activeDocument && selectionLocked(activeDocument, selectedLayerIds))) return;
+    if (activeDocument && protectedFields(activeDocument).has(source)) {
+      setMessage("此参数也用于已锁定的水印，请先解锁相关图层");
+      return;
+    }
     setPhotoOverrides(activePhoto.id, { [source]: value });
   }
 

@@ -86,3 +86,25 @@ test('copy preview selects representative crops and uses the exact target overri
   assert.equal(filled.changes[3].photo.overrides.iso,'800');
   assert.equal(photos[3].overrides,undefined);
 });
+
+test('text fitting and variable behavior belong to separate sync choices', () => {
+  const {source,target} = fixture();
+  source.layers[0].textOptions = {variables:true,missing:'hide',maxWidth:65,wrap:true};
+  target.layers[0].textOptions = {maxWidth:22,missing:'fallback',fallback:'Author'};
+  const synced = patch => synchronizeDocument(source,target,options(patch)).document.layers[0];
+  assert.deepEqual(synced({content:true}).textOptions,{variables:true,missing:'hide',maxWidth:22});
+  assert.deepEqual(synced({style:true}).textOptions,{maxWidth:65,wrap:true,missing:'fallback',fallback:'Author'});
+});
+
+test('reapplying a matching template does not record automatic layout changes', async () => {
+  const {planBatch} = await import('../src/batch-plan.ts');
+  const {source} = fixture();
+  const template = {id:'current',layouts:{landscape:source}};
+  const photo = {id:'a',width:600,height:400,metadata:{}};
+  const measured = structuredClone(source);
+  measured.layers[1].x += .05;
+  const targets = {photos:[photo],templates:{a:'current'},documents:{a:measured},rawDocuments:{a:structuredClone(source)}};
+  assert.equal(planBatch(targets,{kind:'template',template}).changes.length,0);
+  targets.rawDocuments.a.layers[0].color = '#9534AF';
+  assert.equal(planBatch(targets,{kind:'template',template}).changes.length,1);
+});

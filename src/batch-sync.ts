@@ -1,4 +1,4 @@
-import type { EditorDocument, PhotoAsset, WatermarkLayer } from "./types";
+import type { EditorDocument, PhotoAsset, TextOptions, WatermarkLayer } from "./types";
 import { isProfileSource } from "./personal-profile.ts";
 import { isGraphicSource, isNonTextSource } from "./layer-graphics.ts";
 import { sameLayoutValue } from "./template-layout.ts";
@@ -22,6 +22,20 @@ function appearanceFields(source: string): (keyof WatermarkLayer)[] {
     return ["color", "opacity", source === "shape" ? "shapeOptions" : source === "paletteStrip" ? "paletteOptions" : "markOptions"];
   }
   return ["fontFamily", "fontSize", "fontWeight", "letterSpacing", "lineHeight", "textAlign", "color", "opacity"];
+}
+
+// One textOptions record contains both field behavior and visual fitting.
+function textSettings(origin: WatermarkLayer, target: WatermarkLayer, options: BatchSyncOptions) {
+  if (isNonTextSource(origin.source) || !(options.style || options.content)) return target.textOptions;
+  const values = { ...target.textOptions };
+  const copy = (key: keyof TextOptions) => {
+    const value = origin.textOptions?.[key];
+    if (value === undefined) delete values[key];
+    else Object.assign(values, { [key]: value });
+  };
+  if (options.content) { copy("variables"); copy("missing"); copy("fallback"); }
+  if (options.style) { copy("maxWidth"); copy("minFontSize"); copy("wrap"); }
+  return Object.keys(values).length ? values : undefined;
 }
 
 /** Only the changed paths get new identities. Documents are immutable until an editor clones them. */
@@ -68,7 +82,7 @@ export function synchronizeDocument(
     }
     const fields: (keyof WatermarkLayer)[] = [];
     if (options.content && !isNonTextSource(origin.source)) {
-      fields.push("source", "customValue", "name", "textOptions");
+      fields.push("source", "customValue", "name");
     }
     if (options.style) fields.push(...appearanceFields(origin.source));
     if (options.position) {
@@ -77,8 +91,12 @@ export function synchronizeDocument(
     }
     if (options.visibility) fields.push("visible");
     const previous = destination;
-    if (i !== undefined && fields.some(key => !sameLayoutValue(origin[key], previous[key]))) {
+    const textOptions = textSettings(origin, destination, options);
+    if (i !== undefined && (!sameLayoutValue(textOptions, previous.textOptions) ||
+        fields.some(key => !sameLayoutValue(origin[key], previous[key])))) {
       const next = { ...destination };
+      if (textOptions) next.textOptions = textOptions;
+      else delete next.textOptions;
       for (const key of fields) {
         if (origin[key] === undefined) delete next[key];
         else Object.assign(next, { [key]: origin[key] });

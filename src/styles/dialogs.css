@@ -5,7 +5,7 @@
 .app-shell > [inert] *::-webkit-scrollbar { display: none; }
 /* Native window buttons stay interactive above modal backdrops. Wide
    dialogs must keep the full hit area of their own close button clear. */
-.native-window > .modal-backdrop > :is(.contact-sheet-dialog,.export-dialog,.crop-dialog,.template-manager) {
+.native-window > .modal-backdrop > :is(.contact-sheet-dialog,.export-dialog,.crop-dialog,.template-manager,.batch-sync-dialog,.batch-template-dialog) {
   max-height: calc(100vh - 2 * var(--header-height));
 }
 :is(.compact-dialog, .export-dialog, .template-manager, .crop-dialog, .progress-dialog, .result-dialog, .contact-sheet-dialog) {
