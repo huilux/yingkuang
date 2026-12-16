@@ -2,7 +2,14 @@ import { parseSession } from "./session-storage.ts";
 
 const format = "yingkuang-session-snapshot-v1";
 type WorkspacePosition = { activePath: string; activeCollage?: string };
-type Pointer = { format: typeof format; current: string; previous?: string; paths: null; position?: WorkspacePosition };
+type Pointer = {
+  format: typeof format;
+  current: string;
+  previous?: string;
+  paths: null;
+  position?: WorkspacePosition;
+  previousPosition?: WorkspacePosition;
+};
 type Call = <T>(command: string, args: Record<string, unknown>) => Promise<T>;
 
 function isId(id: unknown): id is string {
@@ -17,9 +24,12 @@ function pointer(source: string | null): Pointer | undefined {
   }
   // Navigation is optional. Keep both verified IDs accessible for recovery
   // and leave the original serialized marker intact for backup/conflict checks.
-  if (typeof value.position?.activePath !== "string" ||
-      (value.position.activeCollage !== undefined && typeof value.position.activeCollage !== "string")) {
-    delete value.position;
+  for (const field of ["position", "previousPosition"]) {
+    const position = value[field];
+    if (typeof position?.activePath !== "string" ||
+        (position.activeCollage !== undefined && typeof position.activeCollage !== "string")) {
+      delete value[field];
+    }
   }
   return value;
 }
@@ -39,6 +49,7 @@ export function createSessionStore(
 ) {
   let index: Pointer | undefined;
   let original: string | null = null;
+  let restoredWithPosition: string | undefined;
   let paused = false;
   let sequence = 0;
   let pending: Promise<void> | undefined;
@@ -57,14 +68,17 @@ export function createSessionStore(
   }
 
   async function read() {
+    restoredWithPosition = undefined;
     original = storage.getItem(key);
     index = pointer(original);
     if (!index) return original;
     try {
-      return await readNative(index.current, index.position);
+      const source = await readNative(index.current, index.position);
+      if (index.position) restoredWithPosition = source;
+      return source;
     } catch (error) {
       if (!index.previous) throw error;
-      const source = await readNative(index.previous);
+      const source = await readNative(index.previous, index.previousPosition);
       paused = true;
       return source;
     }
@@ -112,6 +126,11 @@ export function createSessionStore(
       original = stored;
       index = undefined;
     }
+    // Startup re-encodes the just-restored workspace. The view is already
+    // durable in the marker. Writing it into a new body would evict an edit.
+    const unchanged = !pending && !recover && restoredWithPosition === source;
+    restoredWithPosition = undefined;
+    if (unchanged) return;
     const version = ++sequence;
     if (!pending && (!index || source.length < 512 * 1024)) {
       try {
@@ -146,7 +165,9 @@ export function createSessionStore(
         return;
       }
       const last = index;
-      let previous = paused ? last?.previous : last?.current === current ? last.previous : last?.current;
+      const keepPrevious = paused || last?.current === current;
+      let previous = keepPrevious ? last?.previous : last?.current;
+      const previousPosition = keepPrevious ? last?.previousPosition : last?.position;
       if (!last && previousMarker && !recover) {
         // The first migration also preserves the last inline recovery point.
         const inline = parseSession(previousMarker);
@@ -157,9 +178,17 @@ export function createSessionStore(
         }
         if (previousMarker !== storage.getItem(key)) throw new Error(conflict);
       }
-      const next: Pointer = { format, current, previous, paths: null };
-      const marker = JSON.stringify(next);
-      storage.setItem(key, marker);
+      const next: Pointer = { format, current, previous, paths: null, previousPosition };
+      let marker = JSON.stringify(next);
+      try {
+        storage.setItem(key, marker);
+      } catch (error) {
+        if (!previousPosition || (error as Error)?.name !== "QuotaExceededError") throw error;
+        // Keeping both documents takes priority over a fallback view hint.
+        delete next.previousPosition;
+        marker = JSON.stringify(next);
+        storage.setItem(key, marker);
+      }
       index = next;
       original = marker;
       paused = false;
@@ -172,6 +201,7 @@ export function createSessionStore(
   function savePosition(position: WorkspacePosition): boolean {
     if (paused || pending || !index) return false;
     if (storage.getItem(key) !== original) throw new Error(conflict);
+    restoredWithPosition = undefined;
     const next = { ...index, position };
     const marker = JSON.stringify(next);
     try {

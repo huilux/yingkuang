@@ -188,3 +188,44 @@ test('a path too large for the local navigation marker can still be saved in the
   await writer.save(JSON.stringify({...session,activePath}));
   assert.equal(JSON.parse(await store().read()).activePath, activePath);
 });
+
+test('reopening a navigated session retains the last real editing generation and its own position', async () => {
+  const {encodeWorkspaceBody} = await import('../src/workspace-snapshot.ts');
+  const {state, store, snapshots} = harness();
+  const writer = store();
+  await writer.read();
+  const make = (active, checked) => {
+    const data = JSON.parse(batch(500, active));
+    data.checkedPaths = [data.paths[checked]];
+    return encodeWorkspaceBody(data)(data);
+  };
+  await writer.save(make(0, 0));
+  writer.savePosition({activePath:'/photos/24.jpg'});
+  await writer.save(make(1, 1));
+  const ids = [...snapshots.keys()];
+  const reader = store();
+  const restored = JSON.parse(await reader.read());
+  await reader.save(encodeWorkspaceBody(restored)(restored));
+  assert.deepEqual([...snapshots.keys()], ids);
+  snapshots.delete(JSON.parse(state.marker).current);
+  assert.equal(await store().read(), make(24, 0));
+});
+
+test('the initial save after restoring a view-only change does not publish another generation', async () => {
+  const {encodeWorkspaceBody} = await import('../src/workspace-snapshot.ts');
+  const {state, store, snapshots} = harness();
+  const writer = store();
+  await writer.read();
+  const older = batch(300, 0);
+  await writer.save(older);
+  const current = JSON.parse(batch(500, 1));
+  await writer.save(encodeWorkspaceBody(current)(current));
+  writer.savePosition({activePath:'/photos/13.jpg'});
+  const original = state.marker;
+  const reader = store();
+  const restored = JSON.parse(await reader.read());
+  await reader.save(encodeWorkspaceBody(restored)(restored));
+  assert.equal(state.marker, original);
+  snapshots.delete(JSON.parse(original).current);
+  assert.equal(await store().read(), older);
+});
