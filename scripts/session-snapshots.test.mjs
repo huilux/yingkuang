@@ -152,3 +152,39 @@ test('navigation changes the marker without cycling snapshots or changing the fa
   state.marker = batch(1, 0);
   assert.throws(() => writer.savePosition({activePath:'/photos/2.jpg'}), /另一个窗口/);
 });
+
+test('damaged optional navigation never blocks the recovery documents or their backup', async () => {
+  const {snapshots, state, store} = harness();
+  const writer = store();
+  await writer.read();
+  await writer.save(batch(500, 1));
+  await writer.save(batch(1000, 2));
+  const marker = JSON.parse(state.marker);
+  for (const position of [{activePath: 42}, {activePath: '/photos/12.jpg', activeCollage: 7}, 'broken']) {
+    state.marker = JSON.stringify({...marker, position});
+    const reader = store();
+    assert.equal(await reader.read(), batch(1000, 2));
+    const backup = await reader.backupSnapshots(state.marker);
+    assert.equal(backup[marker.current].content, batch(1000, 2));
+    assert.equal(backup[marker.previous].content, batch(500, 1));
+  }
+  snapshots.delete(marker.current);
+  const reader = store();
+  assert.equal(await reader.read(), batch(500, 1));
+  assert.throws(() => reader.save(batch(1,0)), /损坏/);
+});
+
+test('a path too large for the local navigation marker can still be saved in the native body', async () => {
+  const {state, store} = harness();
+  const writer = store();
+  await writer.read();
+  const activePath = '/photos/' + 'a'.repeat(210) + '.jpg';
+  const session = JSON.parse(batch(1000,0));
+  session.paths.push(activePath);
+  await writer.save(JSON.stringify(session));
+  const saved = state.marker;
+  assert.equal(writer.savePosition({activePath}), false);
+  assert.equal(state.marker, saved);
+  await writer.save(JSON.stringify({...session,activePath}));
+  assert.equal(JSON.parse(await store().read()).activePath, activePath);
+});

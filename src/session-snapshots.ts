@@ -15,9 +15,11 @@ function pointer(source: string | null): Pointer | undefined {
   if (!isId(value.current) || (value.previous !== undefined && !isId(value.previous))) {
     throw new Error("本机恢复记录索引损坏");
   }
-  if (value.position && (typeof value.position.activePath !== "string" ||
-    (value.position.activeCollage !== undefined && typeof value.position.activeCollage !== "string"))) {
-    throw new Error("本机恢复记录位置损坏");
+  // Navigation is optional. Keep both verified IDs accessible for recovery
+  // and leave the original serialized marker intact for backup/conflict checks.
+  if (typeof value.position?.activePath !== "string" ||
+      (value.position.activeCollage !== undefined && typeof value.position.activeCollage !== "string")) {
+    delete value.position;
   }
   return value;
 }
@@ -48,7 +50,9 @@ export function createSessionStore(
     const saved = parseSession(source);
     if (!position) return source;
     if (saved.paths.includes(position.activePath)) saved.activePath = position.activePath;
-    saved.activeCollage = saved.collages?.find(sheet => sheet.id === position.activeCollage)?.id;
+    if (position.activeCollage === undefined || saved.collages?.some(sheet => sheet.id === position.activeCollage)) {
+      saved.activeCollage = position.activeCollage;
+    }
     return JSON.stringify(saved);
   }
 
@@ -170,7 +174,14 @@ export function createSessionStore(
     if (storage.getItem(key) !== original) throw new Error(conflict);
     const next = { ...index, position };
     const marker = JSON.stringify(next);
-    storage.setItem(key, marker);
+    try {
+      storage.setItem(key, marker);
+    } catch (error) {
+      // A long path can exceed the remaining inline quota. The caller can
+      // still publish the position as part of a full native snapshot.
+      if ((error as Error)?.name === "QuotaExceededError") return false;
+      throw error;
+    }
     index = next;
     original = marker;
     return true;
