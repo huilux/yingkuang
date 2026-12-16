@@ -37,3 +37,12 @@ for(const item of cases)test(`render document contract: ${item.name}`,()=>{
  for(const part of parts.slice(0,-1))parent=parent[part];parent[parts.at(-1)]=item.repeat?item.value.repeat(item.repeat):item.value;
  assert.equal(isValidEditorDocument(design),item.valid);
 });
+
+test('navigation reuses the same inline body and escapes paths and draft IDs', async () => {
+  const {encodeWorkspaceBody} = await import('../src/workspace-snapshot.ts');
+  const paths = ['D:\\a"b.jpg', '/照片/a.jpg'];
+  const body = {paths, checkedPaths: paths, activePath: paths[0], activeCollage:'original'};
+  const encode = encodeWorkspaceBody(body);
+  assert.deepEqual(JSON.parse(encode(body)), body);
+  assert.deepEqual(JSON.parse(encode({activePath:paths[1]})), {paths,checkedPaths:paths,activePath:paths[1]});
+});

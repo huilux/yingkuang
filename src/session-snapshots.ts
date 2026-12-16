@@ -1,7 +1,8 @@
 import { parseSession } from "./session-storage.ts";
 
 const format = "yingkuang-session-snapshot-v1";
-type Pointer = { format: typeof format; current: string; previous?: string; paths: null };
+type WorkspacePosition = { activePath: string; activeCollage?: string };
+type Pointer = { format: typeof format; current: string; previous?: string; paths: null; position?: WorkspacePosition };
 type Call = <T>(command: string, args: Record<string, unknown>) => Promise<T>;
 
 function isId(id: unknown): id is string {
@@ -13,6 +14,10 @@ function pointer(source: string | null): Pointer | undefined {
   const value = JSON.parse(source);
   if (!isId(value.current) || (value.previous !== undefined && !isId(value.previous))) {
     throw new Error("本机恢复记录索引损坏");
+  }
+  if (value.position && (typeof value.position.activePath !== "string" ||
+    (value.position.activeCollage !== undefined && typeof value.position.activeCollage !== "string"))) {
+    throw new Error("本机恢复记录位置损坏");
   }
   return value;
 }
@@ -37,11 +42,14 @@ export function createSessionStore(
   let pending: Promise<void> | undefined;
   const conflict = "另一个窗口已更新本机工作记录。请另存项目，避免覆盖其他修改。";
 
-  async function readNative(id: string) {
+  async function readNative(id: string, position?: WorkspacePosition) {
     const source = await call<string>("read_session_snapshot", { id });
     if (typeof source !== "string") throw new Error("无法读取本机恢复文件");
-    parseSession(source);
-    return source;
+    const saved = parseSession(source);
+    if (!position) return source;
+    if (saved.paths.includes(position.activePath)) saved.activePath = position.activePath;
+    saved.activeCollage = saved.collages?.find(sheet => sheet.id === position.activeCollage)?.id;
+    return JSON.stringify(saved);
   }
 
   async function read() {
@@ -49,7 +57,7 @@ export function createSessionStore(
     index = pointer(original);
     if (!index) return original;
     try {
-      return await readNative(index.current);
+      return await readNative(index.current, index.position);
     } catch (error) {
       if (!index.previous) throw error;
       const source = await readNative(index.previous);
@@ -156,9 +164,22 @@ export function createSessionStore(
     return track(task());
   }
 
+  // Keep both recoverable generations intact when only the view changes.
+  function savePosition(position: WorkspacePosition): boolean {
+    if (paused || pending || !index) return false;
+    if (storage.getItem(key) !== original) throw new Error(conflict);
+    const next = { ...index, position };
+    const marker = JSON.stringify(next);
+    storage.setItem(key, marker);
+    index = next;
+    original = marker;
+    return true;
+  }
+
   return {
     read,
     save,
+    savePosition,
     backupSnapshots,
     get pending() {
       return pending;

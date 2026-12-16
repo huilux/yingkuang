@@ -133,3 +133,22 @@ test("a recovery backup carries actual content plus diagnostics for damaged gene
   assert.equal(backup[previous].content, batch(200, 5));
   assert.equal(await writer.backupSnapshots("{broken"), undefined);
 });
+
+test('navigation changes the marker without cycling snapshots or changing the fallback', async () => {
+  const {snapshots, state, store} = harness();
+  const writer = store();
+  await writer.read();
+  assert.equal(writer.savePosition({activePath: '/photos/0.jpg'}), false);
+  await writer.save(batch(1000, 0));
+  await writer.save(batch(2000, 1));
+  const initial = new Map(snapshots);
+  assert.equal(writer.savePosition({activePath:'/photos/12.jpg'}), true);
+  assert.deepEqual(snapshots, initial);
+  assert.equal(await store().read(), batch(2000, 12));
+  snapshots.delete(JSON.parse(state.marker).current);
+  const fallback = store();
+  assert.equal(await fallback.read(), batch(1000, 0));
+  assert.equal(fallback.savePosition({activePath:'/photos/30.jpg'}), false);
+  state.marker = batch(1, 0);
+  assert.throws(() => writer.savePosition({activePath:'/photos/2.jpg'}), /另一个窗口/);
+});

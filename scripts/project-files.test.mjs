@@ -99,3 +99,28 @@ test('project saves use one compact checked payload and keep reading indented fi
   assert.deepEqual(parsePhotoProject(content), project);
   assert.throws(() => parsePhotoProject('界'.repeat(11_200_000)), /32 MB/);
 });
+
+test('incremental workspace checks agree with saved files across edits, selection and undo', async () => {
+  const {createWorkspaceDigest} = await import('../src/project-files.ts');
+  const digest = createWorkspaceDigest();
+  const {session} = fixture();
+  const original = session.documentsByPath[session.activePath];
+  const paths = ['10', '2', 'a"b.jpg', '我的相片.jpg', session.activePath];
+  session.paths = paths;
+  session.documentsByPath = Object.fromEntries(paths.map(path => [path, original]));
+  const before = await projectDigest(session);
+  assert.equal(await digest(session), before);
+  const edited = structuredClone(original);
+  edited.frame.paddingX += 5;
+  session.documentsByPath['2'] = edited;
+  assert.notEqual(await digest(session), before);
+  assert.equal(await digest(session), await projectDigest(session));
+  session.documentsByPath['2'] = original;
+  session.activePath = '2';
+  assert.equal(await digest(session), before);
+  session.checkedPaths = ['2'];
+  assert.equal(await digest(session), await projectDigest(session));
+  assert.notEqual(await digest(session), before);
+  session.documentsByPath['2'] = {...edited, layers: [null]};
+  await assert.rejects(digest(session), /编辑文档/);
+});

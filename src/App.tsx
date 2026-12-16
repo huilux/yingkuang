@@ -26,7 +26,7 @@ import { synchronizeDocument, type BatchSyncOptions } from "./batch-sync";
 import { InterfaceSettingsButton, InterfaceSettingsDialog, useInterfaceSettings } from "./InterfaceSettings";
 import { EditHistory, retainHistoryPhotos, type HistoryEntry } from "./edit-history";
 import { createSessionStore, sessionWriteError } from "./session-snapshots";
-import { captureWorkspaceSnapshot } from "./workspace-snapshot";
+import { captureWorkspaceSnapshot, encodeWorkspaceBody } from "./workspace-snapshot";
 import { CloseDialog } from "./CloseDialog";
 import { closeProtectedWindow, useWindowClose } from "./use-window-close";
 import { ThemeControl, useTheme } from "./ThemeControl";
@@ -40,7 +40,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useReducer,
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { encodePhotoProject, migrateNavigationDigest, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, savedProjectDigest, type PhotoProject } from "./project-files";
+import { createWorkspaceDigest, encodePhotoProject, migrateNavigationDigest, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, savedProjectDigest, type PhotoProject } from "./project-files";
 import { inspectPhotoBatches, inspectPhotoPaths, type InspectReport } from "./photo-inspection";
 import { PhotoList } from "./PhotoList";
 import { PhotoName } from "./workspace/PhotoName";
@@ -326,6 +326,11 @@ function App() {
   const closeOperation = useRef(false);
   const sessionPersistError = useRef("");
   const [sessionStore] = useState(() => createSessionStore(sessionKey, invoke));
+  const [workspaceDigest] = useState(createWorkspaceDigest);
+  const lastRecovery = useRef<{
+    snapshot: SessionSnapshot;
+    encode: ReturnType<typeof encodeWorkspaceBody>;
+  } | null>(null);
   const [snapshotSaving, setSnapshotSaving] = useState(false);
   const [showProjectDialog,setShowProjectDialog] = useState(false);
   const [quickSaveFailed, setQuickSaveFailed] = useState(false);
@@ -685,7 +690,12 @@ function App() {
     if (!isNative || !sessionReady || loadState === "loading" || sessionWriteBlocked.current) return;
     const navigationOnly = digestTarget.current?.revision === projectRevision && digestTarget.current.info === projectInfo;
     pendingSessionSave.current = () => {
-      const snapshot = captureSession();
+      const cached = navigationOnly && lastRecovery.current?.snapshot === restoredSession.current
+        ? lastRecovery.current : null;
+      lastRecovery.current = null;
+      const snapshot = cached
+        ? { ...cached.snapshot, activePath: activePhoto?.path ?? "", activeCollage: librarySnapshot.current.current }
+        : captureSession();
       const epoch = ++sessionSaveEpoch.current;
       if (!navigationOnly) {
         const target = { revision: projectRevision, info: projectInfo };
@@ -693,7 +703,7 @@ function App() {
         clearTimeout(sessionDigestTimer.current);
         if (projectInfo?.savedDigest) sessionDigestTimer.current = setTimeout(() => {
           if (digestTarget.current !== target) return;
-          void projectDigest(snapshot).then(digest => {
+          void workspaceDigest(snapshot).then(digest => {
             if (digestTarget.current === target) setProjectDirty(digest !== projectInfo.savedDigest);
           }).catch(() => { if (digestTarget.current === target) setProjectDirty(true); });
         }, 300);
@@ -706,14 +716,22 @@ function App() {
         storageError("session", error ?? "");
       }
       try {
-        const pending = sessionStore.save(JSON.stringify(snapshot));
+        const encode = cached?.encode ?? (photos.length >= 250 ? encodeWorkspaceBody(snapshot) : undefined);
+        const positioned = cached && sessionStore.savePosition({
+          activePath: snapshot.activePath ?? "", activeCollage: snapshot.activeCollage,
+        });
+        const pending = positioned ? undefined : sessionStore.save(encode ? encode(snapshot) : JSON.stringify(snapshot));
+        const remember = () => {
+          if (encode && sessionSaveEpoch.current === epoch) lastRecovery.current = { snapshot, encode };
+          settled();
+        };
         // The live workspace is the basis for all subsequent edits. Only the
         // status indicator may claim durable success after the writer settles.
         restoredSession.current = snapshot;
         if (pending) {
           setSnapshotSaving(true);
-          void pending.then(() => settled(), error => settled(sessionWriteError(error)));
-        } else settled();
+          void pending.then(remember, error => settled(sessionWriteError(error)));
+        } else remember();
       } catch (error) { settled(sessionWriteError(error)); }
     };
     // Slider frames only update the active document. Serialize once at gesture

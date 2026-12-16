@@ -1,4 +1,6 @@
 import { parseSession, validateSession, type SessionSnapshot } from "./session-storage.ts";
+import { isValidEditorDocument } from "./builtin-template-catalog.ts";
+import type { EditorDocument } from "./types";
 import { isProfileSource } from "./personal-profile.ts";
 
 export type PhotoProject = {format:"yingkuang-project";version:1;id:string;name:string;savedAt:number;session:SessionSnapshot};
@@ -52,8 +54,12 @@ function canonical(value: unknown): unknown {
   if(value && typeof value==="object")return Object.fromEntries(Object.entries(value).filter(([,value])=>value!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,value])=>[key,canonical(value)]));
   return value;
 }
-async function hashProjectContent(content: SessionSnapshot): Promise<string> {
-  const bytes=new TextEncoder().encode(JSON.stringify(canonical(content)));
+function hashProjectContent(content: SessionSnapshot): Promise<string> {
+  return hashCanonical(JSON.stringify(canonical(content)));
+}
+
+async function hashCanonical(json: string): Promise<string> {
+  const bytes=new TextEncoder().encode(json);
   const hash=await crypto.subtle.digest("SHA-256",bytes);
   return [...new Uint8Array(hash)].map(value=>value.toString(16).padStart(2,"0")).join("");
 }
@@ -61,6 +67,37 @@ async function hashProjectContent(content: SessionSnapshot): Promise<string> {
 /** Navigation is restored and saved, but changing only the view is not an edit. */
 export function projectDigest(session: SessionSnapshot): Promise<string> {
   return contentDigest(projectSession(session));
+}
+
+// Live workspace documents are immutable. Cache the validated canonical JSON
+// by identity only within this workspace, never for mutable files at the boundary.
+export function createWorkspaceDigest() {
+  const records = new WeakMap<EditorDocument, string>();
+  return async (session: SessionSnapshot) => {
+    const { documentsByPath, ...fields } = projectFields(session);
+    const { activePath, activeCollage, ...rest } = parseSession(JSON.stringify(fields));
+    if (!documentsByPath) return hashProjectContent(rest);
+
+    // Enumerate integer-like keys in JSON order too, matching canonical().
+    const ordered = (object: object) => Object.keys(Object.fromEntries(
+      Object.keys(object).sort().map(key => [key, true]),
+    ));
+    const documents = ordered(documentsByPath).map(path => {
+      const doc = documentsByPath[path];
+      let json = records.get(doc);
+      if (!json) {
+        if (!isValidEditorDocument(doc)) throw new Error("工作记录中的编辑文档无效");
+        json = JSON.stringify(canonical(doc));
+        records.set(doc, json);
+      }
+      return JSON.stringify(path) + ":" + json;
+    });
+    const top = canonical({ ...rest, documentsByPath: {} }) as Record<string, unknown>;
+    const parts = Object.entries(top).map(([key, value]) =>
+      JSON.stringify(key) + ":" + (key === "documentsByPath" ? "{" + documents.join(",") + "}" : JSON.stringify(value)),
+    );
+    return hashCanonical("{" + parts.join(",") + "}");
+  };
 }
 
 /** createPhotoProject already filtered and validated this exact save snapshot. */

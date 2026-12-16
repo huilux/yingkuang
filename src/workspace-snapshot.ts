@@ -18,6 +18,14 @@ export type WorkspaceSnapshotInput = {
   collageLibrary?: DraftLibrary;
 };
 
+// Reuse the stable JSON fields, retaining the inline session format on disk.
+export function encodeWorkspaceBody(snapshot: SessionSnapshot) {
+  const { activePath, activeCollage, ...body } = snapshot;
+  const prefix = JSON.stringify(body).slice(0, -1);
+  return (position: Pick<SessionSnapshot, "activePath" | "activeCollage">) =>
+    prefix + "," + JSON.stringify({ activePath: position.activePath ?? "", activeCollage: position.activeCollage }).slice(1);
+}
+
 /** Preserve current edits and unavailable originals in one workspace snapshot. */
 export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): SessionSnapshot {
   const {photos,checkedIds,documents,activeId,activePath,activeDocument,saved,missingPhotos,templateByPhoto,exportSettings,referenceEpoch,projectInfo} = input;
