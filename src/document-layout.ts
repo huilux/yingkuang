@@ -16,6 +16,22 @@ export function isDistributionSeparator(layer: WatermarkLayer): boolean {
   return text.length > 0 && text.length <= 2 && SEPARATOR_TOKEN.test(text);
 }
 
+// Layout temporarily suppresses redundant dots for the current metadata.
+// Preserve measured positions, but never save that suppression as a manual hide.
+export function editableLayout(authored: EditorDocument, rendered: EditorDocument): EditorDocument {
+  if (authored === rendered || !authored.distributions?.length) return rendered;
+  let layers: WatermarkLayer[] | undefined;
+  for (let i = 0; i < rendered.layers.length; i++) {
+    const layer = rendered.layers[i];
+    const input = authored.layers[i];
+    if (!layer.visible && input?.visible && input.id === layer.id && isDistributionSeparator(layer)) {
+      layers ??= rendered.layers.slice();
+      layers[i] = { ...layer, visible: true };
+    }
+  }
+  return layers ? { ...rendered, layers } : rendered;
+}
+
 function pruneDistributionSeparators(document: EditorDocument, photo: PhotoAsset) {
   for (const rule of document.distributions ?? []) {
     const entries = rule.layerIds

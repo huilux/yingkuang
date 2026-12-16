@@ -139,3 +139,43 @@ test('copying smart parameters ignores escaped tokens, private fields and unrela
     {iso:'ISO400',profileName:'Private','exif:PhotographicSensitivity':'200'},{iso:'ISO100'});
   assert.deepEqual(result.overrides,{iso:'ISO100','exif:PhotographicSensitivity':'200'});
 });
+
+test('batching on photos with different EXIF widths ignores pure automatic reflow, even after reopen', async () => {
+  const {planBatch} = await import('../src/batch-plan.ts');
+  const {builtInTemplates} = await import('../src/editor-model.ts');
+  const {resolveDocumentLayout} = await import('../src/document-layout.ts');
+  const resolve = (doc,photo) => resolveDocumentLayout(doc,photo,(l,text)=>({width:text.length*l.fontSize*.7,height:l.fontSize}));
+  const template = builtInTemplates().find(t=>t.id==='curated-minimal-classic-bar');
+  const a = {id:'a',width:600,height:400,metadata:{camera:'A',lens:'L',iso:'ISO100',aperture:'f/2.8',focalLength:'24mm',shutter:'1/400s'}};
+  const b = {...a,id:'b',metadata:{...a.metadata,iso:'ISO12800'}};
+  const source = resolve(template.layouts.landscape,a);
+  const current = resolve(template.layouts.landscape,b);
+  const targets = {photos:[b],templates:{b:template.id},documents:{b:current},rawDocuments:{b:structuredClone(current)},resolve};
+  assert.notDeepEqual(source,current);
+  for (const operation of [
+    {kind:'template',template},
+    {kind:'canvas',templateId:template.id,document:source},
+    {kind:'custom',source:a,document:source,options:options({position:true})},
+  ]) assert.equal(planBatch(targets,operation).changes.length,0,operation.kind);
+  source.layers[0].color='#55AA22';
+  assert.equal(planBatch(targets,{kind:'canvas',templateId:template.id,document:source}).changes.length,1);
+});
+
+test('syncing missing EXIF restores automatic separators and respects a manually hidden one', async () => {
+  const {planBatch} = await import('../src/batch-plan.ts');
+  const {builtInTemplates} = await import('../src/editor-model.ts');
+  const {resolveDocumentLayout} = await import('../src/document-layout.ts');
+  const resolve = (doc,photo) => resolveDocumentLayout(doc,photo,(l,text)=>({width:text.length*l.fontSize*.7,height:l.fontSize}));
+  const doc = builtInTemplates().find(t=>t.id==='curated-minimal-classic-bar').layouts.landscape;
+  doc.layers.find(l=>l.id==='sep-2').visible=false;
+  const original = {id:'b',width:600,height:400,metadata:{}};
+  const source = {...original,id:'a',overrides:{iso:'100',aperture:'2.8',shutter:'1/30s',focalLength:'55mm'}};
+  const current = resolve(doc,original);
+  const targets = {photos:[original],templates:{},documents:{b:current},rawDocuments:{b:doc},resolve};
+  const plan = planBatch(targets,{kind:'custom',source,document:doc,options:options({overrides:true})});
+  const [item] = plan.changes;
+  const visible = d=>d.layers.filter(l=>l.id.startsWith('sep-') && l.visible).map(l=>l.id);
+  assert.deepEqual(visible(current),[]);
+  assert.deepEqual(visible(resolve(item.document, item.photo)),['sep-1','sep-3']);
+  assert.deepEqual(visible(doc),['sep-1','sep-3']);
+});

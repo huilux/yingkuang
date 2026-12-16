@@ -1,5 +1,6 @@
 import { synchronizeDocument, type BatchSyncOptions } from "./batch-sync.ts";
 import { photoOrientation, templateLayoutFor } from "./editor-model.ts";
+import { editableLayout, hasLayoutRules } from "./document-layout.ts";
 import { photoContentIssues } from "./photo-issues.ts";
 import { sameLayoutValue } from "./template-layout.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
@@ -14,6 +15,7 @@ export type BatchTargets = {
   documents: Record<string, EditorDocument>;
   templates: Record<string, string>;
   rawDocuments?: Record<string, EditorDocument>;
+  resolve?: (document: EditorDocument, photo: PhotoAsset) => EditorDocument;
 };
 
 export type BatchItem = {
@@ -29,29 +31,38 @@ export type BatchPlan = ReturnType<typeof planBatch>;
 
 // A plan holds immutable references. Rendering samples and committing use the
 // same targets, layer decisions and overrides, including filtered-out photos.
-export function planBatch({ photos, documents, templates, rawDocuments }: BatchTargets, operation: Operation) {
+export function planBatch({ photos, documents, templates, rawDocuments, resolve }: BatchTargets, operation: Operation) {
   const items: BatchItem[] = [];
   let skipped = 0, attention = 0;
   for (const original of photos) {
     const current = documents[original.id];
     if (!current) continue;
+    const authored = rawDocuments?.[original.id] ?? current;
+    const editable = editableLayout(authored, current);
+    // Only remeasure a possible position-only difference. Shared documents,
+    // changed frame settings and different templates need no font work.
+    const layoutChanged = (candidate: EditorDocument) => {
+      if (candidate === editable || sameLayoutValue(authored, candidate) ||
+          (authored !== editable && sameLayoutValue(editable, candidate))) return false;
+      if (!resolve || !hasLayoutRules(candidate) || candidate.layers.length !== editable.layers.length ||
+          !sameLayoutValue(candidate.frame, editable.frame) || !sameLayoutValue(candidate.regions, editable.regions)) return true;
+      return !sameLayoutValue(editableLayout(candidate, resolve(candidate, original)), editable);
+    };
     let item: BatchItem;
     if (operation.kind === "custom") {
-      const result = synchronizeDocument(operation.document, current, operation.options,
+      const result = synchronizeDocument(operation.document, editable, operation.options,
         operation.source.overrides, original.overrides);
       const photo = operation.options.overrides && !sameLayoutValue(original.overrides ?? {}, result.overrides)
         ? { ...original, overrides: result.overrides } : original;
-      item = { photo, document: result.document, changed: result.changed, skipped: result.skipped };
+      const document = result.document === editable ? authored : result.document;
+      const changed = photo !== original || (result.changed &&
+        (!operation.options.position || layoutChanged(document)));
+      item = { photo, document, changed, skipped: result.skipped };
     } else {
       const templateId = operation.kind === "canvas" ? operation.templateId : operation.template.id;
       const document = operation.kind === "canvas" ? operation.document : templateLayoutFor(operation.template, original);
       if (!document) throw new Error("模板缺少可用布局");
-      // A template was already applied if its unmeasured document matches.
-      // Reflowed layer coordinates alone are not a new edit.
-      const authored = rawDocuments?.[original.id];
-      const unchanged = authored === document || sameLayoutValue(current, document) ||
-        (authored !== current && sameLayoutValue(authored, document));
-      const changed = templates[original.id] !== templateId || !unchanged;
+      const changed = templates[original.id] !== templateId || layoutChanged(document);
       item = { photo: original, document, templateId, changed, skipped: 0 };
     }
     const issues = photoContentIssues(item.photo, item.document);

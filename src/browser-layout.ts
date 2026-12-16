@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ensureFontsLoaded, fontsChangedEvent } from "./font-library";
 import { layoutWatermarkText } from "./watermark-text";
 import {
+  editableLayout,
   hasLayoutRules,
   measureDocumentLayers,
   resolveDocumentLayout,
@@ -16,6 +17,8 @@ const textSize = (layer: WatermarkLayer, text: string) => layoutWatermarkText(la
 
 export const resolveBrowserLayout = (document: EditorDocument, photo: PhotoAsset) =>
   resolveDocumentLayout(document, photo, textSize);
+export const resolveEditableBrowserLayout = (document: EditorDocument, photo: PhotoAsset) =>
+  editableLayout(document, resolveBrowserLayout(document, photo));
 export const reorientBrowserTemplateDocument = (
   template: TemplateRecord | undefined,
   before: PhotoAsset,
@@ -35,7 +38,7 @@ export const setBrowserDistributionRange = (
 export function useDocumentLayouts(raw: Record<string, EditorDocument>, photos: PhotoAsset[]) {
   const [revision, setRevision] = useState(0);
   const cache = useRef(
-    new WeakMap<EditorDocument, WeakMap<PhotoAsset, { revision: number; document: EditorDocument }>>(),
+    new WeakMap<EditorDocument, WeakMap<PhotoAsset, { revision: number; document: EditorDocument; editable: EditorDocument }>>(),
   );
   const families = useMemo(
     () =>
@@ -68,9 +71,10 @@ export function useDocumentLayouts(raw: Record<string, EditorDocument>, photos: 
       window.removeEventListener(fontsChangedEvent, load);
     };
   }, [families]);
-  const documents = useMemo(() => {
+  const layouts = useMemo(() => {
     const byId = new Map(photos.map((photo) => [photo.id, photo]));
-    return Object.fromEntries(
+    const edits: [string, EditorDocument][] = [];
+    const documents = Object.fromEntries(
       Object.entries(raw).map(([id, doc]) => {
         const photo = byId.get(id);
         if (!photo || !hasLayoutRules(doc)) return [id, doc];
@@ -81,14 +85,18 @@ export function useDocumentLayouts(raw: Record<string, EditorDocument>, photos: 
         }
         let entry = entries.get(photo);
         if (!entry || entry.revision !== revision) {
-          entry = { revision, document: resolveBrowserLayout(doc, photo) };
+          const document = resolveBrowserLayout(doc, photo);
+          entry = { revision, document, editable: editableLayout(doc, document) };
           entries.set(photo, entry);
         }
+        if (entry.editable !== entry.document) edits.push([id, entry.editable]);
         return [id, entry.document];
       }),
     );
+    const editableDocuments = edits.length ? { ...documents, ...Object.fromEntries(edits) } : documents;
+    return { documents, editableDocuments };
   }, [raw, photos, revision]);
   // Any baseline compared with a resolved document must use the same font
   // measurements, including when restoring a session before fonts are ready.
-  return { documents, fontRevision: revision };
+  return { ...layouts, fontRevision: revision };
 }

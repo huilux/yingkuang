@@ -20,7 +20,7 @@ export function BatchSyncDialog({source, design, templateId, targets, hidden, se
   const title=useId(),[options,setOptions]=useState(defaultBatchSyncOptions),[selectionOnly,setSelectionOnly]=useState(false);
   const [mode,setMode]=useState<'custom'|'all'>('custom');
   const plan = useMemo(() => planBatch(targets, mode === "all"
-    ? {kind: "canvas", document: design, templateId}
+    ? {kind: "canvas", document: targets.rawDocuments?.[source.id] ?? design, templateId}
     : {kind: "custom", source, document: design, options: selectionOnly ? {...options, layerIds: selectedIds} : options}
   ), [targets, mode, design, templateId, source, selectionOnly, selectedIds, options]);
   const fields:[keyof Omit<BatchSyncOptions,'layerIds'>,string,string][]=[

@@ -36,6 +36,44 @@
   t.assert(result.documentsByPath['target.jpg'].layers[0].customValue==='Independent 0'&&result.documentsByPath['target.jpg'].frame.paddingX===15,'Style sync replaced independent text or frame');t.assert(JSON.stringify(result.cropsByPath['target.jpg'])===JSON.stringify(crop),'Selective sync changed crop');
   host.querySelector('[aria-label="预览 target.jpg"]').click();await t.frame();host.querySelector('[aria-label="撤销"]').click();await t.frame();t.assert(session().documentsByPath['target.jpg'].layers[0].fontSize===12,'Batch undo after photo switch failed');
   host.querySelector('[aria-label="重做"]').click();await t.frame();t.assert(session().documentsByPath['target.jpg'].layers[0].fontSize===30,'Batch redo failed');t.assert(JSON.stringify(session().documentsByPath['source.jpg'])===JSON.stringify(source),'Sync changed its source');
-  return {mergedModes:true,modeSwitchPreservesOptions:true,plainLanguageOptions:true,copyDefaultsPreserved:true,advancedCollapsed:true,emptySelectionBlocked:true,cancelSafe:true,filmstripFocusRestored:true,selectedStyleOnly:true,independentContentFrameCropPreserved:true,sourceUnchanged:true,oneStepUndoAfterSwitch:true,redo:true};
+  root.render(null); await t.frame();
+  const {builtInTemplates} = await import('/src/editor-model.ts');
+  const preset = builtInTemplates().find(t=>t.id==='curated-minimal-classic-bar');
+  const paths = ['source.jpg','target.jpg'];
+  const raw = preset.layouts.landscape;
+  const values = {iso:'ISO1600', aperture:'f/1.8', shutter:'1/100s', focalLength:'55mm'};
+  localStorage.setItem(key,JSON.stringify({paths,checkedPaths:paths,activePath:paths[0],
+    templateIdsByPath:Object.fromEntries(paths.map(path=>[path,preset.id])),
+    documentsByPath:Object.fromEntries(paths.map(path=>[path,raw])),
+    overridesByPath:{'source.jpg':values}}));
+  const mount = async () => {
+    root.render(React.createElement(App));
+    await t.waitFor(()=>host.querySelector('.library-batch-button') && !host.querySelector('[aria-label="项目管理"]').disabled,'Batch fixture not restored');
+    await t.frame();
+  };
+  await mount();
+  host.querySelector('.library-batch-button').click();await t.frame();
+  button('整套画布').click();await t.frame();
+  t.assert(host.querySelector('.batch-review-summary').textContent.includes('无变化 1 张'),'Automatic separators counted as an edit');
+  button('复制到 1 张照片').click();await t.frame();
+  t.assert(host.querySelector('[aria-label="撤销"]').disabled,'Identical batch inserted an empty history step');
+  host.querySelector('.library-batch-button').click();await t.frame();
+  host.querySelector('.batch-sync-dialog summary').click();await t.frame();
+  for (const label of ['相框外观','四边文字区域','手动填写的参数值']) check(label).click();
+  await t.frame();
+  button('复制到 1 张照片').click();await t.frame();
+  host.querySelector('[aria-label="预览 target.jpg"]').click();await t.frame();
+  const visibleDots = async () => {
+    const ctx = await t.context(host);
+    await t.waitFor(()=>[1,2,3].every(i=>ctx.world.findOne('#sep-'+i)), 'Filled metadata did not restore the separators');
+  };
+  await visibleDots();
+  host.querySelector('[aria-label="撤销"]').click();await t.frame();
+  const noValues = session().documentsByPath['target.jpg'];
+  t.assert(noValues.layers.filter(l=>l.id.startsWith('sep-') && l.visible).length===3,'Undo saved automatic suppression as hidden layers');
+  host.querySelector('[aria-label="重做"]').click();await t.frame();
+  await visibleDots();
+  root.render(null);await t.frame();await mount();await visibleDots();
+  return {separatorsRestored:true,skipReflow:true,mergedModes:true,modeSwitchPreservesOptions:true,plainLanguageOptions:true,copyDefaultsPreserved:true,advancedCollapsed:true,emptySelectionBlocked:true,cancelSafe:true,filmstripFocusRestored:true,selectedStyleOnly:true,independentContentFrameCropPreserved:true,sourceUnchanged:true,oneStepUndoAfterSwitch:true,redo:true};
  }finally{root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);savedPrefs===null?localStorage.removeItem(prefsKey):localStorage.setItem(prefsKey,savedPrefs);}
 })();

@@ -117,7 +117,7 @@ import { SliderRow, Segmented } from "./EditorControls";
 import { moveSelection, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
 import { groupLayers, groupMembers, pruneLayerGroups, selectGroupedLayer, selectedGroup, selectionLocked, ungroupLayers } from "./layer-groups";
 import { commitArrangement, hasLayoutRules, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
-import { reorientBrowserTemplateDocument, resolveBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
+import { reorientBrowserTemplateDocument, resolveBrowserLayout, resolveEditableBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
 import { ensureFontsLoaded, fontSnapshot, subscribeFonts } from "./font-library";
 import { isVisible } from "./canvas-camera";
 import { retainBrowserPhoto, releaseBrowserPhoto, releaseBrowserPhotos } from "./use-editor-photo";
@@ -290,7 +290,7 @@ function App() {
   const [activeId, setActiveId] = useState(startEmpty ? "" : demoPhoto.id);
   const [checkedIds, setCheckedIds] = useState<string[]>(startEmpty ? [] : [demoPhoto.id]);
   const [rawDocuments, setDocuments] = useState<Record<string, EditorDocument>>(initialDocuments);
-  const { documents, fontRevision } = useDocumentLayouts(rawDocuments, photos);
+  const { documents, editableDocuments, fontRevision } = useDocumentLayouts(rawDocuments, photos);
   const [initialLibrary] = useState(readTemplateLibrary);
   const templateWriteBlocked = useRef(!initialLibrary.canPersist);
   const [templates, setTemplates] = useState<TemplateRecord[]>(initialLibrary.templates);
@@ -507,7 +507,8 @@ function App() {
   const overview = browse && !!activePhoto;
   const activeDocument = activeId ? documents[activeId] : undefined;
   const activeTemplate = templateByPhoto[activeId] ?? defaultTemplateId;
-  currentDocument.current = activeDocument;
+  const activeDesign = editableDocuments[activeId];
+  currentDocument.current = activeDesign;
   const selectedLayers = activeDocument?.layers.filter(item => selectedLayerIds.includes(item.id)) ?? [];
   useEffect(() => {
     if (editingGroupId && (!activeDocument?.layers.some(layer => layer.groupId === editingGroupId) ||
@@ -667,7 +668,7 @@ function App() {
   }, []);
 
   function captureSession(): SessionSnapshot {
-    return captureWorkspaceSnapshot({photos,checkedIds,documents,activeId,activePath:activePhoto?.path ?? "",
+    return captureWorkspaceSnapshot({photos,checkedIds,documents:editableDocuments,activeId,activePath:activePhoto?.path ?? "",
       activeDocument:currentDocument.current,saved:restoredSession.current,missingPhotos,templateByPhoto,collageLibrary:librarySnapshot.current,
       exportSettings,referenceEpoch:templateReferenceEpoch(templateReferences.current),projectInfo});
   }
@@ -816,7 +817,7 @@ function App() {
     for(const pair of pairs){if(ids.has(pair.photo.id))throw new Error("所选照片已在当前批次中");ids.add(pair.photo.id);}
     const saved=relocateSessionPaths(captureSession(),pairs.map(pair=>({oldPath:pair.oldPath,newPath:pair.photo.path})));
     const additions=pairs.map(({photo})=>({...photo,fileName:saved.fileNamesByPath?.[photo.path]??photo.fileName,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]}));
-    const nextDocuments={...documents},nextTemplates={...templateByPhoto};
+    const nextDocuments={...editableDocuments},nextTemplates={...templateByPhoto};
     for(const photo of additions){
       const templateId=saved.templateIdsByPath?.[photo.path]??defaultTemplateId;
       const template=allTemplates.find(template=>template.id===templateId)??allTemplates[0];
@@ -878,7 +879,7 @@ function App() {
     const entry: HistoryEntry = { documents: {}, overrides: {}, templates: {}, crops: {} };
     for (const id of new Set(ids)) {
       const photo = photoIndex.get(id);
-      const document = id === activeId ? currentDocument.current : documents[id];
+      const document = id === activeId ? currentDocument.current : editableDocuments[id];
       if (!photo || !document) continue;
       entry.documents[id] = cloneDocument(document);
       entry.overrides[id] = structuredClone(photo.overrides);
@@ -979,7 +980,7 @@ function App() {
       pushHistory(captureHistory([activeId]), crop ? "裁切与旋转" : "恢复完整照片");
       const nextPhoto = { ...activePhoto, crop };
       if (activeDocument) {
-        const nextDocument = reorientBrowserTemplateDocument(allTemplates.find(template => template.id === activeTemplate), activePhoto, nextPhoto, activeDocument);
+        const nextDocument = reorientBrowserTemplateDocument(allTemplates.find(template => template.id === activeTemplate), activePhoto, nextPhoto, activeDesign);
         currentDocument.current = nextDocument;
         setDocuments(current => ({ ...current, [activeId]: nextDocument }));
         setSelectedLayerIds(current => current.filter(id => nextDocument.layers.some(layer => layer.id === id)));
@@ -1303,7 +1304,7 @@ function App() {
     commitTransaction();
     setActiveId(id);
     setCaptionDraft(null);
-    currentDocument.current = documents[id];
+    currentDocument.current = editableDocuments[id];
     setSelectedLayerIds([]);
   }
 
@@ -1428,7 +1429,7 @@ function App() {
   function copyLayout(id: string) {
     commitTransaction();
     const photo = photoIndex.get(id);
-    const source = id === activeId ? currentDocument.current : documents[id];
+    const source = id === activeId ? currentDocument.current : editableDocuments[id];
     if (!source || !photo) return;
     setCopiedLayout({
       sourceId: id,
@@ -1443,8 +1444,8 @@ function App() {
     const target = photoIndex.get(id);
     if (!clipboard || !target || !documents[id]) return;
     commitTransaction();
-    const resolved = resolveBrowserLayout(clipboard.design, target);
-    if (sameLayoutValue(resolved, documents[id]) && (templateByPhoto[id] ?? defaultTemplateId) === clipboard.templateId) {
+    const resolved = resolveEditableBrowserLayout(clipboard.design, target);
+    if (sameLayoutValue(resolved, editableDocuments[id]) && (templateByPhoto[id] ?? defaultTemplateId) === clipboard.templateId) {
       setMessage("这张照片的排版已相同");
       return;
     }
@@ -1467,7 +1468,7 @@ function App() {
   const batchTargets = useMemo(() => {
     if (!showBatchSync && !pendingTemplate) return;
     const targets = pendingTemplate ? scopes.selected : scopes.selected.filter(photo => photo.id !== activeId);
-    return { photos: targets, documents, rawDocuments, templates: templateByPhoto };
+    return { photos: targets, documents, rawDocuments, templates: templateByPhoto, resolve: resolveBrowserLayout };
   }, [showBatchSync, pendingTemplate, scopes.selected, activeId, documents, rawDocuments, templateByPhoto]);
 
   function commitBatch(plan: BatchPlan) {
@@ -1519,7 +1520,7 @@ function App() {
     setTemplates((current) => current.map((template) => template.id === activeTemplate ? {
       ...template,
       cover: activePhoto.thumbnailDataUrl,
-      layouts: { ...template.layouts, [orientation]: cloneDocument(activeDocument) },
+      layouts: { ...template.layouts, [orientation]: cloneDocument(activeDesign) },
       updatedAt: Date.now(),
     } : template));
     setMessage(`已更新当前模板的${orientation === "landscape" ? "横图" : "竖图"}布局与封面`);
@@ -1536,7 +1537,7 @@ function App() {
       description: `${orientation === "landscape" ? "横图" : "竖图"}布局，自定义模板`,
       builtIn: false,
       cover: activePhoto.thumbnailDataUrl,
-      layouts: { [orientation]: cloneDocument(activeDocument) },
+      layouts: { [orientation]: cloneDocument(activeDesign) },
       updatedAt: Date.now(),
     };
     setTemplates((current) => [...current, template]);
@@ -1690,7 +1691,7 @@ function App() {
 
   function createLayerGroup() {
     if (!activeDocument) return;
-    const next = cloneDocument(activeDocument);
+    const next = cloneDocument(activeDesign);
     if (!groupLayers(next, selectedLayerIds, crypto.randomUUID())) return;
     setEditingGroupId(undefined);
     replaceActiveDocument(next);
@@ -1699,7 +1700,7 @@ function App() {
 
   function removeLayerGroup() {
     if (!activeDocument) return;
-    const next = cloneDocument(activeDocument);
+    const next = cloneDocument(activeDesign);
     if (!ungroupLayers(next, selectedLayerIds)) return;
     setEditingGroupId(undefined);
     replaceActiveDocument(next);
@@ -2235,10 +2236,10 @@ function App() {
 
   const activeTemplateRecord = allTemplates.find((item) => item.id === activeTemplate);
   const activeBaseline = useMemo(() => activePhoto && activeTemplateRecord
-    ? resolveBrowserLayout(documentFromTemplate(activeTemplateRecord, activePhoto), activePhoto) : undefined,
+    ? resolveEditableBrowserLayout(documentFromTemplate(activeTemplateRecord, activePhoto), activePhoto) : undefined,
     [activePhoto, activeTemplateRecord, fontRevision]);
   const templatePhotoModified = useMemo(() => !!activeDocument && !!activeBaseline &&
-    !sameLayoutValue(activeDocument, activeBaseline), [activeDocument, activeBaseline]);
+    !sameLayoutValue(activeDesign, activeBaseline), [activeDocument, activeDesign, activeBaseline]);
 
   function focusInWorkspace(selector:string) {
     requestAnimationFrame(()=>{
@@ -2403,7 +2404,7 @@ function App() {
 
   function acceptOriginal(candidate: PhotoAsset) {
     const before = photoIndex.get(candidate.id);
-    const design = documents[candidate.id];
+    const design = editableDocuments[candidate.id];
     if (!before || !design || before.path !== candidate.path) return;
     commitTransaction();
     const after = { ...candidate, fileName: before.fileName, overrides: before.overrides, crop: before.crop };
@@ -2496,7 +2497,7 @@ function App() {
   }
 
   function locateIssue(photoId: string, layerId: string, cursor: CheckCursor) {
-    const target = documents[photoId];
+    const target = editableDocuments[photoId];
     const layer = target?.layers.find(item => item.id === layerId);
     if (!layer) return;
     setShowPhotoIssues(false);
@@ -2955,7 +2956,7 @@ function App() {
       </Suspense>
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...collageLibrary.entries.map(sheet=>({layers:sheet.marks})),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} collageCount={collageLibrary.entries.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
       {showBatchSync && batchTargets && activePhoto && activeDocument && (
-        <BatchSyncDialog source={activePhoto} design={activeDocument} templateId={activeTemplate}
+        <BatchSyncDialog source={activePhoto} design={activeDesign} templateId={activeTemplate}
           targets={batchTargets} hidden={batchTargets.photos.filter(photo => !visiblePhotoIds.has(photo.id)).length}
           selectedIds={selectedLayerIds} onApply={commitBatch} onClose={() => setShowBatchSync(false)} />
       )}
