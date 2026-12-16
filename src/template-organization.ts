@@ -1,4 +1,4 @@
-import { cropPixels, fitCropRatio, normalizedCrop, photoOrientation, rotationDimensions } from "./photo-crop.ts";
+import { photoOrientation, previewOrientation } from "./photo-crop.ts";
 import { isNonTextSource } from "./layer-graphics.ts";
 import type { PhotoAsset, TemplateCategory, TemplateRecord } from "./types";
 
@@ -354,15 +354,7 @@ export function buildInspectorPreviewPhoto(
     : orientation;
   const desiredLandscape = direction === "landscape";
 
-  if (mode === "current" && activePhoto) {
-    if (direction === current) return activePhoto;
-    // Frame a temporary crop inside the real, rotated image. Changing the
-    // declared width alone stretches the pixels and discards the rotation.
-    const bounds = cropPixels(activePhoto);
-    const rotated = rotationDimensions(activePhoto.width, activePhoto.height, activePhoto.crop?.rotation);
-    const rect = fitCropRatio(bounds, desiredLandscape ? 1.5 : 2 / 3, { ...rotated, x: 0, y: 0 });
-    return { ...activePhoto, crop: normalizedCrop(rect, activePhoto, activePhoto.crop?.rotation) };
-  }
+  if (mode === "current" && activePhoto) return previewOrientation(activePhoto, direction);
 
   // PNGs often share the same final bytes. Profiles are immutable in the workspace.
   const profile = activePhoto?.profile;
@@ -372,8 +364,10 @@ export function buildInspectorPreviewPhoto(
   const cached = samples.get(cacheKey);
   if (cached) return cached;
 
-  const width = desiredLandscape ? 1500 : 1000;
-  const height = desiredLandscape ? 1000 : 1500;
+  // /demo.jpg is always landscape. The generated dark sample already has
+  // the requested orientation.
+  const width = mode === "dark" ? (desiredLandscape ? 600 : 400) : 1920;
+  const height = mode === "dark" ? (desiredLandscape ? 400 : 600) : 1280;
   const thumbnailDataUrl = mode === "dark" ? syntheticBackdropDataUrl("dark", desiredLandscape) : "/demo.jpg";
   const asset: PhotoAsset = {
     id: `preview-sample-${mode}-${desiredLandscape ? "l" : "p"}`,
@@ -381,11 +375,12 @@ export function buildInspectorPreviewPhoto(
     fileName: mode === "no-exif" ? "NO_EXIF.JPG" : mode === "dark" ? "NIGHT_SAMPLE.JPG" : "SAMPLE.JPG",
     width,
     height,
-    megapixels: 1.5,
+    megapixels: width * height / 1_000_000,
     thumbnailDataUrl,
     metadata: mode === "no-exif" ? {} : sampleMetadata,
     profile: activePhoto?.profile,
   };
-  samples.set(cacheKey, asset);
-  return asset;
+  const preview = previewOrientation(asset, direction);
+  samples.set(cacheKey, preview);
+  return preview;
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import catalogSource from '../src/data/builtin-templates.json' with { type: 'json' };
-import { builtInTemplates, createDefaultDocument } from '../src/editor-model.ts';
+import { builtInTemplates, createDefaultDocument, photoOrientation } from '../src/editor-model.ts';
 import { builtInDefaultTemplateId, builtInTemplateChanges, isBuiltInModified, parseBuiltInCatalog, serializeBuiltInCatalog } from '../src/builtin-template-catalog.ts';
 import {
   documentFromTemplate, findTemplateConflict, importTemplates,
@@ -380,7 +380,7 @@ test('inspector matches the turned crop and never stretches a forced opposite pr
   assert.equal(landscape.crop.x, .1);
   assert.ok(landscape.crop.width * 4000 > landscape.crop.height * 6000);
   assert.equal(landscape.width, photo.width);
-  assert.equal(buildInspectorPreviewPhoto('standard', 'auto', photo, builtIns[0]).height, 1500);
+  assert.equal(photoOrientation(buildInspectorPreviewPhoto('standard', 'auto', photo, builtIns[0])), 'portrait');
   assert.deepEqual(photo, before);
 });
 
@@ -391,4 +391,17 @@ test('switching signatures with the same PNG trailer refreshes the inspector sam
   const second = sample('BBBB' + 'AAAAAElFTkSuQmCC');
   assert.notEqual(first.profile.signatureDataUrl, second.profile.signatureDataUrl);
   assert.equal(sample(undefined).profile.signatureDataUrl, undefined);
+});
+
+test('portrait standard and no-EXIF samples crop the demo bitmap without stretching it', async () => {
+  const {bitmapCrop, cropPixels} = await import('../src/photo-crop.ts');
+  for (const mode of ['standard','no-exif']) {
+    const photo = buildInspectorPreviewPhoto(mode,'portrait',undefined,builtIns[0]);
+    const source = bitmapCrop(photo,1920,1280);
+    const target = cropPixels(photo);
+    assert.ok(target.height > target.width);
+    assert.ok(Math.abs(target.width/source.width - target.height/source.height)<1e-6);
+    assert.ok(Math.abs((source.x + source.width/2) - 960) <= 1);
+    assert.ok(source.width < 1920 && source.height === 1280);
+  }
 });

@@ -15,6 +15,7 @@ import { isVisible } from "./canvas-camera";
 import { isGraphicSource, isNonTextSource, paintGraphicLayer } from "./layer-graphics";
 import { extractPhotoPalette } from "./photo-colors";
 import { cachedEditorPhoto } from "./use-editor-photo";
+import { previewOrientation } from "./photo-crop";
 import { rotatedPhotoBitmap } from "./photo-transform";
 import { rasterize } from "./use-preview-backdrop";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
@@ -213,8 +214,7 @@ async function previewImage(
     if (signal.aborted) return null;
     const portraitOnly = orientation === "portrait" || (orientation === "auto" && !template.layouts.landscape && !!template.layouts.portrait);
     const landscapeForced = orientation === "landscape";
-    const width = portraitOnly ? 1000 : landscapeForced ? 1500 : cover.naturalWidth;
-    const height = portraitOnly ? 1500 : landscapeForced ? 1000 : cover.naturalHeight;
+    const width = cover.naturalWidth, height = cover.naturalHeight;
     photo = {
       id: "template-preview",
       path: "",
@@ -226,6 +226,7 @@ async function previewImage(
       metadata: sampleMetadata,
       profile,
     };
+    if (portraitOnly || landscapeForced) photo = previewOrientation(photo, portraitOnly ? "portrait" : "landscape");
   }
   const sourceDocument = templateLayoutFor(template, photo, orientation);
   if (!sourceDocument) return null;

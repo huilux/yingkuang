@@ -57,6 +57,14 @@ export function photoOrientation(photo: CropPhoto): "landscape" | "portrait" {
   return crop.width >= crop.height ? "landscape" : "portrait";
 }
 
+/** Simulate another orientation inside the current crop, never by distorting the bitmap. */
+export function previewOrientation(photo: PhotoAsset, direction: "landscape" | "portrait"): PhotoAsset {
+  if (photoOrientation(photo) === direction) return photo;
+  const rotated = rotationDimensions(photo.width, photo.height, photo.crop?.rotation);
+  const rect = fitCropRatio(cropPixels(photo), direction === "landscape" ? 1.5 : 2 / 3, { ...rotated, x: 0, y: 0 });
+  return { ...photo, crop: normalizedCrop(rect, photo, photo.crop?.rotation) };
+}
+
 export function normalizedCrop(rect: Rect, photo: Pick<PhotoAsset, "width" | "height">, rotation = 0): PhotoCrop | undefined {
   const angle = normalizeRotation(rotation);
   const bounds = rotationDimensions(photo.width, photo.height, angle);
