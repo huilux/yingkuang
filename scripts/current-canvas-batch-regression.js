@@ -90,6 +90,7 @@
     t.assert(host.querySelector('.template-photo-state').textContent.includes('已调整'),'Photo changes are not distinguished from saved template');
     const template=host.querySelector('.template-entry');
     template.querySelector('.template-batch-action').click();await t.frame();
+    t.assert(host.querySelectorAll('.batch-template-dialog .batch-samples figure').length===2,'Template batch omitted target proofs');
     t.assert(host.querySelector('#batch-template-title').textContent.includes('2 张'),'Template batch scope is not explicit');
     button('取消').click();await t.frame();
     t.assert(JSON.parse(localStorage.getItem(key)).documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Cancel replaced photo edits');

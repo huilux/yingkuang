@@ -1,18 +1,34 @@
-import { useId, useState } from "react";
-import type { PhotoAsset } from "./types";
+import { useId, useMemo, useState } from "react";
+import { BatchReview } from "./BatchReview";
+import { planBatch, type BatchPlan, type BatchTargets } from "./batch-plan";
+import type { EditorDocument, PhotoAsset } from "./types";
 import { Modal } from "./Modal";
 import { Segmented } from "./EditorControls";
 import { defaultBatchSyncOptions, type BatchSyncOptions } from "./batch-sync";
 
-export function BatchSyncDialog({source,count,hidden,selectedIds,onApply,onApplyAll,onClose}:{source?:PhotoAsset;count:number;hidden:number;selectedIds:string[];onApply:(options:BatchSyncOptions)=>void;onApplyAll:()=>void;onClose:()=>void}) {
+export function BatchSyncDialog({source, design, templateId, targets, hidden, selectedIds, onApply, onClose}: {
+  source: PhotoAsset;
+  design: EditorDocument;
+  templateId: string;
+  targets: BatchTargets;
+  hidden: number;
+  selectedIds: string[];
+  onApply: (plan: BatchPlan) => void;
+  onClose: () => void;
+}) {
+  const count = targets.photos.length;
   const title=useId(),[options,setOptions]=useState(defaultBatchSyncOptions),[selectionOnly,setSelectionOnly]=useState(false);
   const [mode,setMode]=useState<'custom'|'all'>('custom');
+  const plan = useMemo(() => planBatch(targets, mode === "all"
+    ? {kind: "canvas", document: design, templateId}
+    : {kind: "custom", source, document: design, options: selectionOnly ? {...options, layerIds: selectedIds} : options}
+  ), [targets, mode, design, templateId, source, selectionOnly, selectedIds, options]);
   const fields:[keyof Omit<BatchSyncOptions,'layerIds'>,string,string][]=[
     ['frame','相框外观','背景、留白、圆角、阴影和画布比例。'],
     ['regions','四边文字区域','区域开关、大小、边距和排版方向。'],
-    ['style','字体与外观','文字外观、签名尺寸与透明度。'],
+    ['style','字体与外观','文字外观、签名尺寸、装饰图形样式与透明度。'],
     ['position','位置与排列','位置、旋转、对齐和分布规则。'],
-    ['content','文字内容与参数项','文字和参数种类，保留各照片的数值。'],
+    ['content','文字内容与参数项','只同步文字和参数种类，保留照片数值和图形。'],
     ['visibility','显示状态','同步对应元素的显示与隐藏。'],
     ['overrides','手动填写的参数值','复制对应参数的手动填写值；当前照片没有手动值时，会清除其他照片中该参数的手动值。'],
     ['addMissing','补上缺少的水印元素','其他照片没有对应元素时，新增完整元素，包括文字、样式和位置。'],
@@ -24,6 +40,7 @@ export function BatchSyncDialog({source,count,hidden,selectedIds,onApply,onApply
   const selectionLabel=selectedIds.length?`仅复制选中的 ${selectedIds.length} 个水印元素`:'仅复制选中的水印元素';
   return <Modal onClose={onClose}><section className="compact-dialog batch-sync-dialog" role="dialog" aria-modal="true" aria-labelledby={title}>
     <div className="compact-dialog-header"><h2 id={title}>批量复制设置</h2></div>
+    <div className="batch-sync-content">
     <div className="compact-dialog-body">{source && <div className="batch-source"><img src={source.thumbnailDataUrl} alt="" /><span><small>复制来源 · 当前照片</small><strong>{source.fileName}</strong></span></div>}<p>将当前照片的设置复制到其他已勾选的 <strong>{count}</strong> 张照片。{hidden>0?`其中 ${hidden} 张在当前筛选外，也会参与复制。`:''}</p>
       <Segmented label="复制方式" value={mode} options={[{value:'custom',label:'指定设置'},{value:'all',label:'整套画布'}]} onChange={setMode}/>
       {mode==='all'?<div className="batch-copy-summary"><strong>完整复制当前编辑后的画布</strong><ul><li>相框、四边文字区域，以及全部水印的文字、样式、位置与排列。</li><li>替换其他照片的原有水印，包括已锁定或多出的元素。</li><li>其他照片改用当前照片的模板，已有裁切、旋转和手动参数值保留。</li></ul></div>:<>
@@ -34,6 +51,13 @@ export function BatchSyncDialog({source,count,hidden,selectedIds,onApply,onApply
       <details><summary>更多复制选项</summary>{choices(fields.slice(6))}</details>
       </>}
       <p className="field-hint">{mode==='all'?'整套画布会替换目标照片的排版，可一次撤销；原图保持不变。':'复制会覆盖勾选的对应设置，可一次撤销。各照片的裁切和旋转保持原样；锁定或找不到对应的元素默认跳过。'}</p>
-    </div><footer><button className="button secondary" type="button" onClick={onClose}>取消</button><button className="button primary" type="button" disabled={!canApply||count===0} onClick={()=>mode==='all'?onApplyAll():onApply({...options,...(selectionOnly?{layerIds:selectedIds}:{})})}>复制到 {count} 张照片</button></footer>
+    </div>
+    <BatchReview plan={plan} />
+    </div>
+    <footer>
+      <button className="button secondary" type="button" onClick={onClose}>取消</button>
+      <button className="button primary" type="button" disabled={!canApply || count === 0}
+        onClick={() => onApply(plan)}>复制到 {count} 张照片</button>
+    </footer>
   </section></Modal>;
 }

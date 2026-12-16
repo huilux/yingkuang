@@ -22,7 +22,8 @@ import { PhotoFilterFields } from "./PhotoFilters";
 import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
 import { freezeExportText } from "./browser-export-text";
 import { isGraphicSource, isNonTextSource } from "./layer-graphics";
-import { synchronizeDocument, type BatchSyncOptions } from "./batch-sync";
+import { BatchTemplateDialog } from "./BatchReview";
+import type { BatchPlan } from "./batch-plan";
 import { InterfaceSettingsButton, InterfaceSettingsDialog, useInterfaceSettings } from "./InterfaceSettings";
 import { EditHistory, retainHistoryPhotos, type HistoryEntry } from "./edit-history";
 import { createSessionStore, sessionWriteError } from "./session-snapshots";
@@ -1436,7 +1437,9 @@ function App() {
       setPendingPaste(id);
       return;
     }
-    applyCurrentCanvas([id], clipboard);
+    pushHistory(captureHistory([id]));
+    setDocuments(current => ({ ...current, [id]: cloneDocument(clipboard.design) }));
+    setTemplateByPhoto(current => ({ ...current, [id]: clipboard.templateId }));
     if (id === activeId) {
       setCaptionDraft(null);
       setEditingGroupId(undefined);
@@ -1446,38 +1449,48 @@ function App() {
     setMessage(`已将排版粘贴到 ${target.fileName} · 可撤销`);
   }
 
-  function applyCurrentCanvas(targetIds: string[], copy?: CopiedLayout) {
-    const source = copy?.design ?? currentDocument.current ?? activeDocument;
-    const targets = targetIds.filter(id => photoIndex.has(id));
-    if (!source || !targets.length) return;
-    pushHistory(captureHistory(targets));
-    setDocuments(current => {
-      const next = { ...current };
-      for (const id of targets) next[id] = cloneDocument(source);
-      return next;
-    });
-    const templateId = copy?.templateId ?? activeTemplate;
-    setTemplateByPhoto(current => ({ ...current, ...Object.fromEntries(targets.map(id => [id, templateId])) }));
-    if (!copy) setMessage(`已将整套画布复制到 ${targets.length} 张照片`);
-  }
+  const batchTargets = useMemo(() => {
+    if (!showBatchSync && !pendingTemplate) return;
+    const targets = pendingTemplate ? scopes.selected : scopes.selected.filter(photo => photo.id !== activeId);
+    return { photos: targets, documents, templates: templateByPhoto };
+  }, [showBatchSync, pendingTemplate, scopes.selected, activeId, documents, templateByPhoto]);
 
-  function applySelectiveBatch(options: BatchSyncOptions) {
-    const source = currentDocument.current;
-    if (!source || !activePhoto) return;
+  function commitBatch(plan: BatchPlan) {
     commitTransaction();
-    const changes = photos.filter(photo => photo.id !== activeId && checkedSet.has(photo.id) && documents[photo.id]).map(photo => ({photo,result:synchronizeDocument(source,documents[photo.id],options,activePhoto.overrides,photo.overrides)}));
-    const changed = changes.filter(({result}) => result.changed);
-    if (changed.length) {
-      pushHistory(captureHistory(changed.map(({photo}) => photo.id)));
-      setDocuments(current => ({...current,...Object.fromEntries(changed.map(({photo,result}) => [photo.id,result.document]))}));
-      if(options.overrides) {
-        const byId = new Map(changed.map(({photo,result}) => [photo.id,result.overrides]));
-        setPhotos(current => current.map(photo => byId.has(photo.id) ? {...photo,overrides:byId.get(photo.id)} : photo));
+    const { changes, template, skipped } = plan;
+    if (changes.length) {
+      pushHistory(captureHistory(changes.map(item => item.photo.id)));
+      const active = changes.find(item => item.photo.id === activeId);
+      if (active) {
+        preparePhotoEdit(appShell.current);
+        currentDocument.current = active.document;
+        setSelectedLayerIds([]);
+        setCaptionDraft(null);
       }
+      const updates = new Map(changes.map(item => [item.photo.id, item]));
+      setDocuments(current => ({
+        ...current, ...Object.fromEntries(changes.map(item => [item.photo.id, item.document])),
+      }));
+      if (changes.some(item => item.templateId)) {
+        setTemplateByPhoto(current => {
+          const next = { ...current };
+          for (const item of changes) if (item.templateId) next[item.photo.id] = item.templateId;
+          return next;
+        });
+      }
+      if (changes.some(item => item.photo !== photoIndex.get(item.photo.id))) {
+        setPhotos(current => current.map(photo => {
+          const item = updates.get(photo.id);
+          return item && item.photo !== photoIndex.get(photo.id) ? { ...photo, overrides: item.photo.overrides } : photo;
+        }));
+      }
+      if (template) setTemplatePrefs(current => recordRecentTemplate(current, template.id));
     }
-    const skipped = changes.reduce((total,{result}) => total + result.skipped,0);
+    setPendingTemplate(undefined);
     setShowBatchSync(false);
-    setMessage(`已将设置复制到 ${changed.length} 张照片${skipped ? `，跳过 ${skipped} 个未匹配或锁定的水印元素` : ""}`);
+    const action = template ? `已应用“${template.name}”到` : "已将设置复制到";
+    const outcome = changes.length ? `${action} ${changes.length} 张照片 · 可撤销` : "目标照片没有变化";
+    setMessage(skipped ? `${outcome}，跳过 ${skipped} 个图层` : outcome);
   }
 
   function updateCurrentTemplate() {
@@ -2912,17 +2925,20 @@ function App() {
         sets={scopes} scopeLabel={scopeLabel} documents={documents} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={selectOutputDirectory} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
       </Suspense>
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...collageLibrary.entries.map(sheet=>({layers:sheet.marks})),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} collageCount={collageLibrary.entries.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
-      {showBatchSync && <BatchSyncDialog source={activePhoto} count={syncCount} hidden={checkedIds.filter(id=>id!==activeId&&!visiblePhotoIds.has(id)).length} selectedIds={selectedLayerIds} onApply={applySelectiveBatch} onApplyAll={()=>{applyCurrentCanvas(checkedIds.filter(id=>id!==activeId));setShowBatchSync(false);}} onClose={()=>setShowBatchSync(false)} />}
+      {showBatchSync && batchTargets && activePhoto && activeDocument && (
+        <BatchSyncDialog source={activePhoto} design={activeDocument} templateId={activeTemplate}
+          targets={batchTargets} hidden={batchTargets.photos.filter(photo => !visiblePhotoIds.has(photo.id)).length}
+          selectedIds={selectedLayerIds} onApply={commitBatch} onClose={() => setShowBatchSync(false)} />
+      )}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
       {showPhotoIssues && <Suspense fallback={null}><PhotoIssuesDialog sets={scopes} scopeLabel={scopeLabel} documents={documents}
         missing={missingPhotos} savedCheckedPaths={restoredSession.current.checkedPaths}
         onClose={()=>setShowPhotoIssues(false)} onRelink={path=>{setShowPhotoIssues(false);void selectReplacementPhoto(path);}}
         onLocate={locateIssue} /></Suspense>}
-      {pendingTemplate && <Modal onClose={() => setPendingTemplate(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-template-title">
-        <div className="compact-dialog-header"><h2 id="batch-template-title">套用“{pendingTemplate.name}”到 {selectedCount} 张照片？</h2></div>
-        <div className="compact-dialog-body"><p>替换已勾选照片的相框与水印排版，保留各照片的裁切、旋转和手动参数值，可一次撤销。</p>{hiddenSelectedCount > 0 && <p>包含筛选结果外的 {hiddenSelectedCount} 张照片。</p>}</div>
-        <footer><button className="button secondary" type="button" onClick={() => setPendingTemplate(undefined)}>取消</button><button className="button primary" type="button" disabled={!selectedCount} onClick={() => { applyTemplate(pendingTemplate, checkedIds); setPendingTemplate(undefined); }}>套用到 {selectedCount} 张照片</button></footer>
-      </section></Modal>}
+      {pendingTemplate && batchTargets && (
+        <BatchTemplateDialog targets={batchTargets} template={pendingTemplate} hidden={hiddenSelectedCount}
+          onApply={commitBatch} onClose={() => setPendingTemplate(undefined)} />
+      )}
       {interfaceSettings.open && <InterfaceSettingsDialog theme={appearance} settings={interfaceSettings} />}
       {showPersonalProfile && <PersonalProfileDialog profile={personalProfile.profile} error={personalProfile.error} onSave={personalProfile.save} onReset={personalProfile.reset} onClose={()=>setShowPersonalProfile(false)} />}
       {showCommands && <CommandPalette mode={ui.keymap} actions={commandActions} onClose={()=>setShowCommands(false)}

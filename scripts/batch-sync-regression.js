@@ -15,11 +15,15 @@
   const {default:App}=await import(`/src/App.tsx?batch-sync=${Date.now()}`);root.render(React.createElement(App));await t.waitFor(()=>session().paths.length===2&&host.querySelector('.design-canvas')&&!host.querySelector('[aria-label="项目管理"]').disabled,'Sync workspace not ready');
   const before=JSON.stringify(session().documentsByPath);const trigger=host.querySelector('.library-batch-button');trigger.focus();trigger.click();await t.waitFor(()=>host.querySelector('.batch-sync-dialog'),'Selective sync dialog missing');t.assert(host.querySelector('.batch-sync-dialog footer').getBoundingClientRect().bottom<=innerHeight,'Large-text synchronization footer is clipped');
   const dialog=host.querySelector('.batch-sync-dialog');
+  await t.waitFor(()=>dialog.querySelector('.batch-samples img'),'Missing rendered target preview');
+  t.assert(dialog.querySelector('.batch-samples figcaption').textContent.includes('target.jpg') &&
+    dialog.querySelector('.batch-review-summary').textContent.includes('将更新 1 张'),'Preview missed the rotated target');
+  t.assert(dialog.querySelector('.batch-sync-content').getBoundingClientRect().bottom <= dialog.querySelector('footer').getBoundingClientRect().top + 1, 'Preview overlaps footer');
   t.assert(dialog.querySelector('h2').textContent==='批量复制设置'&&!dialog.querySelector('details').open,'Copy settings title or collapsed advanced options missing');
   t.assert(check('相框外观').checked&&check('四边文字区域').checked&&!check('字体与外观').checked&&!check('文字内容与参数项').checked&&!check('手动填写的参数值').checked,'Copy defaults changed');
   for(const input of dialog.querySelectorAll('input[aria-describedby]'))t.assert(document.getElementById(input.getAttribute('aria-describedby'))?.textContent.trim(),'Copy option has no readable explanation');
   t.assert(check('仅复制选中的水印元素').disabled,'An empty element selection can still restrict copying');
-  check('相框外观').click();check('四边文字区域').click();await t.frame();t.assert(button('复制到 1 张照片').disabled,'No settings selected still allows copying');
+  check('相框外观').click();check('四边文字区域').click();await t.frame();t.assert(dialog.querySelector('.batch-review-summary').textContent.includes('无变化 1 张'),'Stale preview count');t.assert(button('复制到 1 张照片').disabled,'No settings selected still allows copying');
   button('整套画布').click();await t.frame();t.assert(!button('复制到 1 张照片').disabled&&!host.querySelector('.batch-sync-fields'),'Whole mode is blocked by unchecked partial options');
   button('指定设置').click();await t.frame();t.assert(button('复制到 1 张照片').disabled&&!check('相框外观').checked&&!check('四边文字区域').checked,'Mode switching lost partial selections');
   dialog.querySelector('summary').click();await t.frame();check('也修改已锁定的元素').click();await t.frame();t.assert(button('复制到 1 张照片').disabled,'Unlock option alone counts as a copied setting');

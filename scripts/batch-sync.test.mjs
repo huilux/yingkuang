@@ -36,3 +36,53 @@ test('manual overrides sync explicitly, empty overrides remain empty, profile va
  const cleared=synchronizeDocument(source,target,options({overrides:true}),{}, {iso:'ISO800'});assert.equal(cleared.overrides.iso,undefined);
 });
 test('a no-op produces no history-worthy changes',()=>{const {source}=fixture();assert.equal(synchronizeDocument(source,source,options({style:true,position:true})).changed,false);});
+
+test('text-only sync preserves graphics, rejects incompatible layers and avoids unnecessary copies', () => {
+  const {source, target} = fixture();
+  for (const [i, kind, field, value] of [
+    [0, 'vectorMark', 'markOptions', {preset:'film', width:120}],
+    [1, 'shape', 'shapeOptions', {kind:'line', width:120, height:6}],
+    [2, 'paletteStrip', 'paletteOptions', {count:3, swatchWidth:32, swatchHeight:12, gap:5}],
+  ]) {
+    Object.assign(source.layers[i], {source:kind, [field]:value});
+    Object.assign(target.layers[i], {source:kind, [field]:undefined});
+    delete target.layers[i][field];
+  }
+  target.layers[0].markOptions = {preset:'aperture', width:80};
+  target.layers[2].source = 'custom';
+  const result = synchronizeDocument(source, target, options({content:true}));
+  assert.equal(result.document, target);
+  assert.equal(result.skipped, 3);
+  assert.deepEqual(result.document.layers[0].markOptions, {preset:'aperture',width:80});
+  const style = synchronizeDocument(source, target, options({style:true}));
+  assert.deepEqual(style.document.layers[0].markOptions, {preset:'film',width:120});
+  assert.equal(style.document.layers[2].source, 'custom');
+  assert.equal(synchronizeDocument(source, source, defaultBatchSyncOptions()).document, source);
+});
+
+test('batch overrides cannot change a field referenced in a locked layer', () => {
+  const {source, target} = fixture();
+  source.layers[0].source = target.layers[0].source = 'model';
+  Object.assign(target.layers[1], {locked:true, textOptions:{variables:true}, customValue:'{make|brand}'});
+  const result = synchronizeDocument(source,target,options({overrides:true}),{model:'DC-S5'},{model:'old'});
+  assert.equal(result.overrides.model,'old');
+});
+
+test('copy preview selects representative crops and uses the exact target overrides', async () => {
+  const {planBatch} = await import('../src/batch-plan.ts');
+  const {source, target} = fixture();
+  source.layers[0].source = target.layers[0].source = 'iso';
+  const photos = ['a','b','c','d'].map(id=>({id, fileName:id, width:600, height:400, metadata:id==='d'?{}:{iso:'100'}}));
+  photos[2].crop = {x:0,y:0,width:1,height:1,rotation:90};
+  const batch = {photos, documents:{a:source,b:target,c:target,d:target}, templates:{}};
+  const plan = planBatch(batch,{kind:'custom',source:photos[0],document:source,options:defaultBatchSyncOptions()});
+  assert.equal(plan.changes.length,3);
+  assert.equal(plan.attention,1);
+  assert.equal(plan.samples.length,3);
+  assert.ok(plan.samples.some(item=>item.photo.id==='c'));
+  assert.ok(plan.samples.some(item=>item.photo.id==='d'));
+  const filled = planBatch(batch,{kind:'custom',source:{...photos[0],overrides:{iso:'800'}},document:source,options:options({overrides:true})});
+  assert.equal(filled.attention,0);
+  assert.equal(filled.changes[3].photo.overrides.iso,'800');
+  assert.equal(photos[3].overrides,undefined);
+});

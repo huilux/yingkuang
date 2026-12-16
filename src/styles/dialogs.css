@@ -183,8 +183,27 @@
 .source-pair figcaption { display: grid; gap: var(--gap-1); margin-top: 6px; font-size: var(--label); overflow-wrap: anywhere; }
 .source-pair figcaption span { color: var(--text-secondary); }
 .source-actions { display: flex; flex-wrap: wrap; gap: var(--gap-2); }
-.batch-sync-dialog { width: min(710px, calc(100vw - 48px)); }
-.batch-sync-dialog .compact-dialog-body { gap: 14px; }
+.batch-sync-dialog { width: min(970px, calc(100vw - 48px)); }
+.batch-sync-content { display: grid; grid-template-columns: minmax(0, 1fr) 300px; min-height: 0; }
+.batch-sync-dialog .compact-dialog-body { gap: 14px; align-content: start; }
+.batch-review { display: grid; align-content: start; gap: 14px; font-size: var(--label); min-width: 0; }
+.batch-sync-content .batch-review { padding: 18px; border-left: 1px solid var(--line); background: var(--bg-app); overflow: auto; }
+.batch-review-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; color: var(--text-secondary); }
+.batch-review-summary strong { color: var(--text); font-size: var(--body); }
+.batch-samples { display: grid; gap: 14px; min-width: 0; }
+.batch-samples figure { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.batch-samples .template-preview { width: 100%; height: clamp(105px, 15vh, 176px); }
+.batch-samples:has(figure:only-child) .template-preview { height: min(34vh, 310px); }
+.batch-samples figcaption { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; min-width: 0; color: var(--text-tertiary); font-size: var(--caption); }
+.batch-samples figcaption strong { color: var(--text-secondary); font-weight: 500; margin-right: auto; }
+.batch-samples figcaption > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.batch-warning { color: var(--warning); }
+.batch-template-dialog { width: min(740px, calc(100vw - 48px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.batch-template-dialog .compact-dialog-body { overflow: auto; min-height: 0; }
+.batch-template-dialog .batch-review { margin-top: 14px; }
+.batch-template-dialog .batch-samples { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.batch-template-dialog .batch-samples .template-preview { height: min(29vh, 230px); }
+.batch-template-dialog h2 { overflow-wrap: anywhere; }
 .batch-sync-dialog .batch-source { margin: 0; }
 .batch-sync-dialog .batch-source img { width: 62px; height: 44px; border-radius: 2px; }
 .batch-sync-dialog .batch-sync-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 20px; }
