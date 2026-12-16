@@ -1,6 +1,8 @@
 import { dimensions, pixelCount, pixelLabel, pixelDetail } from "./pixels";
 import { flushSync } from "react-dom";
 import { NumberField } from "./NumberField";
+import { IssueReviewBar } from "./workspace/IssueReviewBar";
+import type { CheckCursor } from "./workspace/photo-checks";
 import { BatchSyncDialog } from "./BatchSyncDialog";
 import { ProjectDialog } from "./ProjectDialog";
 import appIcon from "../src-tauri/icons/128x128.png";
@@ -355,6 +357,7 @@ function App() {
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [showBatchSync, setShowBatchSync] = useState(false);
   const [showPhotoIssues, setShowPhotoIssues] = useState(false);
+  const [reviewCursor, setReviewCursor] = useState<CheckCursor>();
   const [loadState, setLoadState] = useState<LoadState>("idle");
   const [{ message, messageId }, setMessage] = useReducer(
     (previous: { message: string; messageId: number }, message: string) =>
@@ -419,6 +422,7 @@ function App() {
   librarySnapshot.current = collageLibrary;
   useEffect(() => {
     collageDraft.current = undefined;
+    setReviewCursor(undefined);
     setCopiedLayout(undefined);
     setPhotoMenu(undefined);
     setPendingPaste(undefined);
@@ -1334,6 +1338,7 @@ function App() {
       setActiveId(nextPhoto?.id ?? "");
       setSelectedLayerIds([]);
     }
+    setReviewCursor(undefined);
     if (!remaining.length) { clearHistory(); setFocusMode(false); }
     else {
       history.retain(entry => retainHistoryPhotos(entry, removed));
@@ -2474,11 +2479,12 @@ function App() {
     }
   }
 
-  function locateIssue(photoId: string, layerId: string) {
+  function locateIssue(photoId: string, layerId: string, cursor: CheckCursor) {
     const target = documents[photoId];
     const layer = target?.layers.find(item => item.id === layerId);
     if (!layer) return;
     setShowPhotoIssues(false);
+    setReviewCursor(cursor);
     setFocusMode(false);
     activatePhoto(photoId);
     selectLayers([layerId]);
@@ -2849,6 +2855,11 @@ function App() {
             </div>
           </WorkspaceTabs>
           {ui.inspectorVisible && <>
+          {reviewCursor && !showPhotoIssues && !overview && (
+            <IssueReviewBar cursor={reviewCursor} sets={scopes} documents={documents}
+              onReturn={() => { commitTransaction(); setShowPhotoIssues(true); }}
+              onEnd={() => setReviewCursor(undefined)} onLocate={locateIssue} />
+          )}
           {!infoVisible && <ShotSummary photo={activePhoto} shortcut={infoShortcut} onShow={toggleInfo} />}
           {infoVisible ? <ShotDetails photo={activePhoto} template={activeTemplateRecord?.name}
             onReview={isNative ? () => setReviewPhoto(activePhoto) : undefined} /> : tool === "template" ? gallery : tool === "frame" ? <>
@@ -2933,7 +2944,8 @@ function App() {
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
       {showPhotoIssues && <Suspense fallback={null}><PhotoIssuesDialog sets={scopes} scopeLabel={scopeLabel} documents={documents}
         missing={missingPhotos} savedCheckedPaths={restoredSession.current.checkedPaths}
-        onClose={()=>setShowPhotoIssues(false)} onRelink={path=>{setShowPhotoIssues(false);void selectReplacementPhoto(path);}}
+        resume={reviewCursor} onClose={() => { setShowPhotoIssues(false); setReviewCursor(undefined); }}
+        onRelink={path=>{setShowPhotoIssues(false);setReviewCursor(undefined);void selectReplacementPhoto(path);}}
         onLocate={locateIssue} /></Suspense>}
       {pendingTemplate && batchTargets && (
         <BatchTemplateDialog targets={batchTargets} template={pendingTemplate} hidden={hiddenSelectedCount}

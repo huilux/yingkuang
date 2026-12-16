@@ -1,14 +1,10 @@
 import { photosInRange, type ReviewRange, type ReviewSets } from "./photo-scope";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "./Modal";
 import { PhotoCheckResults } from "./workspace/PhotoCheckResults";
 import { Segmented } from "./EditorControls";
-import { ensureFontsLoaded, missingFontCharacters } from "./font-library";
-import { layoutWatermarkText } from "./watermark-text";
-import { resolveLayerContent } from "./editor-model";
-import { isVisible } from "./canvas-camera";
-import { isNonTextSource } from "./layer-graphics";
-import { photoContentIssues, type PhotoIssue } from "./photo-issues";
+import { checkPhoto, issueTrail, type CheckCursor, type LocateIssue } from "./workspace/photo-checks";
+import type { PhotoIssue } from "./photo-issues";
 import type { EditorDocument } from "./types";
 
 type Props = {
@@ -17,7 +13,8 @@ type Props = {
   documents: Record<string, EditorDocument>;
   missing: { path: string; reason: string }[];
   savedCheckedPaths?: readonly string[];
-  onLocate: (photoId: string, layerId: string) => void;
+  resume?: CheckCursor;
+  onLocate: LocateIssue;
   onRelink: (path: string) => void;
   onClose: () => void;
 };
@@ -28,19 +25,23 @@ export function PhotoIssuesDialog({
   documents,
   missing,
   savedCheckedPaths,
+  resume,
   onLocate,
   onRelink,
   onClose,
 }: Props) {
   const title = useId();
-  const [range, setRange] = useState<ReviewRange>("all"),
+  const body = useRef<HTMLDivElement>(null);
+  const scroll = useRef(resume?.scrollTop ?? 0);
+  const cache = useRef<CheckCursor["cache"]>(resume?.cache ?? new WeakMap());
+  const [range, setRange] = useState<ReviewRange>(resume?.range === "filtered" && !sets.filtered ? "all" : resume?.range ?? "all"),
     [issues, setIssues] = useState<PhotoIssue[]>([]),
     [progress, setProgress] = useState(0),
     [running, setRunning] = useState(true),
-    [limit, setLimit] = useState(pageSize),
+    [limit, setLimit] = useState(resume?.limit ?? pageSize),
     [revision, setRevision] = useState(0);
-  const [missingLimit, setMissingLimit] = useState(pageSize);
-  const [onlyBlocking, setOnlyBlocking] = useState(false);
+  const [missingLimit, setMissingLimit] = useState(resume?.missingLimit ?? pageSize);
+  const [onlyBlocking, setOnlyBlocking] = useState(resume?.onlyBlocking ?? false);
   const { all: photos, selected, filtered } = sets;
   const targets = photosInRange(sets, range);
   const checkedMissing = useMemo(() => {
@@ -49,69 +50,42 @@ export function PhotoIssuesDialog({
   }, [missing, savedCheckedPaths]);
   const missingTargets = range === "all" ? missing : range === "selected" ? checkedMissing : [];
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setRunning(true);
     setIssues([]);
     setProgress(0);
+    void (async () => {
+      const result: PhotoIssue[] = [];
+      let tick = performance.now();
+      for (let i = 0; i < targets.length; i++) {
+        const photo = targets[i];
+        const design = documents[photo.id];
+        if (design) result.push(...await checkPhoto(cache.current, photo, design, signal));
+        if (signal.aborted) return;
+        if (performance.now() - tick >= 12) {
+          setProgress(i + 1);
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (signal.aborted) return;
+          tick = performance.now();
+        }
+      }
+      setIssues(result);
+      setRunning(false);
+    })();
+    return () => controller.abort();
+  }, [targets, documents, revision]);
+  useLayoutEffect(() => {
+    if (!running && body.current) body.current.scrollTop = scroll.current;
+  }, [running]);
+  function changeRange(next: ReviewRange) {
+    if (next === range) return;
+    scroll.current = 0;
     setLimit(pageSize);
     setMissingLimit(pageSize);
     setOnlyBlocking(false);
-    void (async () => {
-      const result: PhotoIssue[] = [];
-      for (let i = 0; i < targets.length; i++) {
-        if (!alive) return;
-        const photo = targets[i],
-          document = documents[photo.id];
-        if (document) {
-          result.push(...photoContentIssues(photo, document));
-          for (const layer of document.layers.filter(
-            (layer) => !isNonTextSource(layer.source) && isVisible(layer, document.regions),
-          )) {
-            const text = resolveLayerContent(layer, photo).text;
-            if (!text) continue;
-            try {
-              await ensureFontsLoaded([layer.fontFamily]);
-              if (!alive) return;
-              const missing = missingFontCharacters(layer.fontFamily, text);
-              if (missing.length)
-                result.push({
-                  photoId: photo.id,
-                  layerId: layer.id,
-                  message: `字体缺少字形：${missing.slice(0, 12).join("")}${missing.length > 12 ? "…" : ""}，请导入支持的字体`,
-                  blocking: true,
-                });
-              if (layoutWatermarkText(layer, text).overflow)
-                result.push({
-                  photoId: photo.id,
-                  layerId: layer.id,
-                  message: "文字超出限宽或超过 40 行，请增加宽度、允许换行或减少文字",
-                  blocking: true,
-                });
-            } catch (error) {
-              result.push({
-                photoId: photo.id,
-                layerId: layer.id,
-                message: `字体或文字检查失败：${String(error)}`,
-                blocking: true,
-              });
-            }
-          }
-        }
-        if (i % 10 === 0 || i === targets.length - 1) {
-          if (!alive) return;
-          setProgress(i + 1);
-          await new Promise((resolve) => setTimeout(resolve, 0));
-        }
-      }
-      if (alive) {
-        setIssues(result);
-        setRunning(false);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [targets, documents, revision]);
+    setRange(next);
+  }
   const { blockers, byPriority, affected } = useMemo(() => {
     const blockers = issues.filter((issue) => issue.blocking);
     const warnings = issues.filter((issue) => !issue.blocking);
@@ -122,6 +96,12 @@ export function PhotoIssuesDialog({
     };
   }, [issues]);
   const results = onlyBlocking ? blockers : byPriority;
+  function locate(photoId: string, layerId: string) {
+    onLocate(photoId, layerId, {
+      range, onlyBlocking, limit, missingLimit, scrollTop: body.current?.scrollTop ?? 0,
+      list: issueTrail(results, photoId, layerId), index: 0, cache: cache.current,
+    });
+  }
   const hidden = range === "selected" ? sets.hiddenSelected : photos.length - (filtered?.length ?? 0);
   return (
     <Modal onClose={onClose}>
@@ -145,7 +125,7 @@ export function PhotoIssuesDialog({
                 ? [{ value: "filtered" as const, label: `${scopeLabel} ${filtered.length}` }]
                 : []),
             ]}
-            onChange={setRange}
+            onChange={changeRange}
           />
           <div className="photo-check-context">
             <p className="photo-check-summary" role="status">
@@ -160,12 +140,13 @@ export function PhotoIssuesDialog({
               )}
               {filtered && range !== "filtered" && hidden > 0 && <span>含筛选外 {hidden} 张</span>}
             </p>
-            {!!blockers.length && blockers.length < issues.length && (
+            {!running && (onlyBlocking || (!!blockers.length && blockers.length < issues.length)) && (
               <label className="check-field">
                 <input
                   type="checkbox"
                   checked={onlyBlocking}
                   onChange={(event) => {
+                    scroll.current = 0;
                     setOnlyBlocking(event.currentTarget.checked);
                     setLimit(pageSize);
                   }}
@@ -180,7 +161,7 @@ export function PhotoIssuesDialog({
             </p>
           )}
         </div>
-        <div className="compact-dialog-body" key={`${range}-${revision}-${onlyBlocking}`}>
+        <div className="compact-dialog-body" ref={body} key={`${range}-${revision}-${onlyBlocking}`}>
           {missingTargets.length > 0 && (
             <div className="photo-check-missing">
               <strong>{missingTargets.length} 张原图需要定位</strong>
@@ -219,12 +200,13 @@ export function PhotoIssuesDialog({
                 : "当前范围没有照片，请先勾选照片或改为全部。"}
             </p>
           )}
+          {!running && onlyBlocking && !blockers.length && !!issues.length && <p>已无阻止导出的项目，取消筛选可查看提示。</p>}
           <PhotoCheckResults
             photos={photos}
             documents={documents}
             issues={results}
             limit={limit}
-            onLocate={onLocate}
+            onLocate={locate}
           />
           {results.length > limit && (
             <button
@@ -241,7 +223,7 @@ export function PhotoIssuesDialog({
             className="button secondary"
             type="button"
             disabled={running}
-            onClick={() => setRevision((value) => value + 1)}
+            onClick={() => { cache.current = new WeakMap(); scroll.current = 0; setRevision(value => value + 1); }}
           >
             重新检查
           </button>

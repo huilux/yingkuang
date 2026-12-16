@@ -5,7 +5,7 @@
  const key='yingkuang-session-v2',saved=localStorage.getItem(key),good=createDefaultDocument(),bad=createDefaultDocument();
  for(const doc of [good,bad]){delete doc.distributions;delete doc.alignments;}
  const base={...good.layers[0],source:'custom',customValue:'Ready',fontFamily:'Space Mono',region:'canvas',visible:true,locked:false};good.layers=[base];
- bad.layers=[{...base,id:'glyph',name:'缺少字形',customValue:String.fromCodePoint(0x10ffff)},{...base,id:'missing-lens',name:'镜头',source:'lens'},{...base,id:'required',name:'必填参数',customValue:'{iso}',textOptions:{variables:true,missing:'error'}},{...base,id:'missing-font',name:'缺失字体',fontFamily:'YingkuangFont'+'a'.repeat(64)},{...base,id:'overflow',name:'过长文字',customValue:'Long text '.repeat(20),textOptions:{maxWidth:1,minFontSize:80},fontSize:80}];
+ bad.layers=[{...base,id:'glyph',name:'缺少字形',customValue:String.fromCodePoint(0x10ffff)},{...base,id:'missing-lens',name:'镜头',source:'lens'},{...base,id:'missing-shutter',name:'快门',source:'shutter'},{...base,id:'required',name:'必填参数',customValue:'{iso}',textOptions:{variables:true,missing:'error'}},{...base,id:'missing-font',name:'缺失字体',fontFamily:'YingkuangFont'+'a'.repeat(64)},{...base,id:'overflow',name:'过长文字',customValue:'Long text '.repeat(20),textOptions:{maxWidth:1,minFontSize:80},fontSize:80}];
  const photos=['check-a.jpg','check-b.jpg'].map((path,index)=>({id:path,path,fileName:path,width:600,height:400,megapixels:.24,thumbnailDataUrl:'/demo.jpg',metadata:{camera:'Camera'}}));
  const missingPaths=['/checked/check-missing.jpg','/unchecked/check-missing.jpg'];
  const replacement={...photos[0],id:'replacement',path:'/replacement.jpg',fileName:'replacement.jpg'};
@@ -56,6 +56,33 @@
   t.assert(!host.querySelector('.photo-issues-dialog')&&host.querySelector('.selected-layer-header h2')?.textContent==='镜头','Issue did not locate the right layer');
   await t.waitFor(()=>document.activeElement===host.querySelector('.metadata-value-field input'),'Issue locator did not focus the editable value');
   t.assert(session().activePath===photos[1].path&&JSON.stringify(session().checkedPaths)===JSON.stringify([photos[0].path,missingPaths[0]]),'Locating changed batch selection');
+  t.assert(button('下一处问题') && !button('下一处问题').disabled,'No path to the next issue');
+  t.change(host.querySelector('.metadata-value-field input'), 'Updated Lens');
+  await t.frame();
+  button('下一处问题').click();
+  await t.waitFor(()=>host.querySelector('.selected-layer-header h2')?.textContent!=='镜头','Did not advance to the next issue');
+  button('返回检查结果').click();
+  await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('已检查 2'),'Returning did not finish checking');
+  t.assert(!host.querySelector('[aria-label="定位 check-b.jpg 的镜头"]'),'Corrected issue was cached after an edit');
+  // A selected-only check with blocking results retains its filter and scroll.
+  button('返回编辑').click();await t.frame();
+  t.assert(!host.querySelector('.issue-review-bar'),'Review controls survived leaving review');
+  host.querySelector('[aria-label="勾选 check-b.jpg"]').click();await t.frame();
+  check.click();await t.waitFor(()=>button('已勾选 3'),'Changed review scope missing');
+  button('已勾选 3').click();
+  await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('已检查 2'),'Selected check did not finish');
+  const blockingFilter=()=>host.querySelector('.photo-check-controls input[type=checkbox]');
+  await t.waitFor(blockingFilter,'Missing blocker filter');
+  blockingFilter().click();await t.frame();
+  const checkBody=host.querySelector('.photo-issues-dialog .compact-dialog-body');
+  checkBody.scrollTop=24;
+  const anchor=checkBody.scrollTop;
+  host.querySelector('.photo-check-row').click();await t.frame();
+  button('返回检查结果').click();
+  await t.waitFor(()=>host.querySelector('.photo-check-row'),'Lost review on return');
+  t.assert(blockingFilter()?.checked,'Return cleared the blocker filter');
+  t.assert(button('已勾选 3').getAttribute('aria-pressed')==='true','Return reset the previous inspection scope');
+  t.assert(host.querySelector('.photo-issues-dialog .compact-dialog-body').scrollTop===anchor,'Return lost result position');
   const {PhotoIssuesDialog}=await import('/src/PhotoIssuesDialog.tsx'),many={...good,layers:Array.from({length:100},(_,i)=>({...base,id:`missing-${i}`,source:'lens',name:`镜头 ${i}`}))};
   const manyMissing=Array.from({length:200},(_,i)=>({path:`/missing/photo-${i}.jpg`,reason:'原图不存在'}));
   root.render(React.createElement(PhotoIssuesDialog,{sets:{all:photos,selected:photos,hiddenSelected:0},documents:Object.fromEntries(photos.map(photo=>[photo.id,many])),checkedIds:photos.map(photo=>photo.id),missing:manyMissing,savedCheckedPaths:manyMissing.slice(0,150).map(item=>item.path),onClose:()=>{},onLocate:()=>{},onRelink:()=>{}}));await t.waitFor(()=>host.querySelector('.photo-check-summary')?.textContent.includes('提示 200'),'Large check did not complete');

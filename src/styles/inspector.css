@@ -504,3 +504,17 @@
 @container (max-width: 220px) {
   .template-shortcuts button { padding-inline: 0; }
 }
+
+.issue-review-bar {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 2px 4px; padding: 5px 8px; background: var(--bg-status); border-bottom: 1px solid var(--divider);
+  font-size: var(--caption); color: var(--text-secondary); font-variant-numeric: tabular-nums;
+}
+.issue-review-bar button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 26px;
+  padding: 2px 3px; border: 0; border-radius: var(--control-radius); background: transparent;
+  color: var(--accent); font-size: inherit; cursor: pointer;
+}
+.issue-review-bar button:hover:not(:disabled) { background: var(--bg-hover); }
+.issue-review-bar button:last-child { color: var(--text-secondary); width: 24px; }
+.issue-review-bar svg { width: 14px; height: 14px; }
