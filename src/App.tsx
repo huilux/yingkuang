@@ -27,7 +27,8 @@ import { isGraphicSource, isNonTextSource } from "./layer-graphics";
 import { BatchTemplateDialog } from "./BatchReview";
 import type { BatchPlan } from "./batch-plan";
 import { InterfaceSettingsButton, InterfaceSettingsDialog, useInterfaceSettings } from "./InterfaceSettings";
-import { EditHistory, retainHistoryPhotos, type HistoryEntry } from "./edit-history";
+import { HistoryDialog } from "./workspace/HistoryDialog";
+import { EditHistory, describeEdit, moveWorkspaceHistory, retainHistoryPhotos, type HistoryEntry } from "./edit-history";
 import { createSessionStore, sessionWriteError } from "./session-snapshots";
 import { captureWorkspaceSnapshot, encodeWorkspaceBody } from "./workspace-snapshot";
 import { CloseDialog } from "./CloseDialog";
@@ -60,6 +61,7 @@ import { cropPixels } from "./photo-crop";
 import {
   ArrowCounterClockwise,
   ArrowClockwise,
+  ClockCounterClockwise,
   CaretRight,
   CaretUp,
   CaretDown,
@@ -249,6 +251,7 @@ function App() {
   const transactionStart = useRef<HistoryEntry | null>(null);
   const currentDocument = useRef<EditorDocument | undefined>(undefined);
   const [history] = useState(() => new EditHistory<HistoryEntry>());
+  const [showHistory, setShowHistory] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const personalProfile = usePersonalProfile();
   const interfaceSettings = useInterfaceSettings();
@@ -890,9 +893,9 @@ function App() {
     return entry;
   }
 
-  function pushHistory(entry: HistoryEntry) {
+  function pushHistory(entry: HistoryEntry, label: string) {
     if (!Object.keys(entry.documents).length) return;
-    history.record(entry);
+    history.record({ ...entry, label });
     setHistoryRevision(value => value + 1);
   }
 
@@ -919,7 +922,7 @@ function App() {
     if (!activeId || !activeDocument) return;
     if (record) {
       if (!transactionStart.current) preparePhotoEdit(appShell.current);
-      pushHistory(captureHistory([activeId]));
+      pushHistory(captureHistory([activeId]), describeEdit(currentDocument.current ?? activeDocument, next));
     }
     // A pointerup can follow pointermove before React paints the final position.
     currentDocument.current = next;
@@ -941,7 +944,11 @@ function App() {
   function commitTransaction() {
     const before = transactionStart.current;
     if (!before) return;
-    if (JSON.stringify(before) !== JSON.stringify(captureHistory(Object.keys(before.documents)))) pushHistory(before);
+    const ids = Object.keys(before.documents);
+    const after = captureHistory(ids);
+    if (!sameLayoutValue(before, after) && after.documents[ids[0]]) {
+      pushHistory(before, describeEdit(before.documents[ids[0]], after.documents[ids[0]]));
+    }
     transactionStart.current = null;
     flushSessionSave();
   }
@@ -952,18 +959,29 @@ function App() {
     return `已${action} · ${photoIndex.get(ids[0])?.fileName ?? "上一步"}`;
   }
 
+  function goToHistory(position: number, label: string) {
+    if (position === history.position) return;
+    const entry = moveWorkspaceHistory(history, position, captureHistory);
+    restoreHistory(entry);
+    setCaptionDraft(null);
+    setMessage(historyMessage(entry, label));
+  }
+
+  function openHistory() {
+    if (editorRef.current?.isInteracting()) return;
+    commitTransaction();
+    setShowHistory(true);
+  }
+
   function undo() {
-    const previous = history.undo(entry => captureHistory(Object.keys(entry.documents)));
-    if (!previous) return;
-    restoreHistory(previous);
-    setMessage(historyMessage(previous, "撤销"));
+    if (history.canUndo) goToHistory(history.position - 1, "撤销");
   }
 
   function applyCrop(crop: PhotoCrop | undefined) {
     if (!activePhoto) return;
     commitTransaction();
     if (JSON.stringify(activePhoto.crop) !== JSON.stringify(crop)) {
-      pushHistory(captureHistory([activeId]));
+      pushHistory(captureHistory([activeId]), crop ? "裁切与旋转" : "恢复完整照片");
       const nextPhoto = { ...activePhoto, crop };
       if (activeDocument) {
         const nextDocument = reorientBrowserTemplateDocument(allTemplates.find(template => template.id === activeTemplate), activePhoto, nextPhoto, activeDocument);
@@ -978,10 +996,7 @@ function App() {
   }
 
   function redo() {
-    const next = history.redo(entry => captureHistory(Object.keys(entry.documents)));
-    if (!next) return;
-    restoreHistory(next);
-    setMessage(historyMessage(next, "重做"));
+    if (history.canRedo) goToHistory(history.position + 1, "重做");
   }
 
   function updateLayers(patches: LayerPatch[], record = true) {
@@ -1251,7 +1266,7 @@ function App() {
 
   const [fillTarget, setFillTarget] = useState<{ photoId: string; fields: MetadataKey[] }>();
   const fillPhoto = fillTarget && photoIndex.get(fillTarget.photoId);
-  const workspaceCovered = !!(fillPhoto || reviewPhoto || showImportReport || showPhotoIssues || pendingTemplate ||
+  const workspaceCovered = !!(showHistory || fillPhoto || reviewPhoto || showImportReport || showPhotoIssues || pendingTemplate ||
     pendingPaste || showCommands || showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || exportResult ||
     showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync ||
     interfaceSettings.open || closeDialog || pendingProjectSwitch || pendingRemoval || pendingRelink ||
@@ -1355,7 +1370,7 @@ function App() {
       setMessage(`当前已使用“${template.name}”`);
       return;
     }
-    pushHistory(captureHistory(targetIds));
+    pushHistory(captureHistory(targetIds), "套用 · " + template.name);
     if (activePhoto && targetIds.includes(activeId)) {
       preparePhotoEdit(appShell.current);
       currentDocument.current = documentFromTemplate(template, activePhoto);
@@ -1384,7 +1399,7 @@ function App() {
       setMessage(`当前照片的${mode === "frame" ? "相框" : "水印"}已与“${template.name}”一致`);
       return;
     }
-    pushHistory(captureHistory([activeId]));
+    pushHistory(captureHistory([activeId]), (mode === "frame" ? "套用相框 · " : "套用水印 · ") + template.name);
     preparePhotoEdit(appShell.current);
     setCaptionDraft(null);
     setEditingGroupId(undefined);
@@ -1442,7 +1457,7 @@ function App() {
       setPendingPaste(id);
       return;
     }
-    pushHistory(captureHistory([id]));
+    pushHistory(captureHistory([id]), "粘贴排版");
     setDocuments(current => ({ ...current, [id]: cloneDocument(clipboard.design) }));
     setTemplateByPhoto(current => ({ ...current, [id]: clipboard.templateId }));
     if (id === activeId) {
@@ -1464,7 +1479,8 @@ function App() {
     commitTransaction();
     const { changes, template, skipped } = plan;
     if (changes.length) {
-      pushHistory(captureHistory(changes.map(item => item.photo.id)));
+      pushHistory(captureHistory(changes.map(item => item.photo.id)),
+        template ? "批量套用 · " + template.name : changes[0].templateId ? "复制整套画布" : "批量复制指定设置");
       const active = changes.find(item => item.photo.id === activeId);
       if (active) {
         preparePhotoEdit(appShell.current);
@@ -1663,7 +1679,7 @@ function App() {
 
   function setPhotoOverrides(photoId: string, values: PhotoMetadata) {
     if (!photoIndex.has(photoId)) return;
-    pushHistory(captureHistory([photoId]));
+    pushHistory(captureHistory([photoId]), "修改拍摄参数");
     setPhotos(current => current.map(photo => photo.id === photoId
       ? { ...photo, overrides: { ...photo.overrides, ...values } } : photo));
   }
@@ -2371,6 +2387,7 @@ function App() {
     open: canAccessProjects ? () => { commitTransaction(); void openPhotoProject(); } : undefined,
     save: canAccessProjects ? ()=> {void saveCurrentProject(projectInfo?.name ?? "未命名项目",false);} : undefined,
     saveAs: canAccessProjects ? ()=> {void saveCurrentProject(projectInfo?.name ?? "未命名项目",true);} : undefined,
+    history: activePhoto ? openHistory : undefined,
     undo: () => { commitTransaction(); undo(); },
     redo: () => { commitTransaction(); redo(); },
   };
@@ -2773,6 +2790,8 @@ function App() {
             <span className="header-divider" />
             <button className="icon-button" type="button" aria-label="撤销" title="撤销 (Ctrl/⌘+Z)" disabled={!canUndo} onClick={undo}><ArrowCounterClockwise /></button>
             <button className="icon-button" type="button" aria-label="重做" title="重做 (Ctrl/⌘+Shift+Z)" disabled={!canRedo} onClick={redo}><ArrowClockwise /></button>
+            <button className="icon-button" type="button" aria-label="编辑历史" title="编辑历史"
+              onClick={openHistory}><ClockCounterClockwise /></button>
           </>}
         </div>
         <div className="header-document">
@@ -2942,6 +2961,8 @@ function App() {
           selectedIds={selectedLayerIds} onApply={commitBatch} onClose={() => setShowBatchSync(false)} />
       )}
       {pendingProjectSwitch && <Modal onClose={projectBusy?undefined:()=>setPendingProjectSwitch(undefined)}><section className="compact-dialog" role="dialog" aria-modal="true" aria-labelledby="project-switch-title" aria-busy={projectBusy}><div className="compact-dialog-header"><h2 id="project-switch-title">保存当前工作后切换？</h2></div><div className="compact-dialog-body"><p>当前工作尚未保存到项目文件。{pendingProjectSwitch.kind==="open"?`即将打开“${pendingProjectSwitch.prepared.project.name}”，包含 ${pendingProjectSwitch.prepared.project.session.paths.length} 张照片${pendingProjectSwitch.prepared.failures.length?`，其中 ${pendingProjectSwitch.prepared.failures.length} 张需要重新定位`:""}。`:`即将新建“${pendingProjectSwitch.name}”。`}原图与本机模板库保持不变。</p>{projectStatus&&<p role="status">{projectStatus}</p>}{projectError&&<p role="alert">{projectError}</p>}</div><footer><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>setPendingProjectSwitch(undefined)}>取消切换</button><button className="button secondary" type="button" disabled={projectBusy} onClick={()=>{void performProjectSwitch(pendingProjectSwitch);}}>不保存并切换</button><button className="button primary" type="button" disabled={projectBusy} onClick={()=>{void saveBeforeProjectSwitch();}}>保存后切换</button></footer></section></Modal>}
+      {showHistory && <HistoryDialog history={history} photos={photoIndex} onClose={() => setShowHistory(false)}
+        onChoose={index => { goToHistory(index, "恢复历史"); setShowHistory(false); }} />}
       {showPhotoIssues && <Suspense fallback={null}><PhotoIssuesDialog sets={scopes} scopeLabel={scopeLabel} documents={documents}
         missing={missingPhotos} savedCheckedPaths={restoredSession.current.checkedPaths}
         resume={reviewCursor} onClose={() => { setShowPhotoIssues(false); setReviewCursor(undefined); }}

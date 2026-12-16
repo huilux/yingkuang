@@ -46,3 +46,35 @@ test('navigation reuses the same inline body and escapes paths and draft IDs', a
   assert.deepEqual(JSON.parse(encode(body)), body);
   assert.deepEqual(JSON.parse(encode({activePath:paths[1]})), {paths,checkedPaths:paths,activePath:paths[1]});
 });
+
+test('history jumps across mixed photo and batch edits atomically and can replay them', async () => {
+  const {moveWorkspaceHistory} = await import('../src/edit-history.ts');
+  const history = new EditHistory();
+  const values = {a: 0, b: 0};
+  const capture = ids => ({
+    documents: Object.fromEntries(ids.map(id => [id, {value:values[id]}])),
+    templates:{}, crops:{}, overrides:{},
+  });
+  for (const [label, change] of [['a',{a:1}],['both',{a:2,b:2}],['b',{b:3}]]) {
+    history.record({...capture(Object.keys(change)),label});
+    Object.assign(values,change);
+  }
+  assert.throws(() => moveWorkspaceHistory(history, 0, ids => {
+    if (ids.includes('a')) throw Error('interrupted');
+    return capture(ids);
+  }));
+  assert.equal(history.position, 3);
+  const go = position => {
+    const state = moveWorkspaceHistory(history,position,capture);
+    for (const [id,doc] of Object.entries(state.documents)) values[id] = doc.value;
+    assert.deepEqual(history.timeline.map(item=>item.label), ['a','both','b']);
+  };
+  go(0); assert.deepEqual(values, {a:0,b:0});
+  go(2); assert.deepEqual(values, {a:2,b:2});
+  go(1); assert.deepEqual(values, {a:1,b:0});
+  go(3); assert.deepEqual(values, {a:2,b:3});
+  assert.throws(()=>go(5));
+  go(0); history.record({...capture(['b']),label:'replaced'});
+  assert.equal(history.canRedo,false);
+  assert.equal(history.timeline.length,1);
+});

@@ -377,3 +377,27 @@
 
 .metadata-form .compact-dialog-header > div { min-width: 0; }
 .metadata-form .compact-dialog-header span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+
+.history-dialog {
+  width: min(620px, calc(100vw - 48px)); max-height: min(660px, calc(100vh - 86px));
+  display: flex; flex-direction: column;
+}
+.history-list { min-height: 0; overflow: auto; padding: 6px; }
+.history-list button {
+  width: 100%; padding: 9px 12px; display: grid; align-items: center; text-align: left;
+  grid-template-columns: 2em minmax(0, 1.5fr) minmax(0, 1fr) 3.3em; gap: 8px;
+  min-height: 40px; border: none; background: transparent; border-radius: var(--control-radius);
+  color: var(--text-secondary); font-size: var(--label); font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.history-list button strong, .history-list button small {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.history-list button strong { color: var(--text); font-size: var(--body); font-weight: 500; }
+.history-list button small { font-size: inherit; }
+.history-list button span:last-child { text-align: right; }
+.history-list button:hover { background: var(--bg-hover); }
+.history-list button[aria-pressed=true] { background: var(--selected); box-shadow: inset 2px 0 var(--accent); }
+.history-list button[aria-current] span:last-child { color: var(--accent); }
+.history-dialog footer { align-items: center; }
+.history-dialog footer span { margin-right: auto; color: var(--text-tertiary); font-size: var(--caption); }

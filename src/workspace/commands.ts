@@ -37,6 +37,7 @@ export const commandCatalog = [
   ["collage", "拼图", "collage contact", "Ctrl + M", "c"],
   ["undo", "撤销", "undo", "Ctrl + Z", "u"],
   ["redo", "重做", "redo", "Ctrl + Shift + Z", "Ctrl + R"],
+  ["history", "编辑历史", "history 历史记录 回退"],
   ["focus", "切换专注编辑", "focus", "F", "f"],
   ["split", "切换双栏编辑", "split"],
   ["panel", "展开或收起属性侧栏", "panel"],

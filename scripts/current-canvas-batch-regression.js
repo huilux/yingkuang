@@ -117,7 +117,23 @@
     host.querySelector('button[aria-label="重做"]').click();await t.frame();
     const templateRedone=JSON.parse(localStorage.getItem(key));
     t.assert(brandSelected()&&JSON.stringify(templateRedone.documentsByPath['second.jpg'])===activeBefore&&templateRedone.templateIdsByPath['first.jpg']===after.templateIdsByPath['first.jpg']&&!templateRedone.documentsByPath['first.jpg'].layers.some(layer=>layer.customValue==='CURRENT UNSAVED'),'Redo lost the target template or changed the current photo and its selection');
-    return { unifiedEntry:true, copiedCurrentCanvas: true, targets: 1, replacesLockedAndExtra:true,cropsAndManualValuesPreserved:true,undoAfterPhotoSwitch: true, redoBatch: true, selectionPreservedWhenEditingOtherPhotos:true };
+    const chooseStep = async navigationKey => {
+      host.querySelector('[aria-label="编辑历史"]').click();
+      await t.frame();
+      const current = host.querySelector('.history-list button[aria-current="step"]');
+      t.assert(current && host.querySelectorAll('.history-list button').length >= 3, 'Incomplete edit timeline');
+      current.dispatchEvent(new KeyboardEvent('keydown',{key:navigationKey,bubbles:true,cancelable:true}));
+      await t.frame();
+      button('恢复到此步').click();
+      await t.frame();
+      return JSON.parse(localStorage.getItem(key));
+    };
+    const start = await chooseStep('Home');
+    t.assert(start.documentsByPath['second.jpg'].layers.some(layer=>layer.customValue==='SECOND ORIGINAL'), 'Jump did not recover both batch targets');
+    const end = await chooseStep('End');
+    t.assert(JSON.stringify(end.documentsByPath)===JSON.stringify(templateRedone.documentsByPath) &&
+      JSON.stringify(end.templateIdsByPath)===JSON.stringify(templateRedone.templateIdsByPath), 'Jump forward lost intermediate edits');
+    return { historyJump:true, unifiedEntry:true, copiedCurrentCanvas: true, targets: 1, replacesLockedAndExtra:true,cropsAndManualValuesPreserved:true,undoAfterPhotoSwitch: true, redoBatch: true, selectionPreservedWhenEditingOtherPhotos:true };
   } finally {
     root.unmount();
     host.remove();
