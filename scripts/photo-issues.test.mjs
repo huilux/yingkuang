@@ -89,3 +89,19 @@ test('suggestions follow the cropped frame, actual fallback text, manual values 
   assert.match(tryoutNotice(templates[2],photo), /缺少/);
   assert.match(tryoutNotice(templates[4],photo), /替代/);
 });
+
+test('an empty parameter fallback cannot turn a label into a recommended template', async () => {
+  const {suggestedTemplates,tryoutNotice} = await import('../src/workspace/template-suggestions.ts');
+  const doc = createDefaultDocument();
+  const layer = {...doc.layers[0],source:'custom',region:'canvas',visible:true,customValue:'ISO {iso}',
+    textOptions:{variables:true,missing:'fallback',fallback:'  '}};
+  doc.layers = [layer];
+  const template = {layouts:{landscape:doc}};
+  assert.deepEqual(suggestedTemplates([template],photo),[]);
+  assert.equal(worksWithoutExif(template,photo),false);
+  assert.deepEqual(missingMetadata(doc,photo).editable,['iso']);
+  assert.match(tryoutNotice(template,photo),/缺少.*ISO/);
+  layer.textOptions.fallback = '未知';
+  assert.equal(suggestedTemplates([template],photo).length,1);
+  assert.match(tryoutNotice(template,photo),/ISO.*替代/);
+});

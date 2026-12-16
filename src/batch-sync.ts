@@ -1,8 +1,7 @@
 import type { EditorDocument, PhotoAsset, TextOptions, WatermarkLayer } from "./types";
-import { isProfileSource } from "./personal-profile.ts";
 import { isGraphicSource, isNonTextSource } from "./layer-graphics.ts";
 import { sameLayoutValue } from "./template-layout.ts";
-import { protectedFields } from "./workspace/missing-metadata.ts";
+import { overrideFields, protectedFields } from "./workspace/missing-metadata.ts";
 
 export type BatchSyncOptions = {
   frame: boolean; regions: boolean; style: boolean; position: boolean; content: boolean;
@@ -105,12 +104,15 @@ export function synchronizeDocument(
       destination = next;
       layersChanged = true;
     }
-    const key = origin.source;
-    const copyValue = options.overrides && key === destination.source && key !== "custom" &&
-      !isProfileSource(key) && !isNonTextSource(key) && !lockedFields?.has(key);
-    if (copyValue) {
-      if (Object.prototype.hasOwnProperty.call(sourceOverrides, key)) overrides[key] = sourceOverrides[key];
-      else delete overrides[key];
+    let copyValue = false;
+    if (options.overrides) {
+      const destinationFields = overrideFields(destination);
+      for (const key of overrideFields(origin)) {
+        if (!destinationFields.has(key) || lockedFields?.has(key)) continue;
+        copyValue = true;
+        if (sourceOverrides[key] !== undefined) overrides[key] = sourceOverrides[key];
+        else delete overrides[key];
+      }
     }
     if (!fields.length && !copyValue && i !== undefined && !options.addMissing) skipped++;
     else matched++;

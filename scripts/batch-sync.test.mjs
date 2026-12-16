@@ -108,3 +108,34 @@ test('reapplying a matching template does not record automatic layout changes', 
   targets.rawDocuments.a.layers[0].color = '#9534AF';
   assert.equal(planBatch(targets,{kind:'template',template}).changes.length,1);
 });
+
+test('manual value sync follows shared smart text fields, brand dependencies and locked groups', async () => {
+  const {builtInTemplates, resolveLayerText} = await import('../src/editor-model.ts');
+  const source = builtInTemplates().find(t => t.id === 'curated-lab-shot-on').layouts.landscape;
+  const target = structuredClone(source);
+  const from = {camera:'Panasonic DC-S5',make:'Panasonic',model:'DC-S5',iso:'ISO800',profileName:'Private'};
+  const to = {camera:'Camera',make:'Old',model:'Old',iso:'ISO200',lens:'Old lens'};
+  const sync = patch => synchronizeDocument(source, target, options({overrides:true,layerIds:['brand','model'],...patch}),from,to);
+  const result = sync({});
+  assert.deepEqual(result.overrides, {...to, camera:from.camera, make:from.make, model:from.model});
+  assert.equal(resolveLayerText(target.layers[0], {metadata:{},overrides:result.overrides}), 'LUMIX');
+  assert.equal(resolveLayerText(target.layers[1], {metadata:{},overrides:result.overrides}), 'Shot on LUMIX DC-S5');
+  target.layers[1].customValue = '{lens}';
+  assert.equal(sync({}).overrides.camera, 'Camera');
+  target.layers[1].customValue = '{model}';
+  target.layers[1].locked = true;
+  assert.equal(sync({}).overrides.model,'Old');
+  assert.equal(sync({includeLocked:true}).overrides.model,'DC-S5');
+  delete from.make;
+  assert.equal(sync({}).overrides.make,undefined);
+});
+
+test('copying smart parameters ignores escaped tokens, private fields and unrelated overrides', () => {
+  const {source,target} = fixture();
+  for (const doc of [source,target]) Object.assign(doc.layers[0], {
+    customValue: '{{iso}} {profileName} [[{exif:PhotographicSensitivity}]]', textOptions: {variables:true},
+  });
+  const result = synchronizeDocument(source,target,options({overrides:true,layerIds:['sync-0']}),
+    {iso:'ISO400',profileName:'Private','exif:PhotographicSensitivity':'200'},{iso:'ISO100'});
+  assert.deepEqual(result.overrides,{iso:'ISO100','exif:PhotographicSensitivity':'200'});
+});

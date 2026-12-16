@@ -1,8 +1,25 @@
 import { isVisible } from "../canvas-camera.ts";
-import { resolveLayerContent, templateLayoutFor } from "../editor-model.ts";
+import { resolveLayerContent, templateLayoutFor, usesFallback } from "../editor-model.ts";
 import { isExifField } from "../parameter-options.ts";
 import { expandTextPattern } from "../text-options.ts";
-import type { EditorDocument, MetadataKey, PhotoAsset, TemplateRecord } from "../types";
+import type { EditorDocument, MetadataKey, PhotoAsset, TemplateRecord, WatermarkLayer } from "../types";
+
+// Share the parser with rendering, including optional sections and escaped
+// braces. Only per-photo fields can be copied, never personal profile data.
+export function overrideFields(layer: WatermarkLayer) {
+  const fields = new Set<MetadataKey>();
+  function collect(key: string, format?: string) {
+    if (isExifField(key) || key === "fileName" || key === "dimensions") fields.add(key);
+    if (key === "make" && format === "brand") fields.add("model");
+    return undefined;
+  }
+  if (layer.source === "custom" && layer.textOptions?.variables) {
+    expandTextPattern(layer.customValue, collect);
+  } else {
+    collect(layer.source);
+  }
+  return fields;
+}
 
 // A photo override affects every occurrence of the field, including variables
 // in other layers, even if only one layer prompted the user to fill it.
@@ -14,15 +31,7 @@ export function protectedFields(design: EditorDocument) {
   }
   for (const layer of design.layers) {
     if (!layer.locked && !(layer.groupId && groups.has(layer.groupId))) continue;
-    if (layer.source === "custom" && layer.textOptions?.variables) {
-      expandTextPattern(layer.customValue, (key, format) => {
-        locked.add(key);
-        if (key === "make" && format === "brand") locked.add("model");
-        return undefined;
-      });
-    } else {
-      locked.add(layer.source);
-    }
+    for (const key of overrideFields(layer)) locked.add(key);
   }
   return locked;
 }
@@ -35,7 +44,7 @@ export function missingMetadata(design: EditorDocument, photo: PhotoAsset) {
   for (const layer of design.layers) {
     if (!isVisible(layer, design.regions)) continue;
     const content = resolveLayerContent(layer, photo);
-    if (content.text.trim()) continue;
+    if (usesFallback(layer) && !content.issues.length) continue;
     for (const key of content.missing) {
       if (!isExifField(key)) continue;
       fields.add(key);

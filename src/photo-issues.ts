@@ -1,4 +1,4 @@
-import { metadataOptionForSource, resolveLayerContent } from "./editor-model.ts";
+import { metadataOptionForSource, resolveLayerContent, usesFallback } from "./editor-model.ts";
 import { isVisible } from "./canvas-camera.ts";
 import { isProfileSource, signatureDimensions } from "./personal-profile.ts";
 import type { EditorDocument, LayerSource, PhotoAsset } from "./types";
@@ -25,14 +25,15 @@ export function photoContentIssues(photo: PhotoAsset, document: EditorDocument):
       ) {
         issues.push({ ...target, message: `请先在个人署名中设置${layer.name}`, blocking: true });
       } else if (!content.issues.length && content.missing.length) {
+        const fallback = usesFallback(layer);
         const fields = content.missing
           .map((source) => metadataOptionForSource(source as LayerSource)?.label ?? source)
           .join("、");
         issues.push({
           ...target,
-          message: `缺少${fields}；${content.text ? "已使用替代文字" : "当前不显示"}`,
+          message: `缺少${fields}；${fallback ? "已使用替代文字" : "当前不显示"}`,
           blocking: false,
-          missing: { fields, fallback: !!content.text },
+          missing: { fields, fallback },
         });
       }
       return issues;

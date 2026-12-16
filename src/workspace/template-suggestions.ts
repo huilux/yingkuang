@@ -33,8 +33,11 @@ export function tryoutNotice(template: TemplateRecord, photo: PhotoAsset) {
   const issues = photoContentIssues(photo, layout);
   const blocker = issues.find(issue => issue.blocking);
   if (blocker) return blocker.message;
-  const omitted = [...new Set(issues.flatMap(issue =>
-    issue.missing && !issue.missing.fallback ? [issue.missing.fields] : []))];
-  if (omitted.length) return "缺少" + omitted.join("、");
-  return issues.length ? "已使用替代文字" : "";
+  const fields = (fallback: boolean) => [...new Set(issues.flatMap(issue =>
+    issue.missing?.fallback === fallback ? [issue.missing.fields] : []))].join("、");
+  const omitted = fields(false), substituted = fields(true);
+  return [
+    omitted && "缺少" + omitted,
+    substituted && "缺少" + substituted + "，已使用替代文字",
+  ].filter(Boolean).join(" · ");
 }

@@ -151,6 +151,12 @@ export function templateLayoutFor(
   return template.layouts[preferred] ?? template.layouts.landscape ?? template.layouts.portrait;
 }
 
+// A literal prefix such as "ISO " can remain after variable expansion even
+// when the user hasn't entered any replacement text for the missing field.
+export function usesFallback(layer: WatermarkLayer) {
+  return layer.textOptions?.missing === "fallback" && !!layer.textOptions.fallback?.trim();
+}
+
 export function resolveLayerContent(layer: WatermarkLayer, photo: PhotoAsset) {
   if (isGraphicSource(layer.source)) return { text: "", issues: [] as string[], missing: [] as string[] };
   const valueFor = (key: string) => {
