@@ -15,6 +15,7 @@ export function useTemplateTryout(
   templates: TemplateRecord[],
   onApply: (template: TemplateRecord) => void,
   blocked: boolean,
+  historyRevision: number,
 ) {
   const timer = useRef<number | undefined>(undefined);
   const [hover, setHover] = useState<TemplateRecord>();
@@ -57,7 +58,7 @@ export function useTemplateTryout(
   useLayoutEffect(() => {
     close();
     return () => clearTimeout(timer.current);
-  }, [photo.id, blocked]);
+  }, [photo.id, blocked, historyRevision]);
   useEffect(() => {
     const outside = (event: Event) => {
       if (!(event.target instanceof Element) || !list.current?.parentElement?.contains(event.target)) close();

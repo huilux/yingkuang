@@ -42,8 +42,13 @@
     await click(q(".compare-apply"));
     await t.waitFor(() => stored().templateIdsByPath[paths[0]] === "wide-float", "Comparison did not commit A");
     await click(q(".template-shortcuts button:first-child"));
-    t.assert(card("wide-float"), "Recently applied template not available");
-    await undo();
+    const recent = card("wide-float");
+    t.assert(recent, "Recently applied template not available");
+    recent.dispatchEvent(new PointerEvent("pointerover", {bubbles:true, pointerType:"mouse"}));
+    await t.waitFor(() => q(".template-tryout img"), "No hover before keyboard undo");
+    await press(recent, "z", {ctrlKey:true});
+    await t.waitFor(() => stored().templateIdsByPath[paths[0]] !== "wide-float", "Keyboard undo was lost");
+    t.assert(!q(".template-tryout"), "The hover preview obscured the undone edit");
     await click(all(".photo-open-button")[2]);
     await click(q("#tab-watermark"));
     const missingCount = all(".layer-row[data-missing]").length;

@@ -555,8 +555,8 @@ function App() {
     return collageLibrary.entries.filter(sheet => sheet.members.some(member => member.photo && removed.has(member.photo))).length;
   }, [pendingRemoval, photoIndex, collageLibrary]);
   const pendingHiddenCount = pendingRemoval?.ids.filter(id => !visiblePhotoIds.has(id)).length ?? 0;
-  const canUndo = history.canUndo && historyRevision >= 0;
-  const canRedo = history.canRedo && historyRevision >= 0;
+  const canUndo = history.canUndo;
+  const canRedo = history.canRedo;
 
   useEffect(() => {
     if (templateWriteBlocked.current) { storageError("templates", initialLibrary.issue); return; }
@@ -2581,7 +2581,7 @@ function App() {
     setShowTemplateDialog(true);
   }
 
-  const gallery = activePhoto && <TemplateBrowser blocked={workspaceCovered || !!photoMenu || photoDragging} view={templateView} onView={setTemplateView} onAdjust={()=>focusTool("frame")} templates={allTemplates} sources={templateSources.sources} activeId={activeTemplate}
+  const gallery = activePhoto && <TemplateBrowser historyRevision={historyRevision} blocked={workspaceCovered || !!photoMenu || photoDragging} view={templateView} onView={setTemplateView} onAdjust={()=>focusTool("frame")} templates={allTemplates} sources={templateSources.sources} activeId={activeTemplate}
     defaultId={defaultTemplateId} photo={activePhoto} modified={templatePhotoModified}
     favorites={templatePrefs.favorites} recent={templatePrefs.recent} onToggleFavorite={handleToggleFavoriteTemplate}
     selected={selectedCount > 1 || !checkedSet.has(activeId) ? selectedCount : 0}

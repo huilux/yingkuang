@@ -35,6 +35,7 @@ export type TemplateView = {
 type TemplateProps = {
   view: TemplateView;
   blocked: boolean;
+  historyRevision: number;
   onView: (view: TemplateView) => void;
   onAdjust: () => void;
 
@@ -288,7 +289,7 @@ const emptySources: readonly SourceState[] = [];
 export function TemplateBrowser(props: TemplateProps) {
   const { source: rawSource, rows } = props.view;
   const list = useRef<HTMLDivElement>(null);
-  const trial = useTemplateTryout(list, props.photo, props.templates, props.onApply, props.blocked);
+  const trial = useTemplateTryout(list, props.photo, props.templates, props.onApply, props.blocked, props.historyRevision);
   const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<TemplateCategory | "all">("all");
