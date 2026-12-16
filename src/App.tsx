@@ -40,7 +40,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useReducer,
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { createPhotoProject, migrateNavigationDigest, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, savedProjectDigest, type PhotoProject } from "./project-files";
+import { encodePhotoProject, migrateNavigationDigest, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, savedProjectDigest, type PhotoProject } from "./project-files";
 import { inspectPhotoBatches, inspectPhotoPaths, type InspectReport } from "./photo-inspection";
 import { PhotoList } from "./PhotoList";
 import { PhotoName } from "./workspace/PhotoName";
@@ -839,9 +839,9 @@ function App() {
     try{
       commitTransaction();
       const directory=await open({directory:true,multiple:false,title:"选择便携项目的保存目录"});if(typeof directory!=="string")return;
-      const project=createPhotoProject(captureSession(),name,projectInfo?.id);
+      const { content } = encodePhotoProject(captureSession(), name, projectInfo?.id);
       setProjectStatus("正在复制原图，请保持窗口开启…");
-      const path=await invoke<string>("write_portable_project",{directory,content:JSON.stringify(project)});
+      const path=await invoke<string>("write_portable_project",{directory, content});
       setProjectStatus(`便携项目已保存：${path}`);
     }catch(error){setProjectError(`便携项目保存失败：${String(error)}`);setProjectStatus("");}
     finally{importBusy.current=false;setProjectBusy(false);}
@@ -1728,7 +1728,7 @@ function App() {
     importBusy.current=true;setProjectBusy(true);setProjectError("");setProjectStatus("正在准备项目文件…");
     try {
       commitTransaction();
-      const project=createPhotoProject(captureSession(),name,asNew?undefined:projectInfo?.id);
+      const { project, content } = encodePhotoProject(captureSession(), name, asNew ? undefined : projectInfo?.id);
       let destination=asNew?undefined:projectInfo?.path;
       if(!destination) {
         const safeName=[...project.name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,"_")].slice(0,100).join("") || "未命名项目";
@@ -1736,9 +1736,8 @@ function App() {
         if(typeof chosen!=="string"){setProjectStatus("");return false;}
         destination=projectFilePath(chosen);
       }
-      project.savedAt=Date.now();
       const digest=await savedProjectDigest(project);
-      await invoke("write_project_file",{path:destination,content:JSON.stringify(project,null,2)});
+      await invoke("write_project_file",{path:destination, content});
       const info={id:project.id,name:project.name,path:destination,savedDigest:digest};
       const hasLaterEdits = latestProjectRevision.current !== projectRevision;
       digestTarget.current = { revision: projectRevision, info };

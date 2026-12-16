@@ -184,6 +184,7 @@ fn portable_project(parent: &Path, content: &str) -> Result<String, String> {
         .iter()
         .filter_map(|path| Path::new(path).file_name()?.to_str().map(str::to_lowercase))
         .collect();
+    let mut destinations = HashMap::with_capacity(paths.len());
     let mut used_names = HashSet::new();
     let mut next_suffix: HashMap<String, usize> = HashMap::new();
     for (index, source) in paths.iter().enumerate() {
@@ -229,19 +230,16 @@ fn portable_project(parent: &Path, content: &str) -> Result<String, String> {
         }
         used_names.insert(destination_name.to_lowercase());
         let relative = format!("photos/{destination_name}");
-        std::fs::copy(original, folder.path().join(&relative))
-            .map_err(|e| format!("复制原图失败：{e}"))?;
+        if destinations
+            .insert(source.as_str(), relative.clone())
+            .is_some()
+        {
+            return Err("项目中存在重复的原图路径".into());
+        }
         let session = &mut value["session"];
         session["paths"][index] = relative.clone().into();
         if session["activePath"] == *source {
             session["activePath"] = relative.clone().into();
-        }
-        if let Some(checked) = session["checkedPaths"].as_array_mut() {
-            for path in checked {
-                if path == source {
-                    *path = relative.clone().into();
-                }
-            }
         }
         for key in [
             "documentsByPath",
@@ -267,15 +265,28 @@ fn portable_project(parent: &Path, content: &str) -> Result<String, String> {
             }
         }
     }
+    if let Some(checked) = value["session"]["checkedPaths"].as_array_mut() {
+        for path in checked {
+            if let Some(relative) = path.as_str().and_then(|key| destinations.get(key)) {
+                *path = relative.clone().into();
+            }
+        }
+    }
     // Output settings refer to the old machine. Ask for a directory after moving.
     if let Some(settings) = value["session"]["exportSettings"].as_object_mut() {
         settings.insert("directory".into(), "".into());
     }
     let file = folder.path().join("project.yingkuang.json");
+    // Validate and write the final relative-path manifest before copying originals.
+    // The temporary directory is published only after every copy succeeds.
     write_project(
         &file,
-        &serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
+        &serde_json::to_string(&value).map_err(|e| e.to_string())?,
     )?;
+    for source in &paths {
+        std::fs::copy(source, folder.path().join(&destinations[source.as_str()]))
+            .map_err(|e| format!("复制原图失败：{e}"))?;
+    }
     let result = file.to_string_lossy().into_owned();
     let _ = folder.keep();
     Ok(result)
@@ -376,8 +387,9 @@ mod tests {
         let mut value: serde_json::Value = serde_json::from_str(&project()).unwrap();
         value["session"] = serde_json::json!({"paths":[source],"activePath":source,"checkedPaths":[source],"documentsByPath":{source.clone():{"frame":1}},"exportSettings":{"directory":"old"}});
         let file = portable_project(root.path(), &value.to_string()).unwrap();
-        let copied: serde_json::Value =
-            serde_json::from_str(&read_project(Path::new(&file)).unwrap()).unwrap();
+        let content = read_project(Path::new(&file)).unwrap();
+        assert!(!content.contains('\n'));
+        let copied: serde_json::Value = serde_json::from_str(&content).unwrap();
         assert_eq!(copied["session"]["paths"][0], "photos/a.jpg");
         assert_eq!(copied["session"]["activePath"], "photos/a.jpg");
         assert_eq!(copied["session"]["checkedPaths"][0], "photos/a.jpg");

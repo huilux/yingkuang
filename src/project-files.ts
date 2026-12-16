@@ -22,7 +22,17 @@ export function projectSession(source: SessionSnapshot): SessionSnapshot {
 }
 
 export function createPhotoProject(session: SessionSnapshot, name: string, id: string=crypto.randomUUID()): PhotoProject {
-  return parsePhotoProject(JSON.stringify({format:"yingkuang-project",version:1,id,name:name.trim(),savedAt:Date.now(),session:projectFields(session)}));
+  return encodePhotoProject(session, name, id).project;
+}
+
+// The bytes validated here are exactly the bytes handed to the native writer.
+// Pretty-printing again can almost double the file size on large shoots.
+export function encodePhotoProject(session: SessionSnapshot, name: string, id: string = crypto.randomUUID()) {
+  const content = JSON.stringify({
+    format: "yingkuang-project", version: 1, id, name: name.trim(), savedAt: Date.now(),
+    session: projectFields(session),
+  });
+  return { project: parsePhotoProject(content), content };
 }
 
 export function parsePhotoProject(source: string): PhotoProject {

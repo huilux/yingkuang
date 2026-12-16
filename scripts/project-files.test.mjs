@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {builtInTemplates,cloneDocument} from '../src/editor-model.ts';
-import {createPhotoProject,parsePhotoProject,projectDigest,projectFilePath,savedProjectDigest} from '../src/project-files.ts';
+import {encodePhotoProject,createPhotoProject,parsePhotoProject,projectDigest,projectFilePath,savedProjectDigest} from '../src/project-files.ts';
 import {parseSession,relocateSessionPath} from '../src/session-storage.ts';
 import {buildExportPlan} from '../src/export-workflow.ts';
 
@@ -88,4 +88,14 @@ test('missing original relocation preserves saved edits, template IDs, crops and
   assert.deepEqual(parseSession(JSON.stringify(relocated)),relocated);noTemplateCopies(relocated);
   assert.deepEqual(parseSession('{"paths":[]}'),{paths:[]});
   assert.equal(project.session.paths[0],session.paths[0]);
+});
+
+test('project saves use one compact checked payload and keep reading indented files', () => {
+  const {session} = fixture();
+  const {project, content} = encodePhotoProject(session, '摄影项目', 'trip');
+  assert.equal(content, JSON.stringify(project));
+  assert.deepEqual(parsePhotoProject(JSON.stringify(project, null, 2)), project);
+  session.documentsByPath[session.activePath].frame.blur = 60;
+  assert.deepEqual(parsePhotoProject(content), project);
+  assert.throws(() => parsePhotoProject('界'.repeat(11_200_000)), /32 MB/);
 });
