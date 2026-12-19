@@ -1,23 +1,28 @@
 {
   "format": "yingkuang-template-feed",
   "schemaVersion": 1,
-  "revision": 6,
-  "version": "2026.12.15.1",
+  "revision": 14,
+  "version": "2026.12.18.2",
   "minAppVersion": "0.6.0-beta.3",
-  "path": "releases/2026.12.15.1/templates.json",
-  "sha256": "8b36ec7b6e0cde279052d1d3f2b8b1d47d195394fe50c569e7815ecf78e1b6f9",
-  "bytes": 476876,
-  "templateCount": 35,
-  "notes": "恢复五款经典模板的原始横竖布局，更新名称、说明和检索标签。",
+  "path": "releases/2026.12.18.2/templates.json",
+  "sha256": "b55d8fba55b128115db1c23e1f7b7a817817fd5f2f1bc148748ce879c7c8957f",
+  "bytes": 696917,
+  "templateCount": 48,
+  "notes": "保留组内编辑时的行宽和参数顺序，调整长机身与镜头名间距。独立分隔点改为矢量圆点，缩小导出时保留至少两像素直径。",
   "fonts": [
     "Cormorant Garamond",
     "Allura",
     "Long Cang",
-    "Sacramento",
     "Cinzel",
     "Space Mono",
     "Outfit",
     "Antonio",
-    "Instrument Serif"
+    "Instrument Serif",
+    "Inter",
+    "JetBrains Mono",
+    "Noto Sans SC",
+    "Noto Serif SC",
+    "Roboto Condensed",
+    "Caveat"
   ]
 }

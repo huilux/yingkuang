@@ -4,7 +4,7 @@
 
 [创作规范](template-authoring.md) · [签名与部署](release.md#发布内置模板) · [用户操作](user-guide.md#模板与备份) · [校验与缓存](architecture.md#模板更新与安全边界)
 
-[无参数示例](../templates/no-exif.json)是用户可选的个人模板备份，独立于官方签名目录。可通过「模板库 → 更多 → 添加无参数模板」导入。修改示例后运行 `npm run templates:audit -- --source templates/no-exif.json --strict` 及模板导入回归。
+摄影水印和无参数相框都属于官方模板，随应用启动加载。用「摄影水印」和「无参数」标签区分两组版式。新增水印时遵循[本机参考图流程](template-authoring.md#6-本机参考图库与摄影水印模板)，统一在官方目录中维护和验收。
 
 ## 文件分工
 
@@ -39,7 +39,7 @@ npm run templates:audit -- --strict --proof test-output/template-proof
 检查 [最新索引](../template-feed/index.json)，选择尚未占用的内容版本和更大的整数 `revision`。应用根据修订号判断新旧。最低软件版本取决于版式所需的渲染功能，使用当前品牌格式的目录至少需要映框 `0.6.0-beta.3`。以下版本号仅为示例，签名密钥由维护者在仓库外保管。
 
 ```sh
-npm run templates:prepare -- --version 2026.12.16 --revision 7 \
+npm run templates:prepare -- --version 2026.12.19 --revision 15 \
   --min-app-version 0.6.0-beta.3 --notes "更新相框与题签布局" \
   --key /secure/path/official-ed25519.pem
 npm run templates:check
@@ -56,6 +56,8 @@ npm run build
 ```
 
 `templates:sync` 默认同步最新版本。指定历史版本可用 `npm run templates:sync -- --version <版本>`。同步只改变工作区快照，不部署网站。常规开发服务读取这份快照，单改创作源不会改变已经打开的编辑器。
+
+历史签名包保留原始字节。早于随包修订号的官方目录通过签名与摘要验证后，可以按其已签名的字体声明读取。打开时仅在本机副本中恢复可用字体。新目录的字体仍须全部列入内置字体清单。
 
 ## 验证与排错
 

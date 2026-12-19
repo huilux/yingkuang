@@ -124,9 +124,10 @@
     t.change(sidebarSearch, '松下'); await t.frame();
     t.assert(resultCount() === 4, 'LUMIX layouts are missing in the sidebar');
     t.change(sidebarSearch, '双栏参数'); await t.frame();
-    const match = sidebar.querySelector('.template-card-copy');
-    t.assert(resultCount() === 1 && match.querySelector('strong').textContent === '经典底栏'
-      && match.querySelector('small').textContent === '双栏参数', 'Grid subtitle search lost the template name');
+    const matches = [...sidebar.querySelectorAll('.template-card-copy')];
+    t.assert(resultCount() === 2 && ['经典底栏', '镜语'].every(name => matches.some(card =>
+      card.querySelector('strong').textContent === name && card.querySelector('small').textContent === '双栏参数')),
+      'Grid subtitle search must show both matching official templates');
     sidebarStyle.value = 'blur';
     sidebarStyle.dispatchEvent(new Event('change', { bubbles: true })); await t.frame();
     t.assert(resultCount() === 0 && sidebar.querySelector('.template-browser-empty'), 'Sidebar filters did not compose');
@@ -176,7 +177,14 @@
 
     const search = manager().querySelector('input[aria-label="搜索模板"]');
     t.change(search, '素白'); await t.frame();
-    t.assert(rows().length === 1 && rows()[0].textContent.includes('素白'), 'Search did not filter templates');
+    t.assert(rows().length === 2 && ['solid-white', 'wm-001'].every(id => rows().some(row => row.dataset.templateId === id)),
+      'Search did not find both white-frame layouts');
+    for (const query of ['摄影水印', '无参数']) {
+      t.change(search, query); await t.frame();
+      const expected = bundled.filter(template => template.tags?.includes(query));
+      t.assert(expected.length > 0 && rows().length === expected.length &&
+        expected.every(item => rows().some(row => row.dataset.templateId === item.id)), 'Missing official collection '+query);
+    }
     t.change(search, '纯白相框'); await t.frame();
     t.assert(rows().length === 2, 'Original white-frame search no longer finds both layouts');
     t.change(search, '色卡'); await t.frame();

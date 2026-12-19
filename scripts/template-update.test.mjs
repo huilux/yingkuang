@@ -149,3 +149,39 @@ test('legacy v2 overrides migrate without changing source records, even when equ
     assert.equal(source,JSON.stringify({version:2,overrides:[original.templates[0]],custom:[]}));
   } finally {if(previous===undefined)delete globalThis.localStorage;else globalThis.localStorage=previous;}
 });
+
+test('former optional templates are available on startup and edited personal copies keep their references', () => {
+  const ids = ['no-exif-soft-screen', 'no-exif-night-line', 'no-exif-five-colors',
+    ...Array.from({length: 10}, (_, i) => 'wm-' + String(i + 1).padStart(3, '0'))];
+  const older = structuredClone(original);
+  older.revision--;
+  older.templates = older.templates.filter(item => !ids.includes(item.id));
+  const previous = globalThis.localStorage;
+  try {
+    let saved = null;
+    globalThis.localStorage = {getItem: key => key === templatesKey ? saved : null};
+    const fresh = readTemplateLibrary();
+    assert.deepEqual(fresh.templates, original.templates);
+    for (const id of ids) assert.ok(fresh.templates.find(t => t.id === id)?.builtIn, id);
+    const copies = ['wm-001', 'no-exif-night-line'].map(id => {
+      const copy = structuredClone(original.templates.find(t => t.id === id));
+      copy.builtIn = false;
+      copy.layouts.portrait.frame.paddingX = 8.25;
+      return copy;
+    });
+    saved = serializeUserTemplates([...older.templates, ...copies], older, {}, copies[0].id);
+    const upgraded = readTemplateLibrary();
+    assert.ok(upgraded.canPersist);
+    assert.equal(upgraded.templates.length, original.templates.length + copies.length);
+    for (const copy of copies) {
+      const local = upgraded.templates.find(t => t.id === upgraded.referenceMap[copy.id]);
+      assert.ok(local && !local.builtIn);
+      assert.deepEqual(local.layouts, copy.layouts);
+      assert.ok(upgraded.templates.find(t => t.id === copy.id)?.builtIn);
+    }
+    assert.equal(readDefaultTemplateId(upgraded.templates, upgraded.catalog, upgraded.referenceMap), upgraded.referenceMap[copies[0].id]);
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previous;
+  }
+});

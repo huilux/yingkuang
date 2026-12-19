@@ -32,6 +32,9 @@
       onImport: (...args) => imports.push(args),
     }));
     await t.waitFor(() => host.querySelector('.template-more-menu'), 'Template manager did not mount');
+    for (const id of ['no-exif-soft-screen','no-exif-night-line','no-exif-five-colors','wm-001','wm-010']) {
+      t.assert(templates.some(item=>item.id===id && item.builtIn), 'Missing built-in template '+id);
+    }
     const more = host.querySelector('.template-more-menu'), summary = more.querySelector('summary');
     t.assert(!more.open && !button('导入模板').getClientRects().length && !button('备份模板').getClientRects().length, 'Backup menu starts expanded');
     summary.click(); await t.frame();
@@ -52,11 +55,6 @@
     button('确认导入').click(); await t.frame();
     t.assert(imports.length === 1 && imports[0][0].length === 2, 'Valid backup was not imported exactly once');
     t.assert(imports[0][0].every(decision => decision.choice === 'copy') && imports[0][1] === incoming[0].id && imports[0][2], 'Import choices or default changed');
-    summary.click(); await t.frame(); button('添加无参数模板').click();
-    await t.waitFor(() => host.querySelectorAll('.template-import-row').length===3, 'Missing optional no-EXIF previews');
-    t.assert(!host.querySelector('.template-restore-default input').checked && imports.length===1, 'Samples applied before confirmation or opted into changing the default');
-    button('确认导入').click(); await t.frame();
-    t.assert(imports.length===2 && imports[1][0].length===3 && !imports[1][2], 'Optional templates changed the import default');
-    return { noExifPack:true, collapsedBackupMenu: true, menuEscapeRestoresFocus: true, backupExported: true, invalidIndexReported: 2, invalidBackupPreservedLibrary: true, validRetryImported: 2 };
+    return { builtInCollections: true, collapsedBackupMenu: true, menuEscapeRestoresFocus: true, backupExported: true, invalidIndexReported: 2, invalidBackupPreservedLibrary: true, validRetryImported: 2 };
   } finally { root.unmount(); host.remove(); clearMocks(); }
 })();

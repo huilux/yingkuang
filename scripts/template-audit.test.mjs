@@ -113,20 +113,53 @@ test('template audit validates built-in catalog, catches low contrast, and write
   }
 });
 
-test('optional frames work on screenshots and finished photos without EXIF or a personal profile', async () => {
-  const {parseTemplateBackup} = await import('../src/template-library.ts');
+test('caption audit allows multiline fitting but catches overflow at the minimum size', () => {
+  const template = structuredClone(builtInTemplates().find(t => t.id === 'curated-film-polaroid'));
+  const title = template.layouts.landscape.layers.find(layer => layer.id === 'title');
+  title.customValue = 'A long walk\n沿海公路\nAfter sunset';
+  assert.deepEqual(auditTemplate(template).errors, []);
+  title.textOptions.minFontSize = title.fontSize;
+  assert.ok(auditTemplate(template).errors.some(issue => issue.includes('超出文字限高')));
+});
+
+test('audit counts automatically wrapped lines against the caption height', () => {
+  const template = structuredClone(builtInTemplates().find(t => t.id === 'curated-film-polaroid'));
+  const title = template.layouts.landscape.layers.find(layer => layer.id === 'title');
+  title.customValue = '海风与晚霞';
+  Object.assign(title.textOptions, { maxWidth: 10, wrap: true });
+  assert.ok(auditTemplate(template).errors.some(issue => issue.includes('超出文字限高')));
+  title.textOptions.maxWidth = 40;
+  assert.deepEqual(auditTemplate(template).errors, []);
+});
+
+test('official frames work on screenshots and finished photos without EXIF or a personal profile', async () => {
   const {photoContentIssues} = await import('../src/photo-issues.ts');
-  const pack = parseTemplateBackup(readFileSync('templates/no-exif.json', 'utf8'));
-  assert.equal(pack.templates.length, 3);
-  for (const template of pack.templates) {
+  const builtIns = builtInTemplates();
+  for (const id of ['no-exif-soft-screen', 'no-exif-night-line', 'no-exif-five-colors']) {
+    const template = builtIns.find(item => item.id === id);
+    assert.ok(template?.builtIn && template.tags.includes('无参数'), id);
     const report = auditTemplate(template);
     assert.deepEqual([...report.errors, ...report.warnings], []);
-    assert.equal(template.builtIn, false);
-    assert.ok(!builtInTemplates().some(item => item.id === template.id));
     for (const [width, height] of [[1170, 2532], [2560, 1440], [1080,1080]]) {
       const photo = {id:'shot', width, height, metadata:{}, fileName:'shot.png'};
       const doc = template.layouts[width >= height ? 'landscape' : 'portrait'];
       assert.deepEqual(photoContentIssues(photo, doc), []);
     }
+  }
+});
+
+test('audit checks all width, height and line limits, including missing metadata substitutions', () => {
+  const note = builtInTemplates().find(t => t.id === 'curated-film-polaroid');
+  for (const [value, options, message] of [
+    ['Hello', {maxWidth: .1, minFontSize: 14}, /限宽/],
+    ['{camera}', {variables:true, missing:'fallback', fallback:'X'.repeat(200), wrap:true, maxWidth:150, maxHeight:11.6}, /无 EXIF.*限高/],
+    ['水'.repeat(41), {maxWidth:1, wrap:true}, /40 行/],
+    ['A'.repeat(2000), {maxWidth:75, wrap:true}, /2000/],
+  ]) {
+    const template = structuredClone(note);
+    Object.assign(template.layouts.landscape.layers[0], {
+      region:'canvas', y:.5, customValue:value, textOptions:options, fontSize: value.startsWith('水') ? 8 : options.variables ? 60 : 20
+    });
+    assert.match(auditTemplate(template).errors.join('\n'),message);
   }
 });

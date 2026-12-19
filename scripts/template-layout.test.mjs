@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {builtInTemplates,calculateGeometry,layerPosition} from '../src/editor-model.ts';
-import {resolveDocumentLayout,releaseLayoutRules} from '../src/document-layout.ts';
-import {reorientTemplateDocument} from '../src/template-layout.ts';
+import {editableLayout,resolveDocumentLayout,releaseLayoutRules,setDistributionRange} from '../src/document-layout.ts';
+import {applyTemplateMode,reorientTemplateDocument} from '../src/template-layout.ts';
+import {marginTextIssues} from '../src/margin-text.ts';
+import {fitTextBlock} from '../src/text-options.ts';
 import {isValidEditorDocument} from '../src/builtin-template-catalog.ts';
 import {ungroupLayers} from '../src/layer-groups.ts';
 
@@ -10,6 +12,48 @@ const template=structuredClone(builtInTemplates().find(t=>t.id==='wide-float'));
 const before={id:'a',width:600,height:400,metadata:{},fileName:'a.jpg'};
 const after={...before,crop:{x:0,y:0,width:1,height:1,rotation:90}};
 const measure=(layer,text)=>({width:text.length*layer.fontSize*.7,height:layer.fontSize});
+
+test('watermark-only application scales the caption and date without persisting the result', () => {
+  const templates = builtInTemplates();
+  const frame = templates.find(t => t.id === 'solid-white').layouts.landscape;
+  const note = templates.find(t => t.id === 'curated-film-polaroid');
+  const photo = { ...before, metadata: { capturedAt: '2026:12:17 16:38:52' } };
+  const doc = applyTemplateMode(frame, note, photo, 'layers');
+  const original = structuredClone(doc);
+  const size = (layer, text) => fitTextBlock(text, layer, line => line.length * layer.fontSize * .55);
+  const resolve = input => resolveDocumentLayout(input, photo, size);
+  const fitted = resolve(doc);
+  assert.deepEqual(doc, original);
+  assert.deepEqual(editableLayout(doc, fitted), original);
+  assert.deepEqual(resolve(fitted), fitted);
+  assert.deepEqual(marginTextIssues(fitted, photo, size), []);
+  for (const layer of fitted.layers) {
+    assert.ok(layer.fontSize < doc.layers.find(l => l.id === layer.id).fontSize);
+    assert.ok(layer.fontSize >= layer.textOptions.minFontSize);
+  }
+  doc.layers[0].customValue = '沿海公路\nAfter sunset';
+  assert.ok(marginTextIssues(resolve(doc), photo, size).some(issue => issue.layerId === 'title'));
+  const undated = { ...photo, metadata: {} };
+  const noDate = resolveDocumentLayout(doc, undated, size);
+  assert.deepEqual(marginTextIssues(noDate, undated, size), []);
+  doc.regions.bottom.enabled = false;
+  assert.deepEqual(marginTextIssues(resolve(doc), photo, size), []);
+});
+
+test('margin fitting preserves explicit wrapping, side-by-side captions and unconstrained layers', () => {
+  const photo = { ...before, metadata: { capturedAt: '2026:12:17 16:38:52' } };
+  const doc = structuredClone(builtInTemplates().find(t => t.id === 'curated-dark-matte-signature').layouts.landscape);
+  const resolve = () => resolveDocumentLayout(doc, photo, measure);
+  const original = doc.layers.map(layer => layer.fontSize);
+  assert.deepEqual(resolve().layers.map(layer => layer.fontSize), original);
+  doc.frame.paddingY = 1;
+  doc.regions.bottom.extra = 1;
+  doc.layers[0].textOptions.wrap = true;
+  delete doc.layers[1].textOptions.maxHeight;
+  const fitted = resolve();
+  assert.deepEqual(fitted.layers.map(layer => layer.fontSize), original);
+  assert.deepEqual(marginTextIssues(fitted, photo, measure).map(i => i.layerId), ['sig']);
+});
 for(const from of ['landscape','portrait']) test(`ungrouping survives ${from} orientation changes without altering template geometry`,()=>{
   const record=structuredClone(template);
   const ids=record.layouts.landscape.layers.slice(0,2).map(layer=>layer.id);
@@ -122,3 +166,56 @@ for(const axis of ['x','y']) test(`saved ${axis} distribution recomputes actual 
   assert.equal(sameLayoutValue({x:.3},{x:.31}),false);
   assert.equal(sameLayoutValue({locked:true},{}),false);
  });
+
+const polaroid = builtInTemplates().find(t => t.id === 'curated-film-polaroid');
+const datedPhoto = { ...before, metadata: { capturedAt: '2026:12:17 16:38:52' } };
+const captionSize = (layer, text) => fitTextBlock(text, layer, line => line.length * layer.fontSize * .55);
+const sizes = doc => doc.layers.map(layer => layer.fontSize);
+
+test('a round trip through portrait preserves authored sizes even after automatic margin fitting', () => {
+  const rotated = { ...after, metadata: datedPhoto.metadata };
+  for (const size of [60, 47]) {
+    const doc = structuredClone(polaroid.layouts.landscape);
+    doc.layers[0].fontSize = size;
+    doc.regions.bottom.extra = 3;
+    const portrait = reorientTemplateDocument(polaroid, datedPhoto, rotated, doc, captionSize);
+    assert.deepEqual(sizes(portrait), [size === 60 ? 56 : size, 19]);
+    const back = reorientTemplateDocument(polaroid, rotated, datedPhoto, portrait, captionSize);
+    back.regions.bottom.extra = 19;
+    assert.deepEqual(sizes(resolveDocumentLayout(back, datedPhoto, captionSize)), [size, 20]);
+  }
+});
+
+test('changing the distribution range never stores the fitted font sizes', () => {
+  const doc = structuredClone(polaroid.layouts.landscape);
+  for (const ratio of [.07, .12]) {
+    assert.ok(setDistributionRange(doc, datedPhoto, ['title', 'date'], 'y', { reference: 'canvas', ratio }, captionSize));
+    assert.deepEqual(sizes(doc), [60, 20]);
+  }
+});
+
+test('safe-edge alignment is stable in a thin footer and does not block export', () => {
+  const frame = builtInTemplates().find(t => t.id === 'solid-white').layouts.landscape;
+  const doc = applyTemplateMode(frame, polaroid, datedPhoto, 'layers');
+  doc.alignments = [{ action: 'bottom', reference: 'bottom', layerIds: ['date'] }];
+  for (const visible of [false,true]) {
+    doc.layers[0].visible = visible;
+    const first = resolveDocumentLayout(doc, datedPhoto, captionSize);
+    assert.deepEqual(marginTextIssues(first, datedPhoto, captionSize), []);
+    assert.deepEqual(resolveDocumentLayout(first, datedPhoto, captionSize), first);
+    if (!visible) assert.equal(first.layers[1].fontSize, 20);
+  }
+});
+
+test('constrained palette and rule keep the same width without changing the authored dimensions', async () => {
+  const { graphicLayerDimensions, isGraphicSource } = await import('../src/layer-graphics.ts');
+  const size = (layer, text) => isGraphicSource(layer.source) ? graphicLayerDimensions(layer) : measure(layer, text);
+  const doc = builtInTemplates().find(t=>t.id==='curated-editorial-pantone-card').layouts.landscape;
+  const square = {...datedPhoto, width:1000, height:1000};
+  const fitted = resolveDocumentLayout(doc,square,size);
+  for (const id of ['swatches','rule']) {
+    const getWidth = input => graphicLayerDimensions(input.layers.find(l=>l.id===id)).width;
+    assert.equal(getWidth(fitted), 1000);
+    assert.equal(getWidth(editableLayout(doc,fitted)), 1236);
+  }
+});

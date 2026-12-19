@@ -929,6 +929,19 @@ pub(crate) async fn rollback_official_templates(
 mod tests {
     use super::*;
     #[test]
+    fn signed_history_validates_before_retired_font_fallback() {
+        let mut pack: OfficialPackage = serde_json::from_str(include_str!(
+            "../../template-feed/releases/2026.12.17/official-templates.json"
+        ))
+        .unwrap();
+        let manifest = verify_package(&pack).unwrap();
+        assert!(manifest.revision < config().bundled_revision);
+        assert!(validate_catalog(&pack.catalog, manifest.template_count).is_err());
+        pack.catalog.push(' ');
+        assert!(verify_package(&pack).is_err());
+    }
+
+    #[test]
     fn template_http_client_initializes_tls_without_network() {
         let first = template_http_client().expect("cold HTTPS client initialization");
         let second = template_http_client().expect("repeated HTTPS client initialization");
@@ -1062,7 +1075,98 @@ mod tests {
             .unwrap()
             .remove("range");
         assert!(validate_catalog(&catalog.to_string(), count).is_err());
+        let path = "/templates/0/layouts/landscape/distributions/0";
+        let row = catalog.pointer_mut(path).unwrap();
+        row["free"] = serde_json::json!({"anchor":0.5,"span":0.25,"gap":14});
+        assert!(validate_catalog(&catalog.to_string(), count).is_ok());
+        for gap in [
+            serde_json::json!(-1),
+            serde_json::json!(201),
+            serde_json::json!("14"),
+        ] {
+            catalog.pointer_mut(path).unwrap()["free"]["gap"] = gap;
+            assert!(validate_catalog(&catalog.to_string(), count).is_err());
+        }
     }
+    #[test]
+    fn split_rows_validate_offsets_ranges_and_independent_sizing() {
+        let (mut catalog, count) = published_catalog();
+        let doc = &mut catalog["templates"][0]["layouts"]["landscape"];
+        let ids: Vec<_> = doc["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .take(3)
+            .map(|layer| layer["id"].clone())
+            .collect();
+        let section = serde_json::json!({"layerIds":&ids[..2],"reference":"canvas","ratio":0.4});
+        doc["distributions"] = serde_json::json!([{
+            "axis":"x","layerIds":ids,"sections":[section],"offsets":[0,1,0],
+            "free":{"anchor":0.5,"span":0.6}
+        }]);
+        doc["alignments"] = serde_json::json!([
+            {"layerIds":ids,"action":"right","reference":"canvas","maxWidthRatio":0.7,"fitOnlyGap":12},
+            {"layerIds":&ids[..2],"action":"left","reference":"photo"}
+        ]);
+        assert!(validate_catalog(&catalog.to_string(), count).is_ok());
+        let mut duplicate = catalog.clone();
+        duplicate["templates"][0]["layouts"]["landscape"]["alignments"][1]["maxWidthRatio"] =
+            0.2.into();
+        assert!(validate_catalog(&duplicate.to_string(), count).is_err());
+        for (field, value) in [
+            ("offsets", serde_json::json!([1, 2])),
+            ("offsets", serde_json::json!([1, 2, "3"])),
+            ("free", serde_json::json!({"anchor":0.5,"span":-1})),
+            (
+                "range",
+                serde_json::json!({"reference":"canvas","ratio":0.4,"anchor":0.5}),
+            ),
+            ("sections", serde_json::json!([section, section])),
+            (
+                "sections",
+                serde_json::json!([{"layerIds":[ids[0],ids[2]],"reference":"photo","ratio":0.4}]),
+            ),
+        ] {
+            let mut bad = catalog.clone();
+            bad["templates"][0]["layouts"]["landscape"]["distributions"][0][field] = value;
+            assert!(
+                validate_catalog(&bad.to_string(), count).is_err(),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn vector_dot_requires_a_circular_non_bleed_shape() {
+        let (catalog, _) = published_catalog();
+        let mut doc = catalog["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| &t["layouts"]["landscape"])
+            .find(|d| {
+                d["layers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|l| l["shapeOptions"]["kind"] == "dot")
+            })
+            .unwrap()
+            .clone();
+        let index = doc["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|l| l["shapeOptions"]["kind"] == "dot")
+            .unwrap();
+        assert!(crate::export::validate_template_document(&doc).is_ok());
+        doc["layers"][index]["shapeOptions"]["fullWidth"] = true.into();
+        assert!(crate::export::validate_template_document(&doc).is_err());
+        doc["layers"][index]["shapeOptions"]["fullWidth"] = false.into();
+        doc["layers"][index]["shapeOptions"]["height"] = 999.into();
+        assert!(crate::export::validate_template_document(&doc).is_err());
+    }
+
     #[test]
     fn alignment_rules_validate_references_axes_and_members() {
         let (mut catalog, count) = published_catalog();
@@ -1077,7 +1181,22 @@ mod tests {
         let rule = serde_json::json!({"action":"center-x","reference":"bottom","layerIds":members});
         document["alignments"] = serde_json::json!([rule.clone()]);
         assert!(validate_catalog(&catalog.to_string(), count).is_ok());
+        let mut free_row = catalog.clone();
+        let free = &mut free_row["templates"][0]["layouts"]["landscape"]["alignments"][0];
+        free["maxWidthRatio"] = serde_json::json!(0.6);
+        free["fitOnlyGap"] = serde_json::json!(12);
+        assert!(validate_catalog(&free_row.to_string(), count).is_ok());
+        for invalid in [
+            serde_json::json!(-1),
+            serde_json::json!(201),
+            serde_json::json!("12"),
+        ] {
+            free_row["templates"][0]["layouts"]["landscape"]["alignments"][0]["fitOnlyGap"] =
+                invalid;
+            assert!(validate_catalog(&free_row.to_string(), count).is_err());
+        }
         for (field, value) in [
+            ("fitOnlyGap", serde_json::json!(8)),
             ("action", serde_json::json!("execute")),
             ("reference", serde_json::json!("missing")),
             ("layerIds", serde_json::json!([])),

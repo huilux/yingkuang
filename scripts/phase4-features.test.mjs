@@ -216,7 +216,7 @@ test('resolveDocumentLayout prunes redundant distribution separators on partial 
     );
     return resolved.layers
       .filter((l) => l.groupId === 'exif-group' && l.visible)
-      .map((l) => resolveLayerText(l, ph))
+      .map((l) => l.shapeOptions?.kind === 'dot' ? '·' : resolveLayerText(l, ph))
       .filter((t) => t.trim());
   };
 
@@ -250,8 +250,15 @@ test('official templates restore dot separators cleanly and maintain strict mult
   const list = builtInTemplates();
   // Date-only, uncaptioned and spaced rows intentionally omit the separators.
   const withDots = list.filter((t) =>
-    t.layouts.landscape.layers.some((l) => isDistributionSeparator(l) && l.customValue === '·'),
+    t.layouts.landscape.layers.some((l) => isDistributionSeparator(l) && l.shapeOptions?.kind === 'dot'),
   );
+  assert.equal(withDots.length, 19);
+  for (const [layout,count] of [['landscape',61],['portrait',53]]) {
+    const layers = list.flatMap(t => t.layouts[layout].layers);
+    assert.equal(layers.filter(l => l.shapeOptions?.kind === 'dot').length, count);
+    assert.ok(!layers.some(l => l.source === 'custom' && l.customValue === '·'));
+  }
+  assert.ok(isDistributionSeparator({source:'custom',customValue:'·'}));
   assert.ok(withDots.some(t => t.id === 'curated-minimal-classic-bar'));
   for (const template of withDots) {
     const doc = template.layouts.landscape;

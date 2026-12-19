@@ -111,8 +111,8 @@ Windows 测试包未做可信代码签名，缺少 WebView2 时需联网安装�
 查看 `template-feed/index.json`，选择未使用的版本和更大的 revision。下面以 Bash 为例。私钥路径指向维护者自行保管的位置，请勿把私钥写入仓库。
 
 ```sh
-template_version=2026.12.16
-template_revision=7
+template_version=2026.12.19
+template_revision=15
 npm run templates:audit -- --strict
 npm run templates:prepare -- \
   --version "$template_version" --revision "$template_revision" \

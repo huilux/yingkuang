@@ -1,3 +1,4 @@
+import { fitTextBlock } from '../src/text-options.ts';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { isValidTemplate, parseBuiltInCatalog } from '../src/builtin-template-catalog.ts';
 import { parseTemplateBackup } from '../src/template-library.ts';
 import { calculateGeometry, layerPosition, resolveLayerContent } from '../src/editor-model.ts';
-import { resolveDocumentLayout } from '../src/document-layout.ts';
+import { resolveDocumentLayout, layoutIssues } from '../src/document-layout.ts';
 import { isVisible } from '../src/canvas-camera.ts';
 import { graphicLayerDimensions, isGraphicSource, isNonTextSource } from '../src/layer-graphics.ts';
 import { suggestWatermarkInk } from '../src/watermark-contrast.ts';
@@ -74,30 +75,13 @@ function estimateLayerSize(layer, text) {
     const w = layer.fontSize * 10;
     return { width: w, height: w * 0.4 };
   }
-  const normalized = (text || '').replace(/\r\n?/g, '\n');
-  if (!normalized.trim()) return { width: 0, height: 0 };
-  const lines = normalized.split('\n');
-  const tracking = (layer.letterSpacing ?? 0) * layer.fontSize;
-  const lineStep = layer.fontSize * (layer.lineHeight ?? 1);
-  let maxWidth = 0;
-  for (const line of lines) {
+  if (!text?.trim()) return { width: 0, height: 0 };
+  return fitTextBlock(text, layer, line => {
     const chars = [...line];
-    let w = 0;
-    for (let i = 0; i < chars.length; i++) {
-      const cp = chars[i].codePointAt(0) ?? 32;
-      const isWide = cp >= 0x2e80;
-      w += layer.fontSize * (isWide ? 1.0 : 0.62);
-      if (i + 1 < chars.length) w += tracking;
-    }
-    maxWidth = Math.max(maxWidth, w);
-  }
-  const maxAllowed = (layer.textOptions?.maxWidth ?? 0) * 10;
-  if (maxAllowed > 0 && maxWidth > maxAllowed && !layer.textOptions?.wrap) {
-    const minSize = Math.min(layer.fontSize, layer.textOptions?.minFontSize ?? 8);
-    const ratio = Math.max(minSize / layer.fontSize, maxAllowed / maxWidth);
-    return { width: maxWidth * ratio, height: lines.length * lineStep * ratio };
-  }
-  return { width: maxWidth, height: lines.length * lineStep };
+    const tracking = (layer.letterSpacing ?? 0) * Math.max(0, chars.length - 1);
+    const advance = chars.reduce((width, c) => width + (c.codePointAt(0) >= 0x2e80 ? 1 : 0.62), 0);
+    return Math.max(0, advance + tracking) * layer.fontSize;
+  });
 }
 
 export function loadTemplatesForAudit(sourcePath) {
@@ -159,7 +143,6 @@ export function auditTemplate(template, file = '') {
     const std = standardPhoto(isLandscape);
     const longP = longExifPhoto(isLandscape);
     const emptyP = noExifPhoto(isLandscape);
-    const geom = calculateGeometry(std, doc);
 
     // Check personal profile leakage
     for (const layer of doc.layers) {
@@ -178,32 +161,29 @@ export function auditTemplate(template, file = '') {
       warnings.push(`${orientation} 留白对比度偏低：${names}（建议改用${ink.label}）`);
     }
 
-    // Bounds & long-EXIF overflow audit (after resolving alignment/distribution rules)
-    const resolvedLong = resolveDocumentLayout(doc, longP, estimateLayerSize);
-    for (const layer of resolvedLong.layers) {
-      if (!isVisible(layer, resolvedLong.regions)) continue;
-      const pos = layerPosition(layer, geom);
-
-      const longContent = resolveLayerContent(layer, longP);
-      if (longContent.issues.length) {
-        errors.push(`${orientation} 图层「${layer.name}」在长 EXIF 样片下报错：${longContent.issues.join('；')}`);
+    // Every sample has its own active fields, substitutions and layout.
+    for (const [label, photo] of [['标准', std], ['长 EXIF', longP], ['无 EXIF', emptyP]]) {
+      const resolved = resolveDocumentLayout(doc, photo, estimateLayerSize);
+      const geometry = calculateGeometry(photo, resolved);
+      for (const issue of layoutIssues(resolved, photo, estimateLayerSize)) {
+        errors.push(`${orientation} ${label} ${issue.message}`);
       }
-      const longSize = estimateLayerSize(layer, longContent.text);
-      const effW = layer.rotation ? longSize.height : longSize.width;
-      const effH = layer.rotation ? longSize.width : longSize.height;
-      if (effW > 0 && effH > 0) {
-        const left = pos.x - effW / 2;
-        const right = pos.x + effW / 2;
-        const top = pos.y - effH / 2;
-        const bottom = pos.y + effH / 2;
-        if (left < -8 || right > geom.width + 8 || top < -8 || bottom > geom.height + 8) {
-          warnings.push(`${orientation} 图层「${layer.name}」在长 EXIF 下可能超出画布边界`);
+      for (const layer of resolved.layers) {
+        if (!isVisible(layer, resolved.regions)) continue;
+        const prefix = `${orientation} 图层「${layer.name}」在${label}样片下`;
+        const content = resolveLayerContent(layer, photo);
+        if (content.issues.length) {
+          (photo === emptyP ? warnings : errors).push(prefix + content.issues.join('；'));
         }
-      }
-
-      const emptyContent = resolveLayerContent(layer, emptyP);
-      if (emptyContent.issues.length) {
-        warnings.push(`${orientation} 图层「${layer.name}」在无 EXIF 照片下触发错误：${emptyContent.issues.join('；')}`);
+        const size = estimateLayerSize(layer, content.text);
+        if (size.overflowMessage) errors.push(prefix + size.overflowMessage);
+        const width = layer.rotation ? size.height : size.width;
+        const height = layer.rotation ? size.width : size.height;
+        const { x, y } = layerPosition(layer, geometry);
+        if (width && height && (x - width/2 < -8 || x + width/2 > geometry.width + 8 ||
+            y - height/2 < -8 || y + height/2 > geometry.height + 8)) {
+          warnings.push(prefix + '可能超出画布边界');
+        }
       }
     }
   }
@@ -229,7 +209,8 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-function renderWireframeSvg(doc, photo) {
+function renderWireframeSvg(source, photo) {
+  const doc = resolveDocumentLayout(source, photo, estimateLayerSize);
   const geom = calculateGeometry(photo, doc);
   const bg = doc.frame.type === 'blur' ? '#2c3138' : doc.frame.color;
   const parts = [
@@ -251,6 +232,10 @@ function renderWireframeSvg(doc, photo) {
     if (size.width <= 0 || size.height <= 0) continue;
     if (layer.source === 'shape') {
       const s = layer.shapeOptions ?? { kind: 'line', width: 240, height: 2 };
+      if (s.kind === 'dot') {
+        parts.push(`<circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="${size.width/2}" fill="${escapeHtml(layer.color)}" opacity="${layer.opacity}"/>`);
+        continue;
+      }
       const x = pos.x - size.width / 2;
       const y = pos.y - size.height / 2;
       parts.push(
@@ -269,9 +254,16 @@ function renderWireframeSvg(doc, photo) {
         );
       }
     } else if (!isNonTextSource(layer.source) && content.text.trim()) {
-      parts.push(
-        `<text x="${pos.x.toFixed(1)}" y="${pos.y.toFixed(1)}" fill="${escapeHtml(layer.color)}" opacity="${layer.opacity}" font-size="${layer.fontSize}" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" transform="rotate(${layer.rotation} ${pos.x.toFixed(1)} ${pos.y.toFixed(1)})">${escapeHtml(content.text.split('\n')[0])}</text>`,
-      );
+      const align = layer.textAlign ?? 'left';
+      const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+      const x = pos.x + (align === 'center' ? 0 : align === 'right' ? 0.5 : -0.5) * size.width;
+      const step = size.fontSize * (layer.lineHeight ?? 1);
+      size.lines.forEach((line, index) => {
+        const y = pos.y - size.height / 2 + (index + 0.5) * step;
+        parts.push(
+          `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${escapeHtml(layer.color)}" opacity="${layer.opacity}" font-size="${size.fontSize}" text-anchor="${anchor}" dominant-baseline="central" font-family="sans-serif" transform="rotate(${layer.rotation} ${pos.x.toFixed(1)} ${pos.y.toFixed(1)})">${escapeHtml(line)}</text>`,
+        );
+      });
     }
   }
   parts.push('</svg>');
