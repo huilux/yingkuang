@@ -1,3 +1,4 @@
+import { resolveBrand } from "./brand-marks.ts";
 import { expandTextPattern } from "./text-options.ts";
 import type {
   CanvasGeometry,
@@ -52,7 +53,8 @@ export const metadataOptions: MetadataOption[] = [
   { source: "dimensions", label: "照片尺寸", sourceLabel: "图像属性 Width × Height" },
   { source: "profileName", label: "个人姓名", sourceLabel: "本机个人署名" },
   { source: "profileCopyright", label: "个人版权", sourceLabel: "本机个人署名" },
-  { source: "signatureImage", label: "图片签名", sourceLabel: "本机当前 PNG 签名" },
+  { source: "signatureImage", label: "图片签名", sourceLabel: "本机当前图片签名" },
+  { source: "brandMark", label: "品牌标识", sourceLabel: "本机标识库 · 按厂商匹配" },
   { source: "shape", label: "装饰线条 / 色块", sourceLabel: "几何分割线、矩形与细线框" },
   { source: "paletteStrip", label: "电影色卡条", sourceLabel: "自动提取当前照片主色" },
   { source: "vectorMark", label: "摄影徽标图形", sourceLabel: "内置矢量图标或自定义图形" },
@@ -64,6 +66,7 @@ export function formatCapturedAt(value: string): string {
 }
 
 export function metadataValue(photo: PhotoAsset, source: MetadataKey): string | undefined {
+  if (source === "brandMark") return photo.overrides?.make ?? photo.metadata.make;
   if (source === "profileName") return photo.profile?.name;
   if (source === "profileCopyright") return photo.profile?.copyright;
   if (source === "signatureImage") return photo.profile?.signatureDataUrl;
@@ -83,7 +86,7 @@ export function metadataValue(photo: PhotoAsset, source: MetadataKey): string | 
 export function metadataOptionsForPhoto(photo?: PhotoAsset): MetadataOption[] {
   const common = metadataOptions.map(option => option.source === "custom" || isGraphicSource(option.source) || !photo
     ? option
-    : { ...option, value: option.source === "signatureImage" ? (photo.profile?.signatureDataUrl ? "当前 PNG 签名" : undefined) : metadataValue(photo, option.source) });
+    : { ...option, value: option.source === "signatureImage" ? (photo.profile?.signatureDataUrl ? "当前图片签名" : undefined) : metadataValue(photo, option.source) });
   if (!photo) return common;
   const raw = Object.keys(photo.metadata)
     .filter((source): source is `exif:${string}` => source.startsWith("exif:"))
@@ -158,6 +161,7 @@ export function usesFallback(layer: WatermarkLayer) {
 }
 
 export function resolveLayerContent(layer: WatermarkLayer, photo: PhotoAsset) {
+  if (layer.source === "brandMark") return {text:resolveBrand(layer,photo),issues:[] as string[],missing:[] as string[]};
   if (isGraphicSource(layer.source)) return { text: "", issues: [] as string[], missing: [] as string[] };
   const valueFor = (key: string) => {
     if (!metadataOptions.some(option => option.source === key && key !== "custom" && !isNonTextSource(key)) && !/^exif:[^{}|\r\n]{1,120}$/.test(key)) throw new Error(`未知文字参数：${key}`);
@@ -229,6 +233,7 @@ export function layerPosition(layer: WatermarkLayer, geometry: CanvasGeometry) {
 export function nextLayer(source: WatermarkLayer["source"], index: number): WatermarkLayer {
   const option = metadataOptionForSource(source);
   const extras: Partial<WatermarkLayer> =
+    source === "brandMark" ? {brandOptions:{width:12,maxHeight:6},fontFamily:"Outfit, Noto Sans SC, sans-serif",fontWeight:700,color:"#202020",textOptions:{maxWidth:15,minFontSize:8}} :
     source === "shape"
       ? { shapeOptions: defaultShapeOptions(), color: "#808080" }
       : source === "paletteStrip"

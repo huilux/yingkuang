@@ -1,17 +1,20 @@
 import { useId, useRef, useState } from "react";
 import { Check, UploadSimple, X } from "@phosphor-icons/react";
+import { BrandLibrary } from "./BrandMarks";
 import { Modal } from "./Modal";
 import { importSignatureImage } from "./signature-image";
 import { personalProfileKey, type PersonalProfile } from "./personal-profile";
 
 export function PersonalProfileDialog({
   profile,
+  openMarks = false,
   error,
   onSave,
   onReset,
   onClose,
 }: {
   profile: PersonalProfile;
+  openMarks?: boolean;
   error: string;
   onSave: (profile: PersonalProfile) => void;
   onReset: () => void;
@@ -20,6 +23,7 @@ export function PersonalProfileDialog({
   const title = useId(),
     input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => structuredClone(profile));
+  const [marks, setMarks] = useState(openMarks);
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [removed, setRemoved] = useState<{
@@ -79,7 +83,10 @@ export function PersonalProfileDialog({
         activeSignatureId: id,
         signatures: existing
           ? current.signatures
-          : [...current.signatures, { id, name: file.name.replace(/\.png$/i, "").slice(0, 120), dataUrl }],
+          : [
+              ...current.signatures,
+              { id, name: file.name.replace(/\.(png|svg)$/i, "").slice(0, 120), dataUrl },
+            ],
       }));
     } catch (error) {
       setIssue(String(error));
@@ -117,8 +124,33 @@ export function PersonalProfileDialog({
             <X />
           </button>
         </div>
-        <div className="personal-profile-body">
-          <p className="selection-note">保存在本机。在「添加水印」中选择个人姓名、个人版权或图片签名。</p>
+        {!error && (
+          <div className="profile-library-tabs">
+            <button
+              type="button"
+              aria-pressed={!marks}
+              disabled={busy}
+              onClick={() => {
+                setMarks(false);
+                setIssue("");
+              }}
+            >
+              个人署名
+            </button>
+            <button
+              type="button"
+              aria-pressed={marks}
+              disabled={busy}
+              onClick={() => {
+                setMarks(true);
+                setIssue("");
+              }}
+            >
+              自定义标识
+            </button>
+          </div>
+        )}
+        <div className="personal-profile-body" key={String(marks)}>
           {error ? (
             <div role="alert">
               <p>{error}</p>
@@ -136,8 +168,17 @@ export function PersonalProfileDialog({
                 清空损坏记录并重建
               </button>
             </div>
+          ) : marks ? (
+            <BrandLibrary
+              marks={draft.marks ?? []}
+              onChange={(items) => setDraft((current) => ({ ...current, marks: items }))}
+              busy={busy}
+              setBusy={setBusy}
+              setIssue={setIssue}
+            />
           ) : (
             <>
+              <p className="selection-note">保存在本机。在「添加水印」中选择个人姓名、个人版权或图片签名。</p>
               <label className="field">
                 <span>摄影师姓名</span>
                 <input
@@ -167,7 +208,7 @@ export function PersonalProfileDialog({
                   onClick={() => input.current?.click()}
                 >
                   <UploadSimple aria-hidden />
-                  {busy ? "正在处理签名…" : "导入 PNG 签名"}
+                  {busy ? "正在处理签名…" : "导入 PNG / SVG"}
                 </button>
               </div>
               <div
@@ -222,8 +263,8 @@ export function PersonalProfileDialog({
                 ref={input}
                 type="file"
                 tabIndex={-1}
-                accept="image/png"
-                aria-label="选择 PNG 签名文件"
+                accept="image/png,image/svg+xml,.svg,.png"
+                aria-label="选择 PNG 或 SVG 签名文件"
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
@@ -231,7 +272,7 @@ export function PersonalProfileDialog({
                 }}
               />
               <p className="selection-note">
-                支持透明 PNG，最多 12 张。导入时移除附加信息，长边最多 2048 px。
+                最多 12 张。PNG 长边最多 2048 px。静态 SVG 保留矢量，请先将文字转为路径。
               </p>
             </>
           )}
@@ -254,11 +295,15 @@ export function PersonalProfileDialog({
                 onSave(draft);
                 onClose();
               } catch (error) {
-                setIssue(String(error));
+                setIssue(
+                  error instanceof DOMException && error.name === "QuotaExceededError"
+                    ? "本机存储空间不足。旧记录未改变，请移除部分图片再保存。"
+                    : String(error),
+                );
               }
             }}
           >
-            保存个人署名
+            {marks ? "保存标识和署名" : "保存个人署名"}
           </button>
         </div>
       </section>

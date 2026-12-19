@@ -156,7 +156,7 @@ export function ParameterPicker({ photo, onAdd, onOpenProfile }: { photo?: Photo
         {showSource && <small>{option.sourceLabel}</small>}
         {(!graphic || !common) && (
           <span className={`parameter-option-value${missing ? " is-missing" : ""}`}>
-            {signature ? <img src={signature} alt="当前 PNG 签名" /> : preview}
+            {signature ? <img src={signature} alt="当前图片签名" /> : preview}
             {!missing && <span className="visually-hidden">{option.status}</span>}
           </span>
         )}

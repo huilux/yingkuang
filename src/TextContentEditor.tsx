@@ -95,7 +95,7 @@ export function TextContentEditor({
         <SelectControl aria-label="插入文字参数" value="" onChange={(event) => insert(event.currentTarget.value)}>
           <option value="">选择参数，插入到光标位置</option>
           {metadataOptionsForPhoto(photo)
-            .filter((option) => option.source !== "custom" && !isNonTextSource(option.source))
+            .filter((option) => option.source !== "custom" && option.source !== "brandMark" && !isNonTextSource(option.source))
             .map((option) => (
               <option key={option.source} value={option.source}>
                 {option.label}

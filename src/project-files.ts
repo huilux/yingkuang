@@ -15,7 +15,7 @@ function projectFields(source: SessionSnapshot): SessionSnapshot {
     if(result[key]) Object.assign(result,{[key]:Object.fromEntries(Object.entries(result[key]!).filter(([path])=>paths.has(path)))});
   }
   if(result.checkedPaths)result.checkedPaths=result.checkedPaths.filter(path=>paths.has(path));
-  if(result.overridesByPath)result.overridesByPath=Object.fromEntries(Object.entries(result.overridesByPath).map(([path,values])=>[path,Object.fromEntries(Object.entries(values ?? {}).filter(([key])=>!isProfileSource(key)))]));
+  if(result.overridesByPath)result.overridesByPath=Object.fromEntries(Object.entries(result.overridesByPath).map(([path,values])=>[path,Object.fromEntries(Object.entries(values ?? {}).filter(([key])=>!isProfileSource(key)&&!/^brand(?:Mark|Tint):/.test(key)))]));
   return result;
 }
 

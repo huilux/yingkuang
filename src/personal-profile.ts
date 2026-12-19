@@ -1,6 +1,8 @@
+import { svgDimensions, svgPrefix } from "./static-svg.ts";
+import { variants, type BrandAsset } from "./brand-marks.ts";
 export const personalProfileKey = "yingkuang-personal-profile-v1";
 export type SignatureAsset = { id: string; name: string; dataUrl: string };
-export type PersonalProfile = { version: 1; name: string; copyright: string; signatures: SignatureAsset[]; activeSignatureId: string };
+export type PersonalProfile = { version: 1; name: string; copyright: string; signatures: SignatureAsset[]; marks?: BrandAsset[]; activeSignatureId: string };
 export const emptyPersonalProfile = (): PersonalProfile => ({ version: 1, name: "", copyright: "", signatures: [], activeSignatureId: "" });
 export const isProfileSource = (source: string) => ["profileName", "profileCopyright", "signatureImage"].includes(source);
 
@@ -14,6 +16,7 @@ export function pngDimensions(bytes: Uint8Array): { width: number; height: numbe
 }
 
 export function signatureDimensions(dataUrl: string) {
+  if (dataUrl.startsWith(svgPrefix)) return svgDimensions(dataUrl);
   if (dataUrl.length > 350_000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(dataUrl)) return null;
   try {
     const header = atob(dataUrl.slice(22,54));
@@ -36,10 +39,16 @@ export function parsePersonalProfile(source: string | null): PersonalProfile {
       !value.signatures.every((asset: SignatureAsset) => asset && typeof asset.id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(asset.id) &&
         typeof asset.name === "string" && asset.name.length <= 120 && typeof asset.dataUrl === "string" && signatureDimensions(asset.dataUrl)) ||
       new Set(value.signatures.map((asset: SignatureAsset) => asset.id)).size !== value.signatures.length ||
+      (value.marks !== undefined && (!Array.isArray(value.marks) || value.marks.length > 48 ||
+        !value.marks.every((item: BrandAsset) => item && typeof item.id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(item.id) &&
+          typeof item.name === "string" && item.name.length <= 120 && typeof item.match === "string" && item.match.length <= 80 &&
+          typeof item.variant === "string" && Object.prototype.hasOwnProperty.call(variants,item.variant) && (item.preferred === undefined || typeof item.preferred === "boolean") &&
+          typeof item.dataUrl === "string" && signatureDimensions(item.dataUrl)) ||
+        new Set(value.marks.map((item: BrandAsset) => item.id)).size !== value.marks.length)) ||
       typeof value.activeSignatureId !== "string" || (value.activeSignatureId && !value.signatures.some((asset: SignatureAsset) => asset.id === value.activeSignatureId))) throw new Error("个人署名库格式不正确，原记录已保留");
   return value as PersonalProfile;
 }
 
 export function profileFields(profile: PersonalProfile) {
-  return { name: profile.name, copyright: profile.copyright, signatureDataUrl: profile.signatures.find(asset => asset.id === profile.activeSignatureId)?.dataUrl };
+  return { marks:profile.marks, name: profile.name, copyright: profile.copyright, signatureDataUrl: profile.signatures.find(asset => asset.id === profile.activeSignatureId)?.dataUrl };
 }

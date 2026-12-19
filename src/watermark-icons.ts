@@ -4,7 +4,7 @@ import {
 } from "@phosphor-icons/react";
 
 export function layerIcon(source: string) {
-  if (source === "signatureImage") return ImageSquare;
+  if (source === "signatureImage" || source === "brandMark") return ImageSquare;
   if (source === "shape") return Minus;
   if (source === "paletteStrip") return Palette;
   if (source === "vectorMark") return Aperture;

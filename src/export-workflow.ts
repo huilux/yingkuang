@@ -1,3 +1,4 @@
+import { isBrandImage, resolveBrand, markTint } from "./brand-marks.ts";
 import { photoContentIssues } from "./photo-issues.ts";
 import type { ContactSheet } from "./contact-sheet";
 import { jpegTargetIssue } from "./jpeg-target.ts";
@@ -109,6 +110,21 @@ function validate(settings: ExportSettings, itemCount: number): ExportIssue[] {
   return issues;
 }
 
+// Snapshot only the matched local artwork. No library records enter documents,
+// templates or projects, and the same assets are used when retrying a job.
+function brandOverrides(photo:PhotoAsset,document:EditorDocument) {
+  const values:Record<string,string>={};
+  for (const layer of document.layers) {
+    if(layer.source!=="brandMark"||!layer.visible) continue;
+    const image=resolveBrand(layer,photo);
+    if(!isBrandImage(layer.source,image)) continue;
+    values["brandMark:"+layer.id]=image;
+    const tint=markTint(layer,document.frame);
+    if(tint)values["brandTint:"+layer.id]=tint;
+  }
+  return values;
+}
+
 /** A preview uses immutable document references. A queued plan owns its snapshot. */
 export function buildExportPlan(input: BuildExportPlanInput, snapshot = true): ExportPlan {
   const byId = new Map(input.photos.map((photo) => [photo.id, photo]));
@@ -125,7 +141,7 @@ export function buildExportPlan(input: BuildExportPlanInput, snapshot = true): E
     ...(!photo.path ? { previewPhotoId:photo.id } : {}),
     ...(photo.sourceRevision ? { sourceRevision: photo.sourceRevision } : {}),
     document: exportDocument(document,input.settings),
-    overrides: { ...photo.overrides, ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as MetadataKey) ?? ""])) },
+    overrides: { ...photo.overrides, ...brandOverrides(photo,document), ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as MetadataKey) ?? ""])) },
     ...(photo.crop ? { crop: photo.crop } : {}),
     ...(input.settings.suffixMode === "template" ? {
       outputSuffix: templateExportSuffix(templateNames.get(input.templateByPhoto?.[photo.id] ?? "") ?? "相框"),

@@ -13,9 +13,11 @@ export const defaultBatchSyncOptions = (): BatchSyncOptions => ({
   visibility: false, overrides: false, addMissing: false, includeLocked: false,
 });
 
-const layerKind = (source: string) => isNonTextSource(source) ? source : "text";
+const layerKind = (source: string) => source === "brandMark" || isNonTextSource(source) ? source : "text";
 
 function appearanceFields(source: string): (keyof WatermarkLayer)[] {
+  if (source === "brandMark")
+    return ["brandOptions", "fontFamily", "fontSize", "fontWeight", "letterSpacing", "color", "opacity"];
   if (source === "signatureImage") return ["fontSize", "opacity"];
   if (isGraphicSource(source)) {
     return ["color", "opacity", source === "shape" ? "shapeOptions" : source === "paletteStrip" ? "paletteOptions" : "markOptions"];

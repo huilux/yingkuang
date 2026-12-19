@@ -80,6 +80,16 @@ export function fitTextBlock(
 
 function formatValue(value: string, format: string, key: string, resolve: (key:string)=>string|undefined) {
   if (!format) return value;
+  if (key === 'exposureBias' && format === 'ev') {
+    const amount = value.trim().replace(/^EV\s*/i, '').replace(/\s*EV$/i, '').trim();
+    return amount ? amount + ' EV' : '';
+  }
+  if (key === 'model' && format === 'short') {
+    const make = resolve('make')?.trim() ?? '';
+    const model = value.trim();
+    return make && model.toUpperCase().startsWith(make.toUpperCase() + ' ')
+      ? model.slice(make.length).trimStart() : model;
+  }
   // Display the camera line without rewriting EXIF or unrelated manufacturer fields.
   if (format === 'brand') {
     if (key === 'camera') return value.replace(/^Panasonic\s+(?=(?:DMC|DC)-)/i, 'LUMIX ');
@@ -91,6 +101,14 @@ function formatValue(value: string, format: string, key: string, resolve: (key:s
   }
   if (format==='upper') return value.toLocaleUpperCase();
   if (format==='lower') return value.toLocaleLowerCase();
+  if (format==='MMM D, YYYY' || format==='MMM Do, YYYY') {
+    const date=value.match(/^(\d{4})[:-](\d{2})[:-](\d{2})/);
+    const month=date&&"JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ")[Number(date[2])-1];
+    if(!date||!month)throw Error("日期格式无效");
+    const day = Number(date[3]);
+    const ordinal = day > 10 && day < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][day % 10] ?? 'th';
+    return month+" "+day+(format==='MMM Do, YYYY'?ordinal:'')+", "+date[1];
+  }
   if (!['YYYY-MM-DD','YYYY/MM/DD','DD/MM/YYYY','YYYY-MM','YYYY','HH:mm','HH:mm:ss'].includes(format)) throw new Error(`不支持的文字格式：${format}`);
   const date=value.match(/^(\d{4})[:-](\d{2})[:-](\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
   const time=value.match(/^(\d{2}):(\d{2})(?::(\d{2}))?/);
@@ -118,7 +136,7 @@ export function expandTextPattern(pattern: string, resolve: (key:string, format?
       if(text[index]==='{') {
         const end=text.indexOf('}',index+1);if(end<0){issues.push('变量缺少右花括号');break;}
         const [key,format='',...extra]=text.slice(index+1,end).split('|').map(part=>part.trim());
-        if(extra.length || !/^(?:[A-Za-z][A-Za-z0-9]*|exif:[^{}|\r\n]{1,120})$/.test(key) || key==='signatureImage')issues.push(`无效的文字变量：${key}`);
+        if(extra.length || !/^(?:[A-Za-z][A-Za-z0-9]*|exif:[^{}|\r\n]{1,120})$/.test(key) || key==='signatureImage'||key==='brandMark')issues.push(`无效的文字变量：${key}`);
         else {
           try {
             const value=resolve(key, format);

@@ -1,3 +1,4 @@
+import { isBrandImage } from "../brand-marks";
 import { isVisible } from "../canvas-camera";
 import { resolveLayerContent } from "../editor-model";
 import { ensureFontsLoaded, fontMetricsRevision, missingFontCharacters } from "../font-library";
@@ -39,7 +40,7 @@ export async function checkPhoto(
     if (signal.aborted) return [];
     if (isNonTextSource(layer.source) || !isVisible(layer, design.regions)) continue;
     const text = resolveLayerContent(layer, photo).text;
-    if (!text) continue;
+    if (!text || isBrandImage(layer.source, text)) continue;
     const problem = (message: string) => issues.push({
       photoId: photo.id, layerId: layer.id, message, blocking: true,
     });

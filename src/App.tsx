@@ -285,7 +285,7 @@ function App() {
   const [sourcePhotos, setPhotos] = useState<PhotoAsset[]>(startEmpty ? [] : [demoPhoto]);
   const [withProfile]=useState(createProfiledPhotos);
   const photos = useMemo(() => withProfile(sourcePhotos,profile), [sourcePhotos,profile,withProfile]);
-  const [showPersonalProfile,setShowPersonalProfile] = useState(false);
+  const [showPersonalProfile,setShowPersonalProfile] = useState<boolean|"marks">(false);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>(emptyPhotoFilter);
   const [activeId, setActiveId] = useState(startEmpty ? "" : demoPhoto.id);
   const [checkedIds, setCheckedIds] = useState<string[]>(startEmpty ? [] : [demoPhoto.id]);
@@ -2892,7 +2892,7 @@ function App() {
           </> : <>
             {!separate && layers}
             <LayerInspector view={layerView} document={inspectedDocument ?? activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
-              onOpenProfile={() => setShowPersonalProfile(true)} editingGroupId={editingGroupId} onGroup={createLayerGroup}
+              onOpenProfile={(marks) => setShowPersonalProfile(marks?"marks":true)} editingGroupId={editingGroupId} onGroup={createLayerGroup}
               onUngroup={removeLayerGroup} onEditGroup={toggleGroupEditing}
               onPatch={drafting ? commitCaption : updateLayers} onDelete={drafting ? cancelCaption : deleteSelectedLayers}
               draft={drafting} focusRequest={contentFocus} onCancelDraft={cancelCaption}
@@ -2973,7 +2973,7 @@ function App() {
           onApply={commitBatch} onClose={() => setPendingTemplate(undefined)} />
       )}
       {interfaceSettings.open && <InterfaceSettingsDialog theme={appearance} settings={interfaceSettings} />}
-      {showPersonalProfile && <PersonalProfileDialog profile={personalProfile.profile} error={personalProfile.error} onSave={personalProfile.save} onReset={personalProfile.reset} onClose={()=>setShowPersonalProfile(false)} />}
+      {showPersonalProfile && <PersonalProfileDialog openMarks={showPersonalProfile==="marks"} profile={personalProfile.profile} error={personalProfile.error} onSave={personalProfile.save} onReset={personalProfile.reset} onClose={()=>setShowPersonalProfile(false)} />}
       {showCommands && <CommandPalette mode={ui.keymap} actions={commandActions} onClose={()=>setShowCommands(false)}
         onExecute={id=>{ setShowCommands(false); requestAnimationFrame(()=>commandActions[id]?.()); }}/>}
       {showKeyboardHelp && <KeyboardHelp mode={ui.keymap} native={isNative} onClose={() => setShowKeyboardHelp(false)} />}

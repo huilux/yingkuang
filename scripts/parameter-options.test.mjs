@@ -34,7 +34,8 @@ test('common choices start with custom text and all three personal references',(
 
 test('search crosses category boundaries and understands signature aliases',()=>{
   const options=parameterOptions(photo);
-  for(const query of ['logo','PNG','图片签名','signature'])assert.deepEqual(sources(filterParameterOptions(options,'equipment',query)),['signatureImage']);
+  for(const query of ['logo','PNG'])assert.deepEqual(sources(filterParameterOptions(options,'equipment',query)),['signatureImage','brandMark']);
+  for(const query of ['图片签名','signature'])assert.deepEqual(sources(filterParameterOptions(options,'equipment',query)),['signatureImage']);
   assert.deepEqual(sources(filterParameterOptions(options,'exif','摄影师')),['profileName']);
   assert.deepEqual(sources(filterParameterOptions(options,'personal','serial 123')),['exif:LensSerialNumber']);
   assert.ok(sources(filterParameterOptions(options,'personal','iso 100')).includes('iso'));

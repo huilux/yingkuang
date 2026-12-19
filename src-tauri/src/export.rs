@@ -1,5 +1,6 @@
 mod contact_sheet;
 mod graphics;
+mod marks;
 mod typography;
 mod variable_kerning;
 use crate::{
@@ -298,6 +299,10 @@ struct RegionSettings {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WatermarkLayer {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    brand_options: Option<marks::BrandOptions>,
     name: String,
     source: String,
     custom_value: String,
@@ -708,6 +713,12 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
             || layer.palette_options.as_ref().is_some_and(|opt| {
                 layer.source != "paletteStrip" || !graphics::validate_palette_options(opt)
             })
+            || (layer.source == "brandMark"
+                && (!layer.custom_value.is_empty() || layer.id.is_empty() || layer.id.len() > 400))
+            || layer
+                .brand_options
+                .as_ref()
+                .is_some_and(|opt| layer.source != "brandMark" || !opt.valid())
             || layer.mark_options.as_ref().is_some_and(|opt| {
                 layer.source != "vectorMark" || !graphics::validate_mark_options(opt)
             })
@@ -776,12 +787,9 @@ fn check_layer_sources(
         if graphics::is_graphic_source(&layer.source) {
             continue;
         }
-        if layer.source == "signatureImage" {
-            let source = item
-                .overrides
-                .get("signatureImage")
-                .ok_or("未设置个人 PNG 签名")?;
-            decode_signature(source).map_err(|error| format!("{}：{error}", layer.name))?;
+        if matches!(layer.source.as_str(), "signatureImage" | "brandMark") {
+            let source = marks::image_for_layer(layer, &item.overrides)?;
+            marks::validate(source).map_err(|error| format!("{}：{error}", layer.name))?;
             continue;
         }
         let text = resolve_text(layer, exif, &item.overrides);
@@ -1408,66 +1416,52 @@ fn draw_layers_with_palette(
         if !layer.visible || !region_enabled(&layer.region, &item.document.regions) {
             continue;
         }
-        if graphics::is_graphic_source(&layer.source) {
-            let mut graphic = graphics::render_graphic_layer(layer, scale, photo_palette)?;
-            graphic = match layer.rotation {
-                90 => imageops::rotate90(&graphic),
-                -90 => imageops::rotate270(&graphic),
-                _ => graphic,
-            };
-            let bounds = geometry
-                .regions
-                .get(layer.region.as_str())
-                .unwrap_or(&geometry.regions["canvas"]);
-            let x = ((bounds.x + bounds.width * layer.x) * scale - graphic.width() as f32 / 2.0)
-                .round() as i64;
-            let y = ((bounds.y + bounds.height * layer.y) * scale - graphic.height() as f32 / 2.0)
-                .round() as i64;
-            imageops::overlay(canvas, &graphic, x, y);
-            continue;
-        }
-        if layer.source == "signatureImage" {
-            let source = item
-                .overrides
-                .get("signatureImage")
-                .ok_or("未设置个人 PNG 签名")?;
-            draw_signature(canvas, layer, source, geometry, scale)?;
-            continue;
-        }
-        let Some(text) = resolve_text(layer, exif, &item.overrides) else {
-            continue;
-        };
-        if text.chars().count() > 2000 {
-            return Err(format!(
-                "文字图层“{}”超过 2000 个字符，请缩短显示值",
-                layer.name
-            ));
-        }
         let bounds = geometry
             .regions
             .get(layer.region.as_str())
             .unwrap_or(&geometry.regions["canvas"]);
-        let center_x = (bounds.x + bounds.width * layer.x) * scale;
-        let center_y = (bounds.y + bounds.height * layer.y) * scale;
-        let font = load_font(&layer.font_family, layer.font_weight, fonts)
-            .map_err(|error| format!("{}：{error}", layer.name))?;
-        let text_image = typography::render(
-            layer,
-            &text,
-            font,
-            (layer.font_size * scale).max(1.),
-            parse_color(&layer.color, 255),
-            fonts,
-        )
-        .map_err(|error| format!("文字图层“{}”：{error}", layer.name))?;
-        let text_image = match layer.rotation {
-            90 => imageops::rotate90(&text_image),
-            -90 => imageops::rotate270(&text_image),
-            _ => text_image,
+        let center = (
+            (bounds.x + bounds.width * layer.x) * scale,
+            (bounds.y + bounds.height * layer.y) * scale,
+        );
+        let image = if graphics::is_graphic_source(&layer.source) {
+            graphics::render_graphic_layer(layer, scale, photo_palette)?
+        } else if matches!(layer.source.as_str(), "signatureImage" | "brandMark") {
+            let source = marks::image_for_layer(layer, &item.overrides)?;
+            let tint = (layer.source == "brandMark")
+                .then(|| item.overrides.get(&format!("brandTint:{}", layer.id)))
+                .flatten();
+            marks::render(source, layer, scale, tint.map(String::as_str))?
+        } else {
+            let Some(text) = resolve_text(layer, exif, &item.overrides) else {
+                continue;
+            };
+            if text.chars().count() > 2000 {
+                return Err(format!(
+                    "文字图层“{}”超过 2000 个字符，请缩短显示值",
+                    layer.name
+                ));
+            }
+            let font = load_font(&layer.font_family, layer.font_weight, fonts)
+                .map_err(|error| format!("{}：{error}", layer.name))?;
+            typography::render(
+                layer,
+                &text,
+                font,
+                (layer.font_size * scale).max(1.),
+                parse_color(&layer.color, 255),
+                fonts,
+            )
+            .map_err(|error| format!("文字图层“{}”：{error}", layer.name))?
         };
-        let x = (center_x - text_image.width() as f32 / 2.0).round() as i64;
-        let y = (center_y - text_image.height() as f32 / 2.0).round() as i64;
-        imageops::overlay(canvas, &text_image, x, y);
+        let image = match layer.rotation {
+            90 => imageops::rotate90(&image),
+            -90 => imageops::rotate270(&image),
+            _ => image,
+        };
+        let x = (center.0 - image.width() as f32 / 2.).round() as i64;
+        let y = (center.1 - image.height() as f32 / 2.).round() as i64;
+        imageops::overlay(canvas, &image, x, y);
     }
     Ok(())
 }
@@ -1493,23 +1487,9 @@ fn decode_signature(source: &str) -> Result<RgbaImage, String> {
         .map_err(|_| "PNG 签名无法解码".into())
 }
 
-fn draw_signature(
-    canvas: &mut RgbaImage,
-    layer: &WatermarkLayer,
-    source: &str,
-    geometry: &Geometry,
-    scale: f32,
-) -> Result<(), String> {
-    let source = decode_signature(source)?;
-    let width = (layer.font_size * 10.0 * scale).round().max(1.0) as u32;
-    let height = (width as f64 * f64::from(source.height()) / f64::from(source.width()))
-        .round()
-        .max(1.0) as u32;
-    if width > 30000 || height > 30000 || u64::from(width) * u64::from(height) > MAX_TEXT_PIXELS {
-        return Err("图片签名过大，请减小签名宽度".into());
-    }
+fn sample_signature(source: &RgbaImage, width: u32, height: u32, opacity: f32) -> RgbaImage {
     // Interpolate premultiplied alpha so transparent signatures have no dark fringe.
-    let mut image = RgbaImage::from_fn(width, height, |x, y| {
+    RgbaImage::from_fn(width, height, |x, y| {
         let sx = ((f64::from(x) + 0.5) * f64::from(source.width()) / f64::from(width) - 0.5)
             .clamp(0.0, f64::from(source.width() - 1));
         let sy = ((f64::from(y) + 0.5) * f64::from(source.height()) / f64::from(height) - 0.5)
@@ -1541,28 +1521,11 @@ fn draw_signature(
             (channels[0] / channels[3]).round() as u8,
             (channels[1] / channels[3]).round() as u8,
             (channels[2] / channels[3]).round() as u8,
-            (channels[3] * f64::from(layer.opacity)).round() as u8,
+            (channels[3] * f64::from(opacity)).round() as u8,
         ])
-    });
-    image = match layer.rotation {
-        90 => imageops::rotate90(&image),
-        -90 => imageops::rotate270(&image),
-        _ => image,
-    };
-    let bounds = geometry
-        .regions
-        .get(layer.region.as_str())
-        .unwrap_or(&geometry.regions["canvas"]);
-    let x =
-        ((bounds.x + bounds.width * layer.x) * scale - image.width() as f32 / 2.0).round() as i64;
-    let y =
-        ((bounds.y + bounds.height * layer.y) * scale - image.height() as f32 / 2.0).round() as i64;
-    imageops::overlay(canvas, &image, x, y);
-    Ok(())
+    })
 }
 
-// Keep imageproc's glyph advances and kerning, but round only raster bounds
-// and final placement. Rounding every Han/Latin/number run expands captions.
 fn text_ink_middle(image: &RgbaImage) -> Option<f32> {
     // Strong ink avoids antialias fringes when centering. Small punctuation
     // may contain only faint pixels; those still belong in the final image.
@@ -3183,6 +3146,8 @@ mod tests {
             shape_options: None,
             palette_options: None,
             mark_options: None,
+            id: String::new(),
+            brand_options: None,
         });
         let mut text_canvas = RgbaImage::new(600, 400);
         let text_item = ExportItem {
@@ -3924,6 +3889,8 @@ mod tests {
             shape_options: None,
             palette_options: None,
             mark_options: None,
+            id: String::new(),
+            brand_options: None,
         }
     }
 
@@ -3955,6 +3922,38 @@ mod tests {
         let mut fonts = HashMap::new();
         let font = load_font("Outfit", 500, &mut fonts).unwrap();
         font_runs("Camera α7S II", font, "Outfit", 500, &mut fonts).unwrap();
+    }
+
+    #[test]
+    fn svg_and_local_marks_use_export_scale_and_independent_layers() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 1"><rect width="4" height="1" fill="#00ff00"/></svg>"##;
+        let source = format!("data:image/svg+xml;base64,{}", BASE64_STANDARD.encode(svg));
+        let mut mark = test_layer("brandMark");
+        mark.id = "device".into();
+        mark.opacity = 0.5;
+        let overrides = HashMap::from([
+            ("brandMark:device".into(), source.clone()),
+            (
+                "signatureImage".into(),
+                signature_data_url(&test_signature_image()),
+            ),
+        ]);
+        assert_eq!(marks::image_for_layer(&mark, &overrides).unwrap(), source);
+        let image = marks::render(&source, &mark, 4.0, Some("#123456")).unwrap();
+        assert_eq!(image.dimensions(), (480, 120));
+        assert_eq!(image.get_pixel(16, 16).0, [18, 52, 86, 128]);
+        mark.brand_options = Some(serde_json::from_str(r#"{"round":true,"width":8.0}"#).unwrap());
+        let image = marks::render(&source, &mark, 1.0, None).unwrap();
+        assert_eq!(image.dimensions(), (80, 80));
+        assert_eq!(image.get_pixel(0, 0)[3], 0);
+        let signature = test_layer("signatureImage");
+        assert_ne!(
+            marks::image_for_layer(&signature, &overrides).unwrap(),
+            source
+        );
+        let wide = marks::render(&source, &signature, 10., None).unwrap();
+        assert_eq!(wide.dimensions(), (2400, 600));
+        assert_eq!(wide.get_pixel(1300, 300).0, [0, 255, 0, 255]);
     }
 
     #[test]
@@ -6016,6 +6015,8 @@ mod tests {
             shape_options: None,
             palette_options: None,
             mark_options: None,
+            id: String::new(),
+            brand_options: None,
         });
         let item = ExportItem {
             source_revision: None,

@@ -18,7 +18,7 @@ export type ParameterOption = MetadataOption & { category: ParameterGroup; statu
 const categoryBySource = {
   custom: "personal", profileName: "personal", profileCopyright: "personal", signatureImage: "personal",
   shape: "graphic", paletteStrip: "graphic", vectorMark: "graphic",
-  camera: "equipment", make: "equipment", model: "equipment", lens: "equipment",
+  brandMark:"equipment", camera: "equipment", make: "equipment", model: "equipment", lens: "equipment",
   focalLength: "shooting", aperture: "shooting", shutter: "shooting", iso: "shooting", capturedAt: "shooting",
   capturedDate: "shooting", capturedTime: "shooting", exposureBias: "shooting", whiteBalance: "shooting",
   meteringMode: "shooting", exposureProgram: "shooting", focalLength35mm: "shooting",
@@ -26,15 +26,17 @@ const categoryBySource = {
 } satisfies Record<KnownMetadataKey | "custom" | GraphicLayerSource, ParameterGroup>;
 export function isExifField(key: string): key is MetadataKey {
   const group = categoryBySource[key as keyof typeof categoryBySource];
+  if (key === "brandMark") return false;
   return group === "equipment" || group === "shooting" || key === "artist" || key === "copyright" || key.startsWith("exif:");
 }
 
-const commonSources: LayerSource[] = ["custom", "profileName", "profileCopyright", "signatureImage", "shape", "paletteStrip", "vectorMark", "camera", "focalLength", "aperture", "shutter", "iso", "capturedDate"];
+const commonSources: LayerSource[] = ["custom", "profileName", "profileCopyright", "signatureImage", "brandMark", "shape", "paletteStrip", "vectorMark", "camera", "focalLength", "aperture", "shutter", "iso", "capturedDate"];
 const aliases: Partial<Record<KnownMetadataKey | "custom" | GraphicLayerSource, string>> = {
   custom: "文字 文案 text custom",
   profileName: "个人署名 摄影师 姓名 名字 作者 photographer name author",
   profileCopyright: "个人署名 版权 著作权 copyright",
-  signatureImage: "个人署名 图片签名 图标 标志 徽标 logo png signature image",
+  brandMark: "自定义标识 品牌 设备 logo PNG SVG 自动匹配 工作室 头像",
+  signatureImage: "个人署名 图片签名 图标 标志 徽标 logo png svg signature image",
   shape: "装饰 线条 分隔线 竖线 横线 色块 矩形 细框 边框 line divider rect frame shape",
   paletteStrip: "色卡 电影色卡 配色 主色 色带 调色盘 palette color strip film swatch",
   vectorMark: "徽标 图标 矢量 标志 光圈 胶片 取景框 印章 mark badge icon vector svg",
@@ -57,7 +59,7 @@ export function parameterOptions(photo?: PhotoAsset): ParameterOption[] {
       status: graphic ? "图形" : custom ? "手动" : personal ? (value ? "已设置" : "未设置") : status,
       preview: graphic
         ? (option.source === "shape" ? "分割线、色块或细线框" : option.source === "paletteStrip" ? "自动提取当前照片主色条" : "光圈 / 胶片 / 取景框等矢量标志")
-        : custom ? "添加自己的文字" : value || (personal ? option.source === "signatureImage" ? "先导入 PNG 签名" : "先在个人署名中设置" : "添加后可手动补充"),
+        : custom ? "添加自己的文字" : value || (personal ? option.source === "signatureImage" ? "先导入图片签名" : "先在个人署名中设置" : "添加后可手动补充"),
     };
   });
 }

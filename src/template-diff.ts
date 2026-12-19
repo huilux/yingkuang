@@ -28,6 +28,7 @@ const layerFields = [
   ["color", "颜色"], ["opacity", "不透明度"], ["rotation", "旋转"],
   ["visible", "显示"],
   ["textOptions", "智能文字设置"],
+  ["brandOptions", "品牌标识设置"],
   ["shapeOptions", "几何形状设置"],
   ["paletteOptions", "电影色卡设置"],
   ["markOptions", "矢量徽标设置"],

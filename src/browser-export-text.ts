@@ -1,3 +1,4 @@
+import { isBrandImage } from "./brand-marks";
 import { resolveLayerContent } from "./editor-model";
 import { isVisible } from "./canvas-camera";
 import { isNonTextSource } from "./layer-graphics";
@@ -18,6 +19,7 @@ export function freezeExportText(
     )
       return layer;
     const content = resolveLayerContent(layer, photo);
+    if (isBrandImage(layer.source, content.text)) return layer;
     if (content.issues.length) throw new Error(`${layer.name}：${content.issues.join("；")}`);
     const layout = layoutWatermarkText(layer, content.text);
     if (layout.overflowMessage) throw new Error(`${layer.name}：${layout.overflowMessage}`);
@@ -28,6 +30,7 @@ export function freezeExportText(
       fontSize: layout.fontSize,
     };
     delete result.textOptions;
+    delete result.brandOptions;
     return result;
   });
   return { ...document, layers };

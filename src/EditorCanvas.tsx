@@ -15,7 +15,8 @@ import { bitmapCrop } from "./photo-crop";
 import { rotatedPhotoBitmap } from "./photo-transform";
 import { arrangeSelection, moveSelection, unionBounds, type AlignReference, type ArrangeAction, type LayerPatch, type MeasuredLayer } from "./selection-model";
 import { selectGroupedLayer, selectionLocked } from "./layer-groups";
-import { loadSignatureImage } from "./signature-image";
+import { markTint, isBrandImage } from "./brand-marks";
+import { loadMarkPreview } from "./signature-image";
 import { signatureDimensions } from "./personal-profile";
 import type { EditorDocument, PhotoAsset, WatermarkLayer, Rect as SceneRect, RegionId } from "./types";
 
@@ -483,7 +484,7 @@ export const EditorCanvas = memo(forwardRef<EditorCanvasHandle, EditorCanvasProp
       </Layer>
       <Layer listening={!readOnly}>
         <Group ref={objectsRef} name="objects-world" clipX={0} clipY={0} clipWidth={geometry.width} clipHeight={geometry.height}>
-          {visibleLayers.map(layer => <Watermark key={layer.id} layer={layer} text={resolveLayerText(layer, photo)}
+          {visibleLayers.map(layer => <Watermark key={layer.id} layer={layer} tint={markTint(layer,design.frame)} text={resolveLayerText(layer, photo)}
             position={layerPosition(layer, geometry)} paletteColors={photoPaletteColors} fontRevision={fontRevision} readOnly={readOnly}
             onSelect={extend => select(layer.id, extend)}
             onEdit={() => { if (!layer.locked) onEditContent?.(layer.id); }}
@@ -543,19 +544,19 @@ function DelayedStatus({ text }: { text: string }) {
   return visible ? text : null;
 }
 
-function Watermark({ layer, text, position, paletteColors, fontRevision, readOnly, onSelect, onEdit, onDragStart, onDragMove, onDragEnd }: {
-  layer: WatermarkLayer; text: string; position: Point; paletteColors: readonly string[]; fontRevision: number; readOnly: boolean; onSelect: (extend: boolean) => void; onEdit: () => void;
+function Watermark({ layer, text,tint, position, paletteColors, fontRevision, readOnly, onSelect, onEdit, onDragStart, onDragMove, onDragEnd }: {
+  layer: WatermarkLayer; text: string; tint?:string; position: Point; paletteColors: readonly string[]; fontRevision: number; readOnly: boolean; onSelect: (extend: boolean) => void; onEdit: () => void;
   onDragStart: (node: Konva.Group) => void; onDragMove: (node: Konva.Group, event: MouseEvent | TouchEvent) => void; onDragEnd: (node: Konva.Group) => void;
 }) {
   const textRef = useRef<Konva.Text>(null);
   const groupRef = useRef<Konva.Group>(null);
   const hitRef = useRef<Konva.Rect>(null);
-  const [signature, setSignature] = useState<{source:string;image:HTMLImageElement} | null>(null);
+  const [signature, setSignature] = useState<{source:string;image:HTMLImageElement|HTMLCanvasElement} | null>(null);
   useEffect(() => {
     let alive=true;
-    if (layer.source === "signatureImage" && signatureDimensions(text)) void loadSignatureImage(text).then(image=>{if(alive)setSignature({source:text,image});}).catch(()=>{if(alive)setSignature(null);});
+    if ((layer.source === "signatureImage"||isBrandImage(layer.source,text)) && signatureDimensions(text)) void loadMarkPreview(text,tint,layer.brandOptions?.round).then(image=>{if(alive)setSignature({source:text,image});}).catch(()=>{if(alive)setSignature(null);});
     return ()=>{alive=false;};
-  },[layer.source,text]);
+  },[layer.source,text,tint,layer.brandOptions?.round]);
   const layout = useMemo(
     () => layoutWatermarkText(layer, text),
     [
@@ -571,11 +572,12 @@ function Watermark({ layer, text, position, paletteColors, fontRevision, readOnl
       layer.shapeOptions,
       layer.paletteOptions,
       layer.markOptions,
+      layer.brandOptions,
       fontRevision,
     ],
   );
   const drawText = useCallback((context: Konva.Context) => {
-    if (layer.source === "signatureImage") {
+    if (layer.source === "signatureImage"||isBrandImage(layer.source,text)) {
       if (signature?.source === text) context.drawImage(signature.image,0,0,layout.width,layout.height);
       return;
     }
@@ -605,6 +607,7 @@ function Watermark({ layer, text, position, paletteColors, fontRevision, readOnl
     layer.shapeOptions,
     layer.paletteOptions,
     layer.markOptions,
+    layer.brandOptions,
     fontRevision,
   ]);
   return <Group ref={groupRef} id={layer.id} name="watermark-layer" {...position} rotation={layer.rotation} draggable={!readOnly && !layer.locked} listening={!readOnly} dragDistance={4}
@@ -616,7 +619,7 @@ function Watermark({ layer, text, position, paletteColors, fontRevision, readOnl
     onDragMove={event => onDragMove(event.target as Konva.Group, event.evt as MouseEvent | TouchEvent)}
     onDragEnd={event => onDragEnd(event.target as Konva.Group)}>
     <Rect ref={hitRef} fill="rgba(0,0,0,0)" />
-    <Text key={fontRevision} ref={textRef} text={isNonTextSource(layer.source) ? "" : text} fontFamily={previewFontFamily(layer.fontFamily)} fontSize={layer.fontSize} fontStyle={String(layer.fontWeight)}
+    <Text key={fontRevision} ref={textRef} text={isNonTextSource(layer.source)||isBrandImage(layer.source,text) ? "" : text} fontFamily={previewFontFamily(layer.fontFamily)} fontSize={layer.fontSize} fontStyle={String(layer.fontWeight)}
       width={layout.width} height={layout.height} sceneFunc={drawText}
       fill={layer.color} opacity={layer.opacity} listening={false} />
   </Group>;

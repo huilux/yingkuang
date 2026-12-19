@@ -1,3 +1,4 @@
+import {BrandControls} from "./BrandMarks";
 import {motionFor} from "./workspace/motion";
 import { PhotoColorPicker } from "./PhotoColorPicker";
 import { ColorControl } from "./ColorControl";
@@ -38,7 +39,7 @@ type Props = {
   draft: boolean;
   focusRequest: number;
   onCancelDraft: () => void;
-  onOpenProfile: () => void;
+  onOpenProfile: (marks?:boolean) => void;
   onGroup: () => void;
   onUngroup: () => void;
   onEditGroup: () => void;
@@ -91,7 +92,7 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
   const reference = single ? singleReference : multipleReference;
   const setReference = single ? setSingleReference : setMultipleReference;
   const allImages = layers.length > 0 && layers.every(layer=>layer.source === "signatureImage");
-  const allNonText = layers.length > 0 && layers.every(layer=>isNonTextSource(layer.source));
+  const allNonText = layers.length > 0 && layers.every(layer=>isNonTextSource(layer.source)||layer.source==="brandMark"&&layer.brandOptions?.mode==="image");
   const textLayers = layers.filter(layer=>!isNonTextSource(layer.source));
   const styleLayer = textLayers[0] ?? first;
   const group = selectedGroup(design, selectedIds);
@@ -183,9 +184,9 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
       {(editingGroupId || locked) && <p className="selection-note" role="status">{editingGroupId ? "正在组内编辑，点击成员可单独修改。" : ""}{locked ? "所选元素已锁定，请先解锁后编辑。" : ""}</p>}
       <fieldset className="layer-edit-fields" disabled={locked}>
         <div className="inspector-property-page" id={`${propertyId}-common`} role="tabpanel" aria-labelledby={`${propertyId}-common-tab`} hidden={propertyTab !== "common"} tabIndex={0}>
-          {single && !isGraphicSource(first.source) && (isProfileSource(first.source) ? <div className="field profile-source-field">
-            <span>{first.source === "signatureImage" ? "引用本机当前 PNG 签名" : (resolveLayerText(first, photo) || `未设置${first.name}`)}</span>
-            <button className="button secondary" type="button" onClick={onOpenProfile}>管理个人署名</button>
+          {single && !isGraphicSource(first.source) && (first.source==="brandMark"?<BrandControls layer={first} photo={photo} onManage={()=>onOpenProfile(true)} onChange={patch} onStart={onStart} onEnd={onEnd}/>:isProfileSource(first.source) ? <div className="field profile-source-field">
+            <span>{first.source === "signatureImage" ? "引用本机当前图片签名" : (resolveLayerText(first, photo) || `未设置${first.name}`)}</span>
+            <button className="button secondary" type="button" onClick={()=>onOpenProfile()}>管理个人署名</button>
           </div> : first.source === "custom" ? <TextContentEditor key={`content-${first.id}`} layer={first} photo={photo} onChange={patch} onCancel={draft ? onCancelDraft : undefined} /> : <div className="field metadata-value-field">
             <label><span title={selectedSource ? `来源：${selectedSource.sourceLabel}` : undefined}>当前照片显示值</span><input className="text-input" aria-label="当前照片显示值" maxLength={2000} value={photo.overrides?.[first.source] ?? metadataValue(photo, first.source) ?? ""} placeholder="未读取到，可手动补充" onChange={event => onOverride(first.source, event.currentTarget.value)} /></label>
             {photo.overrides?.[first.source] !== undefined && <button className="restore-field" type="button" onClick={() => onOverride(first.source)}>恢复原值</button>}
@@ -284,7 +285,7 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
               <Segmented label="多行对齐" value={mixed("textAlign") ? "" : (styleLayer.textAlign ?? "left")} options={[{ value: "left", label: "左对齐" }, { value: "center", label: "居中" }, { value: "right", label: "右对齐" }]} onChange={textAlign => patch({ textAlign: textAlign === "left" ? undefined : textAlign as TextAlign })} />
             </details>
           )}
-          {single && !isNonTextSource(first.source) && <TextOptionsControls key={first.id} layer={first} photo={photo} onStart={onStart} onEnd={onEnd} onChange={(textOptions, record) => patch({ textOptions }, record)} />}
+          {single && first.source!=="brandMark" && !allNonText && !isNonTextSource(first.source) && <TextOptionsControls key={first.id} layer={first} photo={photo} onStart={onStart} onEnd={onEnd} onChange={(textOptions, record) => patch({ textOptions }, record)} />}
         </div>
         <div className="inspector-property-page" id={`${propertyId}-layout`} role="tabpanel" aria-labelledby={`${propertyId}-layout-tab`} hidden={propertyTab !== "layout"} tabIndex={0}>
           <label className="field alignment-target-field"><span>放置区域</span><SelectControl aria-label="放置区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>

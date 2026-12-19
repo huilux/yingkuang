@@ -11,9 +11,14 @@ export function overrideFields(layer: WatermarkLayer) {
   function collect(key: string, format?: string) {
     if (isExifField(key) || key === "fileName" || key === "dimensions") fields.add(key);
     if (key === "make" && format === "brand") fields.add("model");
+    if (key === "model" && format === "short") fields.add("make");
     return undefined;
   }
-  if (layer.source === "custom" && layer.textOptions?.variables) {
+  if (layer.source==="brandMark") {
+    const field=layer.brandOptions?.field??"make";
+    if(field==="make"){fields.add("make");fields.add("model");}
+    if(field==="lens") fields.add("exif:LensMake");
+  } else if (layer.source === "custom" && layer.textOptions?.variables) {
     expandTextPattern(layer.customValue, collect);
   } else {
     collect(layer.source);

@@ -461,6 +461,8 @@ fn render_page(
                 shape_options: None,
                 palette_options: None,
                 mark_options: None,
+                id: String::new(),
+                brand_options: None,
             };
             let caption_item = ExportItem {
                 source_revision: None,

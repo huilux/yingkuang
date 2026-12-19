@@ -221,7 +221,7 @@ export function sanitizeTemplateForShare(template: TemplateRecord): TemplateReco
     ...cloneDocument(doc),
     layers: doc.layers.map((layer) => ({
       ...structuredClone(layer),
-      ...(isProfileSource(layer.source) ? { customValue: "" } : {}),
+      ...(layer.source==="brandMark" || isProfileSource(layer.source) ? { customValue: "" } : {}),
     })),
   });
   const sanitized: TemplateRecord = {

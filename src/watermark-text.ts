@@ -9,7 +9,8 @@ import { graphicLayerDimensions, isGraphicSource } from "./layer-graphics";
 import type { WatermarkLayer } from "./types";
 import type { WatermarkTextLayout, WatermarkTextRun } from "./ink-paint.ts";
 export { paintWatermarkText, type WatermarkTextLayout, type WatermarkTextRun } from "./ink-paint.ts";
-import { signatureLayout } from "./personal-profile";
+import { isBrandImage, markSize } from "./brand-marks";
+import { signatureDimensions, signatureLayout } from "./personal-profile";
 
 let context: CanvasRenderingContext2D | null;
 let probe: HTMLCanvasElement | undefined;
@@ -96,6 +97,7 @@ export function layoutWatermarkText(
         | "shapeOptions"
         | "paletteOptions"
         | "markOptions"
+        | "brandOptions"
       >
     >,
   original: string,
@@ -104,7 +106,7 @@ export function layoutWatermarkText(
     const dims = graphicLayerDimensions(
       layer as Pick<
         WatermarkLayer,
-        "source" | "shapeOptions" | "paletteOptions" | "markOptions"
+        "source" | "shapeOptions" | "paletteOptions" | "markOptions" | "brandOptions"
       >,
     );
     return {
@@ -119,6 +121,17 @@ export function layoutWatermarkText(
   let text = original.replace(/\r\n?/g, "\n");
   if (!text.trim())
     return { width: 0, height: 0, runs: [], text: "", fontSize: layer.fontSize, overflow: false };
+  if (isBrandImage(layer.source, text)) {
+    const size = signatureDimensions(text);
+    if (!size) throw Error("标识图片无效");
+    return {
+      ...markSize(layer.brandOptions, size),
+      runs: [],
+      text,
+      fontSize: layer.fontSize,
+      overflow: false,
+    };
+  }
   if (layer.source === "signatureImage")
     return { ...signatureLayout(layer.fontSize, text), text, fontSize: layer.fontSize, overflow: false };
   // Prefer a single supported glyph for a decomposed accent. This only

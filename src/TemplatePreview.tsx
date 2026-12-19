@@ -21,7 +21,8 @@ import { rasterize } from "./use-preview-backdrop";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 import { resolveBrowserLayout } from "./browser-layout";
 import { layoutWatermarkText, paintWatermarkText } from "./watermark-text";
-import { loadSignatureImage } from "./signature-image";
+import { isBrandImage, markTint } from "./brand-marks";
+import { loadMarkPreview } from "./signature-image";
 import { signatureDimensions } from "./personal-profile";
 
 export const templatePreviewRetryEvent = "yingkuang-template-preview-retry";
@@ -278,8 +279,8 @@ export async function documentPreviewImage(
     context.rotate((layer.rotation * Math.PI) / 180);
     const layout = layoutWatermarkText(layer, label);
     const signature =
-      layer.source === "signatureImage" && signatureDimensions(label)
-        ? await loadSignatureImage(label)
+      (layer.source === "signatureImage"||isBrandImage(layer.source,label)) && signatureDimensions(label)
+        ? await loadMarkPreview(label,markTint(layer,document.frame),layer.brandOptions?.round)
         : null;
     if (signal.aborted) {
       context.restore();

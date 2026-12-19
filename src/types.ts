@@ -1,3 +1,4 @@
+import type { BrandAsset, BrandOptions } from "./brand-marks";
 export type FrameType = "blur" | "solid";
 
 export type KnownMetadataKey =
@@ -24,7 +25,8 @@ export type KnownMetadataKey =
   /** Local profile fields, never read from or written to the original EXIF. */
   | "profileName"
   | "profileCopyright"
-  | "signatureImage";
+  | "signatureImage"
+  | "brandMark";
 
 export type MetadataKey = KnownMetadataKey | `exif:${string}`;
 export type PhotoMetadata = Partial<Record<MetadataKey, string>>;
@@ -40,7 +42,7 @@ export interface PhotoAsset {
   megapixels: number;
   thumbnailDataUrl: string;
   metadata: PhotoMetadata;
-  profile?: { name: string; copyright: string; signatureDataUrl?: string };
+  profile?: { name: string; copyright: string; signatureDataUrl?: string; marks?: BrandAsset[] };
   overrides?: Partial<Record<MetadataKey, string>>;
   /** Normalized coordinates after EXIF orientation, rotation and automatic edge trimming. */
   crop?: PhotoCrop;
@@ -143,6 +145,7 @@ export interface WatermarkLayer {
   paletteOptions?: PaletteOptions;
   /** Preset or custom declarative vector primitives for source === "vectorMark". */
   markOptions?: MarkOptions;
+  brandOptions?: BrandOptions;
   id: string;
   /** Selection membership only; layout rules continue to determine geometry. */
   groupId?: string;

@@ -1,3 +1,4 @@
+import { validBrandOptions } from "./brand-marks.ts";
 import { isValidTextOptions } from "./text-options.ts";
 import {
   isNonTextSource,
@@ -32,7 +33,7 @@ const knownLayerSources = new Set([
   "camera", "make", "model", "lens", "focalLength", "aperture", "shutter", "iso",
   "capturedAt", "capturedDate", "capturedTime", "exposureBias", "whiteBalance",
   "meteringMode", "exposureProgram", "focalLength35mm", "artist", "copyright",
-  "fileName", "dimensions", "custom", "profileName", "profileCopyright", "signatureImage",
+  "fileName", "dimensions", "custom", "profileName", "profileCopyright", "signatureImage", "brandMark",
   "shape", "paletteStrip", "vectorMark",
 ]);
 const validLayerSource = (value: unknown): value is string => typeof value === "string" &&
@@ -104,6 +105,8 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
     (layer.shapeOptions === undefined || (layer.source === "shape" && isValidShapeOptions(layer.shapeOptions))) &&
     (layer.paletteOptions === undefined || (layer.source === "paletteStrip" && isValidPaletteOptions(layer.paletteOptions))) &&
     (layer.markOptions === undefined || (layer.source === "vectorMark" && isValidMarkOptions(layer.markOptions))) &&
+    (layer.brandOptions === undefined || (layer.source==="brandMark" && validBrandOptions(layer.brandOptions))) &&
+    (layer.source !== "brandMark" || layer.customValue === "") &&
     text(layer.customValue, 2000) &&
     ["canvas", "top", "bottom", "left", "right"].includes(layer.region as string) &&
     [layer.x, layer.y].every(value => finite(value) && Number.isFinite(Math.fround(value))) &&

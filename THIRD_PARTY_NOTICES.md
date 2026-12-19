@@ -45,3 +45,5 @@
 映框使用 Inter 的默认光学字号 14 生成 Yingkuang Inter Text，保留字重轴、原作者署名和 SIL OFL 1.1 许可。界面和旧模板继续使用 Inter 作为选择名称。[生成脚本](scripts/prepare-inter.py)及[字体来源与摘要](public/fonts/sources.json)可用于复核。
 
 映框将两款 Noto 中文字体分别精简为 Yingkuang Sans SC 和 Yingkuang Serif SC，限制字重轴、裁减字符和排版表，保留上游版权及许可信息。精简版继续使用 SIL OFL 1.1。界面以来源字体名和「精简」标注，详见[生成脚本](scripts/subset-chinese-fonts.py)和[重建说明](public/fonts/README.md#rebuilding-the-subsets)。
+
+本机 SVG 图像由 resvg 及其依赖渲染，对应版本见 Rust 锁文件，许可证纳入现有依赖收集流程。用户导入的标识和签名由用户自行管理，仓库不提供品牌图形包。

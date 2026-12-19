@@ -314,6 +314,7 @@ pub(crate) fn validate_template_entry(
                 "profileName",
                 "profileCopyright",
                 "signatureImage",
+                "brandMark",
                 "shape",
                 "paletteStrip",
                 "vectorMark",
@@ -330,6 +331,7 @@ pub(crate) fn validate_template_entry(
                 || !layer_ids.insert(layer["id"].as_str().unwrap())
                 || !short_text(&layer["name"], 120)
                 || (!known.contains(&source) && !exif)
+                || (source == "brandMark" && layer["customValue"].as_str() != Some(""))
                 || layer["textOptions"].get("maxHeight").is_some_and(|v| {
                     v.as_f64()
                         .is_none_or(|height| !(0.0..=200.0).contains(&height))
@@ -340,6 +342,35 @@ pub(crate) fn validate_template_entry(
                 || !layer["visible"].is_boolean()
             {
                 return Err("模板图层字段无效".into());
+            }
+            if let Some(options) = layer.get("brandOptions") {
+                let fields = options.as_object().ok_or("标识设置无效")?;
+                if source != "brandMark"
+                    || !fields.iter().all(|(key, value)| match key.as_str() {
+                        "field" => {
+                            matches!(value.as_str(), Some("make" | "lens" | "avatar" | "studio"))
+                        }
+                        "ink" => matches!(
+                            value.as_str(),
+                            Some("original" | "auto" | "text" | "custom")
+                        ),
+                        "variant" => matches!(
+                            value.as_str(),
+                            Some("standard" | "black" | "white" | "color" | "auto")
+                        ),
+                        "mode" => matches!(value.as_str(), Some("prefer" | "image" | "text")),
+                        "round" => value.is_boolean(),
+                        "width" | "maxHeight" => value.is_number(),
+                        "tint" => value.as_str().is_some_and(|c| {
+                            c.len() == 7
+                                && c.starts_with('#')
+                                && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                        }),
+                        _ => false,
+                    })
+                {
+                    return Err("模板标识设置无效或包含本机资源".into());
+                }
             }
             let non_text = matches!(
                 source,

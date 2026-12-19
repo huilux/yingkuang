@@ -51,7 +51,7 @@
   animation:show-tools var(--popup-time) var(--motion-in);
 }
 .app-shell .modal-backdrop > :has(.select-menu),
-.app-shell .workbench :is(#panel-frame,.template-section,.selected-layer-panel,.inspector-property-page):has(.select-menu,.layer-add-menu) {
+.app-shell .workbench :is(#panel-frame,.template-section,.selected-layer-panel,.inspector-property-page,.watermark-layers):has(.select-menu,.layer-add-menu) {
   /* Preserve the timeline so closing a menu doesn't replay its parent. */
   animation-duration:0s;
 }
@@ -106,7 +106,7 @@
 .app-shell :is(.inspector-property-page,.contact-settings-page):not([hidden]) {
   animation:lift-tools var(--surface-time) var(--motion-in);
 }
-.app-shell .contact-settings-page:has(.select-menu),.app-shell .watermark-layers:has(.layer-add-menu) { animation-duration:0s; }
+.app-shell .contact-settings-page:has(.select-menu) { animation-duration:0s; }
 .app-shell .selected-layer-panel > .selected-layer-header + .group-controls,
 .app-shell :is(.filmstrip-notice,.import-progress,.contact-preview-message,.field-message,.loading-message) {
   animation:show-tools var(--popup-time) var(--motion-in);

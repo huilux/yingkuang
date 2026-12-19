@@ -30,16 +30,19 @@
   try{
     const {default:App}=await import(`/src/App.tsx?parameter-categories=${Date.now()}`);root.render(React.createElement(App));
     await t.waitFor(()=>host.querySelectorAll('.photo-row').length===2&&host.querySelector('.design-canvas'),'Category editor missing');
+    // Keep panel entrance in flight when the fixed-position picker opens.
+    // Its position must be relative to the viewport even during a fast click.
+    const shell=host.querySelector('.app-shell');
+    shell.style.setProperty('--surface-time','3s');
     host.querySelector('#tab-watermark').click();await t.frame();
     host.querySelector('[aria-label="选择图层 原有文字"]').click();await t.frame();
     const before=session(),original=JSON.stringify(before.documentsByPath);
-    const shell=host.querySelector('.app-shell');
     for(const [value,scale] of [['dark',1],['light',1.15],['dark',1.3]]){
       document.documentElement.dataset.theme=value;
       shell.style.setProperty('--ui-text-scale',scale);
       const field=await open();await t.frame();
       const menu=picker().getBoundingClientRect(),list=picker().querySelector('.layer-add-options').getBoundingClientRect();
-      t.assert(menu.bottom<=innerHeight&&menu.right<=innerWidth&&picker().scrollWidth<=picker().clientWidth+1,'Category picker exceeds the desktop window');
+      t.assert(menu.left>=0&&menu.top>=0&&menu.bottom<=innerHeight&&menu.right<=innerWidth&&picker().scrollWidth<=picker().clientWidth+1,'Category picker exceeds the desktop window');
       const nav=picker().querySelector('.parameter-categories').getBoundingClientRect();
       t.assert(nav.right<=list.left+1 && nav.top>=menu.top,'Category navigation overlaps the options');
       t.assert(option('capturedDate').getBoundingClientRect().bottom<=list.bottom+1,'Last common option is hidden behind the footer');
@@ -51,6 +54,7 @@
       }
       await key(field,'Escape');
     }
+    shell.style.removeProperty('--surface-time');
     shell.style.setProperty('--ui-text-scale',1);
     const input=await open();
     // Two thumbnails can share length, header and suffix while their pixels differ.
@@ -71,7 +75,7 @@
     t.assert(document.activeElement===option('camera'),'Category ArrowDown did not reach its options');
     await key(option('camera'),'Delete');await key(option('camera'),'ArrowRight');
     t.assert(JSON.stringify(session().documentsByPath)===original,'Picker keyboard shortcuts changed the canvas behind the popup');
-    input.focus();t.change(input,'logo');await t.frame();t.assert(option('signatureImage')&&picker().querySelectorAll('[data-parameter-source]').length===1,'Search is still confined to the selected category');
+    input.focus();t.change(input,'logo');await t.frame();t.assert(option('signatureImage')&&option('brandMark')&&picker().querySelectorAll('[data-parameter-source]').length===2,'Search is still confined to the selected category');
     t.assert(option('signatureImage').getBoundingClientRect().height<=100,'One search result stretched to fill the popup');
     const trigger=button('添加水印');
     trigger.focus();await key(trigger,'ArrowDown');

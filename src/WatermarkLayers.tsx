@@ -157,7 +157,8 @@ export function WatermarkLayers({
               item.region !== "canvas" && !design?.regions[item.region].enabled
                 ? "区域已关闭"
                 : item.source === "signatureImage"
-                  ? "PNG 签名"
+                  ? "图片签名"
+                  : item.source === "brandMark" ? "本机标识库"
                   : item.source === "shape"
                     ? (() => {
                         const s = effectiveShapeOptions(item);
