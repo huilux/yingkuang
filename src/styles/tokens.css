@@ -104,6 +104,9 @@
   line-height: 1.5;
   user-select: none; -webkit-user-select: none;
 }
+/* WebKit inherits numeral features on mounted canvases. Match the detached
+   measuring context and the native renderer for proportional camera labels. */
+.app-shell canvas { font-variant-numeric: normal; font-optical-sizing: none; }
 :where(input, textarea, [contenteditable], [role="alert"], .relink-path) { user-select: text; -webkit-user-select: text; }
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }

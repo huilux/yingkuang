@@ -1,11 +1,13 @@
 mod contact_sheet;
 mod graphics;
+mod typography;
+mod variable_kerning;
 use crate::{
     ExifSnapshot, apply_orientation,
     original::{self, Original},
     read_exif,
 };
-use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+use ab_glyph::{Font, FontArc, PxScale};
 use base64::prelude::*;
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Pixel, Rgba, RgbaImage,
@@ -15,6 +17,7 @@ use image::{
     },
     imageops::{self, FilterType},
 };
+#[cfg(test)]
 use imageproc::drawing::draw_text_mut;
 use lcms2::{Intent, PixelFormat, Profile, Transform};
 use little_exif::{exif_tag::ExifTag, ifd::ExifTagGroup, metadata::Metadata};
@@ -794,7 +797,7 @@ fn check_layer_sources(
             {
                 return Err("文字最多支持 40 行".into());
             }
-            font_runs(&text, font, layer.font_weight, fonts)
+            font_runs(&text, font, &layer.font_family, layer.font_weight, fonts)
                 .map_err(|error| format!("{}：{error}", layer.name))?;
         }
     }
@@ -1334,13 +1337,18 @@ fn text_kind(character: char) -> Option<u8> {
 fn font_runs(
     text: &str,
     primary: FontArc,
+    family: &str,
     weight: u16,
     cache: &mut HashMap<String, FontArc>,
 ) -> Result<FontRuns, String> {
     let mut faces = vec![primary];
     // Match the preview's offline fallback order. Load fallback faces only
     // when required, retaining the cached native font parsing across a batch.
-    for family in ["Long Cang", "Space Mono"] {
+    let first = crate::fonts::primary_family(family);
+    for family in [crate::fonts::chinese_fallback(first), "Space Mono", "Inter"] {
+        if first == family {
+            continue;
+        }
         if text
             .chars()
             .all(|c| c.is_ascii_whitespace() || faces.iter().any(|f| f.glyph_id(c).0 != 0))
@@ -1440,192 +1448,15 @@ fn draw_layers_with_palette(
         let center_y = (bounds.y + bounds.height * layer.y) * scale;
         let font = load_font(&layer.font_family, layer.font_weight, fonts)
             .map_err(|error| format!("{}：{error}", layer.name))?;
-        let base_px = (layer.font_size * scale).max(1.0);
-        let font_scale = css_font_scale(&font, base_px);
-        let tracking_ratio = layer.letter_spacing.unwrap_or(0.0);
-        let has_tracking = tracking_ratio.abs() >= 1e-6;
-        let tracking_px = tracking_ratio * base_px;
-        let line_step = base_px * layer.line_height.unwrap_or(1.0);
-        let text_align = layer.text_align.as_deref().unwrap_or("left");
-
-        let text = text.replace("\r\n", "\n").replace('\r', "\n");
-        let lines: Vec<_> = text.split('\n').collect();
-        if lines.len() > 40 {
-            return Err(format!("文字图层“{}”最多支持 40 行", layer.name));
-        }
-        let mut line_runs = Vec::new();
-        let mut maximum_width = 0.0_f32;
-        for line in lines {
-            let (faces, runs) = font_runs(line, font.clone(), layer.font_weight, fonts)
-                .map_err(|error| format!("{}：{error}", layer.name))?;
-            let line_width: f32;
-            let sizes: Vec<_> = if !has_tracking {
-                let s: Vec<_> = runs
-                    .iter()
-                    .map(|(text, index)| {
-                        let face = &faces[*index];
-                        let run_scale = css_font_scale(face, base_px);
-                        (run_scale, text_advance(face, run_scale, text))
-                    })
-                    .collect();
-                line_width = s.iter().map(|(_, width)| *width).sum();
-                s
-            } else {
-                let total_chars: usize = runs.iter().map(|(t, _)| t.chars().count()).sum();
-                let mut seen_chars = 0usize;
-                let mut lw = 0.0_f32;
-                let s: Vec<_> = runs
-                    .iter()
-                    .map(|(text, index)| {
-                        let face = &faces[*index];
-                        let run_scale = css_font_scale(face, base_px);
-                        let mut run_w = 0.0_f32;
-                        for ch in text.chars() {
-                            let mut buf = [0u8; 4];
-                            run_w += text_advance(face, run_scale, ch.encode_utf8(&mut buf));
-                            seen_chars += 1;
-                            if seen_chars < total_chars {
-                                run_w += tracking_px;
-                            }
-                        }
-                        lw += run_w;
-                        (run_scale, run_w.max(0.0))
-                    })
-                    .collect();
-                line_width = lw.max(0.0);
-                s
-            };
-            maximum_width = maximum_width.max(line_width);
-            line_runs.push((faces, runs, sizes, line_width));
-        }
-        let text_width = (maximum_width.ceil() as u32).saturating_add(1);
-        let text_height = (line_step * line_runs.len() as f32).ceil() as u32;
-        let padding = (font_scale.y * 0.35).ceil() as u32 + 4;
-        let width = text_width.checked_add(padding.saturating_mul(2));
-        let height = text_height.checked_add(padding.saturating_mul(2));
-        let (Some(width), Some(height)) = (width, height) else {
-            return Err(format!(
-                "文字图层“{}”过大，请缩小字号或缩短文字",
-                layer.name
-            ));
-        };
-        if width as u64 * height as u64 > MAX_TEXT_PIXELS {
-            return Err(format!(
-                "文字图层“{}”过大，请缩小字号或缩短文字",
-                layer.name
-            ));
-        }
-        let mut text_image = RgbaImage::new(width, height);
-        let color = parse_color(&layer.color, 255);
-        let opacity = layer.opacity.clamp(0.0, 1.0);
-        for (line_index, (faces, runs, sizes, line_width)) in line_runs.into_iter().enumerate() {
-            let align_shift = match text_align {
-                "center" => (maximum_width - line_width) * 0.5,
-                "right" => maximum_width - line_width,
-                _ => 0.0,
-            };
-            let mut cursor = padding as f32 + align_shift;
-            if !has_tracking {
-                for ((text, index), (run_scale, advance)) in runs.iter().zip(sizes) {
-                    let face = &faces[*index];
-                    let mut run_image = RgbaImage::new(
-                        advance.ceil() as u32 + 1 + padding * 2,
-                        base_px.ceil() as u32 + padding * 2,
-                    );
-                    draw_text_mut(
-                        &mut run_image,
-                        color,
-                        padding as i32,
-                        padding as i32,
-                        run_scale,
-                        face,
-                        text,
-                    );
-                    if let Some(middle) = text_ink_middle(&run_image) {
-                        let top = (padding as f32 + (line_index as f32 + 0.5) * line_step - middle)
-                            .round() as i64;
-                        if opacity < 1.0 {
-                            for pixel in run_image.pixels_mut() {
-                                pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
-                            }
-                        }
-                        imageops::overlay(
-                            &mut text_image,
-                            &run_image,
-                            cursor.round() as i64 - padding as i64,
-                            top,
-                        );
-                    }
-                    cursor += advance;
-                }
-            } else {
-                let total_chars: usize = runs.iter().map(|(t, _)| t.chars().count()).sum();
-                let mut seen_chars = 0usize;
-                let probe_height = base_px.ceil() as u32 + padding * 2;
-                for ((text, index), (run_scale, _)) in runs.iter().zip(sizes) {
-                    let face = &faces[*index];
-                    let full_advance = text_advance(face, run_scale, text);
-                    let probe_width = full_advance.ceil() as u32 + 1 + padding * 2;
-                    if probe_width > 30_000
-                        || probe_height > 30_000
-                        || u64::from(probe_width) * u64::from(probe_height) > MAX_TEXT_PIXELS
-                    {
-                        return Err(format!(
-                            "文字图层“{}”尺寸过大，请缩小字号或内容",
-                            layer.name
-                        ));
-                    }
-                    let mut probe_image = RgbaImage::new(probe_width, probe_height);
-                    draw_text_mut(
-                        &mut probe_image,
-                        color,
-                        padding as i32,
-                        padding as i32,
-                        run_scale,
-                        face,
-                        text,
-                    );
-                    let run_middle = text_ink_middle(&probe_image);
-                    for ch in text.chars() {
-                        let mut buf = [0u8; 4];
-                        let ch_str = ch.encode_utf8(&mut buf);
-                        let ch_advance = text_advance(face, run_scale, ch_str);
-                        if let Some(middle) = run_middle {
-                            let ch_width = ch_advance.ceil() as u32 + 1 + padding * 2;
-                            let mut ch_image = RgbaImage::new(ch_width, probe_height);
-                            draw_text_mut(
-                                &mut ch_image,
-                                color,
-                                padding as i32,
-                                padding as i32,
-                                run_scale,
-                                face,
-                                ch_str,
-                            );
-                            let top = (padding as f32 + (line_index as f32 + 0.5) * line_step
-                                - middle)
-                                .round() as i64;
-                            imageops::overlay(
-                                &mut text_image,
-                                &ch_image,
-                                cursor.round() as i64 - padding as i64,
-                                top,
-                            );
-                        }
-                        cursor += ch_advance;
-                        seen_chars += 1;
-                        if seen_chars < total_chars {
-                            cursor += tracking_px;
-                        }
-                    }
-                }
-            }
-        }
-        if has_tracking && opacity < 1.0 {
-            for pixel in text_image.pixels_mut() {
-                pixel[3] = (pixel[3] as f32 * opacity).round() as u8;
-            }
-        }
+        let text_image = typography::render(
+            layer,
+            &text,
+            font,
+            (layer.font_size * scale).max(1.),
+            parse_color(&layer.color, 255),
+            fonts,
+        )
+        .map_err(|error| format!("文字图层“{}”：{error}", layer.name))?;
         let text_image = match layer.rotation {
             90 => imageops::rotate90(&text_image),
             -90 => imageops::rotate270(&text_image),
@@ -1729,23 +1560,6 @@ fn draw_signature(
 
 // Keep imageproc's glyph advances and kerning, but round only raster bounds
 // and final placement. Rounding every Han/Latin/number run expands captions.
-fn text_advance(font: &FontArc, scale: PxScale, text: &str) -> f32 {
-    let scaled = font.as_scaled(scale);
-    let mut width = 0.0;
-    let mut previous = None;
-    for character in text.chars() {
-        let id = font.glyph_id(character);
-        width += scaled.h_advance(id);
-        if font.outline_glyph(id.with_scale(scale)).is_some() {
-            if let Some(previous) = previous {
-                width += scaled.kern(id, previous);
-            }
-            previous = Some(id);
-        }
-    }
-    width.max(0.0)
-}
-
 fn text_ink_middle(image: &RgbaImage) -> Option<f32> {
     // Strong ink avoids antialias fringes when centering. Small punctuation
     // may contain only faint pixels; those still belong in the final image.
@@ -3310,7 +3124,7 @@ mod tests {
             region: "canvas".to_owned(),
             x: 0.5,
             y: 0.5,
-            font_family: "LXGW WenKai TC, sans-serif".to_owned(),
+            font_family: "Noto Sans SC, sans-serif".to_owned(),
             font_size: 32.0,
             font_weight: 400,
             color: "#000000".to_owned(),
@@ -3367,13 +3181,23 @@ mod tests {
         }
 
         for (name, family, weight) in [
-            ("retired_sans", "DejaVu Sans, sans-serif", 400),
+            ("inter_chinese", "Inter, Noto Sans SC, sans-serif", 400),
             ("system_mono", "monospace", 400),
-            ("manrope_mixed", "Manrope, LXGW WenKai TC, sans-serif", 400),
-            ("manrope_bold", "Manrope, LXGW WenKai TC, sans-serif", 700),
+            (
+                "jetbrains_mixed",
+                "JetBrains Mono, Noto Sans SC, monospace",
+                400,
+            ),
+            ("inter_bold", "Inter, Noto Sans SC, sans-serif", 700),
             (
                 "serif_mixed",
-                "Cormorant Garamond, LXGW WenKai TC, serif",
+                "Cormorant Garamond, Noto Serif SC, serif",
+                600,
+            ),
+            ("song_mixed", "Noto Serif SC, serif", 500),
+            (
+                "condensed_mixed",
+                "Roboto Condensed, Noto Sans SC, sans-serif",
                 600,
             ),
         ] {
@@ -3392,30 +3216,47 @@ mod tests {
             .unwrap();
             canvas.save(root.join(format!("{name}.png"))).unwrap();
         }
-        for (name, family, rotation, opacity) in [
-            ("allura_signature", "Allura", 0, 1.0),
-            ("cinzel_signature", "Cinzel", 0, 1.0),
-            ("sacramento_signature", "Sacramento", 0, 1.0),
-            ("cormorant_signature", "Cormorant Garamond", 0, 1.0),
-            ("longcang_signature", "Long Cang", 0, 1.0),
-            ("spacemono_signature", "Space Mono", 0, 1.0),
-            ("allura_signature_rotated", "Allura", 90, 1.0),
-            ("allura_signature_rotated_back", "Allura", -90, 1.0),
-            ("allura_signature_translucent", "Allura", 0, 0.3),
-        ] {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Handwriting {
+            name: String,
+            family: String,
+            text: String,
+            size: f32,
+            weight: u16,
+            expected_size: Option<f32>,
+            rotation: Option<i32>,
+            opacity: Option<f32>,
+            canvas_width: Option<u32>,
+            line_height: Option<f32>,
+            text_align: Option<String>,
+            letter_spacing: Option<f32>,
+        }
+        let samples: Vec<Handwriting> =
+            serde_json::from_str(include_str!("../../scripts/fixtures/handwriting.json")).unwrap();
+        for sample in samples {
+            let name = sample.name;
             let mut item = text_item.clone();
             let layer = &mut item.document.layers[0];
-            layer.font_family = family.into();
-            layer.custom_value = "名字 ming 123".into();
-            layer.font_size = 48.0;
-            layer.rotation = rotation;
-            layer.opacity = opacity;
-            let mut canvas = RgbaImage::new(600, 400);
+            layer.font_family = sample.family;
+            layer.custom_value = sample.text;
+            layer.font_size = sample.expected_size.unwrap_or(sample.size);
+            layer.font_weight = sample.weight;
+            layer.rotation = sample.rotation.unwrap_or(0);
+            layer.opacity = sample.opacity.unwrap_or(1.0);
+            layer.letter_spacing = sample.letter_spacing;
+            layer.line_height = sample.line_height;
+            layer.text_align = sample.text_align;
+            let width = sample.canvas_width.unwrap_or(600);
+            let mut geometry = text_geometry.clone();
+            geometry.width = width as f32;
+            geometry.regions.get_mut("canvas").unwrap().width = width as f32;
+            let mut canvas = RgbaImage::new(width, 400);
             draw_layers(
                 &mut canvas,
                 &item,
                 &ExifSnapshot::default(),
-                &text_geometry,
+                &geometry,
                 1.0,
                 &mut HashMap::new(),
             )
@@ -3472,7 +3313,7 @@ mod tests {
         .unwrap();
         let mut item = text_item.clone();
         item.document.layers[0].font_family =
-            format!("{}, LXGW WenKai TC, sans-serif", custom.family);
+            format!("{}, Noto Sans SC, sans-serif", custom.family);
         let mut canvas = RgbaImage::new(600, 400);
         draw_layers(
             &mut canvas,
@@ -3836,7 +3677,7 @@ mod tests {
     fn offline_text_fallback_covers_chinese_and_symbols_and_rejects_missing_glyphs() {
         let mut cache = HashMap::new();
         let primary = load_font("Allura", 400, &mut cache).unwrap();
-        let (faces, runs) = font_runs("映框　® 50mm", primary, 400, &mut cache).unwrap();
+        let (faces, runs) = font_runs("映框　® 50mm", primary, "Allura", 400, &mut cache).unwrap();
         assert!(faces.len() > 1);
         for (text, index) in runs {
             for c in text.chars().filter(|c| !c.is_ascii_whitespace()) {
@@ -3845,10 +3686,48 @@ mod tests {
         }
         let primary = load_font("Long Cang", 400, &mut cache).unwrap();
         assert!(
-            font_runs("體", primary, 400, &mut cache)
+            font_runs("體", primary, "Long Cang", 400, &mut cache)
                 .unwrap_err()
                 .contains("请离线导入")
         );
+    }
+
+    #[test]
+    fn subset_glyphs_are_checked_before_saving_a_photo() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("photo.png");
+        RgbaImage::new(600, 400).save(&input).unwrap();
+        let mut document = test_document();
+        document.layers.push(test_layer("custom"));
+        let mut request = ExportRequest {
+            settings: test_settings(root.path()),
+            items: vec![ExportItem {
+                source_revision: None,
+                path: input.to_string_lossy().into_owned(),
+                document,
+                overrides: HashMap::new(),
+                contact_sheet: None,
+                output_suffix: None,
+                crop: None,
+            }],
+        };
+        for family in [
+            "Noto Serif SC",
+            "Noto Sans SC",
+            "Roboto Condensed",
+            "Instrument Serif",
+        ] {
+            let layer = &mut request.items[0].document.layers[0];
+            layer.font_family = family.into();
+            layer.custom_value = "摄影师 林祎 · 婺源 1/60s".into();
+            assert!(preflight_export_sync(&request).ready, "{family}");
+            request.items[0].document.layers[0].custom_value = "摄影师 龘".into();
+            let report = preflight_export_sync(&request);
+            assert!(
+                !report.ready && report.errors.iter().any(|s| s.contains('龘')),
+                "{family}"
+            );
+        }
     }
 
     #[test]
@@ -3891,10 +3770,7 @@ mod tests {
         let mut document = test_document();
         let mut layer = test_layer("custom");
         layer.custom_value = "映框 50mm".into();
-        layer.font_family = format!(
-            "YingkuangFont{}, LXGW WenKai TC, sans-serif",
-            "0".repeat(64)
-        );
+        layer.font_family = format!("YingkuangFont{}, Noto Sans SC, sans-serif", "0".repeat(64));
         document.layers.push(layer);
         let item = ExportItem {
             source_revision: None,
@@ -3918,6 +3794,28 @@ mod tests {
                 .contains("字体")
         );
         assert!(!root.path().join("photo-frame.jpg").exists());
+    }
+
+    #[test]
+    fn pasted_horizontal_whitespace_prints_like_spaces_at_every_tracking() {
+        for spacing in [0., 0.1] {
+            let mut layer = test_layer("custom");
+            layer.letter_spacing = Some(spacing);
+            layer.font_weight = 700;
+            let mut fonts = HashMap::new();
+            let mut render = |text| {
+                let font = load_font(&layer.font_family, 700, &mut fonts).unwrap();
+                typography::render(&layer, text, font, 64., Rgba([0, 0, 0, 255]), &mut fonts)
+                    .unwrap()
+            };
+            let expected = render("A B");
+            for value in ["A\tB", "A\u{b}B", "A\u{c}B"] {
+                assert!(
+                    render(value) == expected,
+                    "unexpected glyph for {value:?} at {spacing}"
+                );
+            }
+        }
     }
 
     fn test_document() -> EditorDocument {
@@ -4003,6 +3901,13 @@ mod tests {
             )
             .unwrap();
         format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes))
+    }
+
+    #[test]
+    fn device_font_covers_actual_model_text() {
+        let mut fonts = HashMap::new();
+        let font = load_font("Outfit", 500, &mut fonts).unwrap();
+        font_runs("Camera α7S II", font, "Outfit", 500, &mut fonts).unwrap();
     }
 
     #[test]

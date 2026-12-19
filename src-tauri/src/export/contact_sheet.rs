@@ -259,17 +259,8 @@ fn caption(
     let mut text = format!("{:03} {name}", index + 1);
     let font = load_font("Space Mono", 400, fonts)?;
     let measure = |text: &str, fonts: &mut HashMap<String, FontArc>| -> Result<f32, String> {
-        let (faces, runs) = font_runs(text, font.clone(), 400, fonts)?;
-        Ok(runs
-            .iter()
-            .map(|(text, index)| {
-                text_advance(
-                    &faces[*index],
-                    css_font_scale(&faces[*index], base_size),
-                    text,
-                )
-            })
-            .sum())
+        let runs = font_runs(text, font.clone(), "Space Mono", 400, fonts)?;
+        Ok(typography::shape_line(runs, base_size, 400, 0.0)?.width)
     };
     let mut measured = measure(&text, fonts)?;
     let mut size = base_size.min(base_size * width as f32 / measured.max(1.0));

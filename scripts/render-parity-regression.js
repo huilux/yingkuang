@@ -105,7 +105,11 @@
     { ...common, type: 'solid', radius: 12, shadow: 100 }, (x, y) => x >= 80 && x < 600 && y >= 444 && y < 540);
   const scaled = await compare('scaled_background', { width: 680, height: 580, photo: { x: 40, y: 40, width: 600, height: 400 } },
     { ...common, type: 'blur' }, (x, y) => x >= 80 && x < 600 && y >= 480 && y < 560);
-  async function textBounds(name, rotation, fontFamily = 'LXGW WenKai TC, sans-serif', fontWeight = 400, textValue = '映框　50mm f/2.8', fontSize = 32, canvasWidth = 600, threshold = 16, opacity = 1) {
+  async function textBounds({
+    name, rotation = 0, family: fontFamily = 'Noto Sans SC, sans-serif',
+    weight: fontWeight = 400, text: textValue = '映框　50mm f/2.8', size: fontSize = 32,
+    canvasWidth = 600, threshold = 16, opacity = 1, expectedSize, ...options
+  }) {
     const { ensureFontsLoaded, previewFontFamily } = fontLibrary;
     await ensureFontsLoaded([fontFamily]);
     await document.fonts.ready;
@@ -115,7 +119,9 @@
     const stage = new window.Konva.Stage({ container, width: canvasWidth, height: 400 });
     const layer = new window.Konva.Layer();
     const {layoutWatermarkText,paintWatermarkText}=await import('/src/watermark-text.ts');
-    const layout=layoutWatermarkText({fontFamily,fontSize,fontWeight},textValue);
+    const layout=layoutWatermarkText({fontFamily,fontSize,fontWeight,...options},textValue);
+    if (expectedSize && Math.abs(layout.fontSize-expectedSize) > 0.001)
+      throw Error(name+' applied a different font size from the native fixture');
     const node = new window.Konva.Text({ x: canvasWidth / 2, y: 200, text: textValue,
       fontFamily: previewFontFamily(fontFamily), fontSize, fontStyle: String(fontWeight), fill: '#000', rotation, opacity,
       width:layout.width,height:layout.height,sceneFunc:ctx=>paintWatermarkText(ctx,layout,'#000') });
@@ -185,23 +191,31 @@
     if (widthError > 4 || heightError > 4 || centerError > 3) throw Error(JSON.stringify({ ...result, widthError, heightError, centerError }));
     return result;
   }
-  const multiline=[];for(const rotation of [-90,0,90])multiline.push(await textBounds(`multiline_${rotation}`,rotation,'Space Mono',400,'Camera A\n名字 50mm\nISO100',32));
-  const text = await textBounds('text', 0);
-  const textRotated = await textBounds('text_rotated', 90);
-  const retiredSans = await textBounds('retired_sans', 0, 'DejaVu Sans, sans-serif');
-  const systemMono = await textBounds('system_mono', 0, 'monospace');
-  const manrope = await textBounds('manrope_mixed', 0, 'Manrope, LXGW WenKai TC, sans-serif');
-  const manropeBold = await textBounds('manrope_bold', 0, 'Manrope, LXGW WenKai TC, sans-serif', 700);
-  const serif = await textBounds('serif_mixed', 0, 'Cormorant Garamond, LXGW WenKai TC, serif', 600);
+  const multiline = [];
+  for (const rotation of [-90, 0, 90]) {
+    multiline.push(await textBounds({ name: `multiline_${rotation}`, rotation, family: 'Space Mono', text: 'Camera A\n名字 50mm\nISO100' }));
+  }
+  const text = await textBounds({ name: 'text' });
+  const textRotated = await textBounds({ name: 'text_rotated', rotation: 90 });
+  const interChinese = await textBounds({ name: 'inter_chinese', family: 'Inter, Noto Sans SC, sans-serif' });
+  const systemMono = await textBounds({ name: 'system_mono', family: 'monospace' });
+  const jetbrains = await textBounds({ name: 'jetbrains_mixed', family: 'JetBrains Mono, Noto Sans SC, monospace' });
+  const interBold = await textBounds({ name: 'inter_bold', family: 'Inter, Noto Sans SC, sans-serif', weight: 700 });
+  const serif = await textBounds({ name: 'serif_mixed', family: 'Cormorant Garamond, Noto Serif SC, serif', weight: 600 });
+  const song = await textBounds({ name: 'song_mixed', family: 'Noto Serif SC, serif', weight: 500 });
+  const condensed = await textBounds({ name: 'condensed_mixed', family: 'Roboto Condensed, Noto Sans SC, sans-serif', weight: 600 });
   const { importFont } = fontLibrary;
   const fontBytes = await (await fetch('/fonts/spacemono/SpaceMono-Regular.ttf')).arrayBuffer();
   const imported = await importFont(new File([fontBytes], 'SpaceMono.ttf'));
-  const importedText = await textBounds('imported_mixed', 0, imported.value);
+  const importedText = await textBounds({ name: 'imported_mixed', family: imported.value });
   const signatures=[];
-  for(const [name,family] of [['allura_signature','Allura'],['cinzel_signature','Cinzel'],['sacramento_signature','Sacramento'],['cormorant_signature','Cormorant Garamond'],['longcang_signature','Long Cang'],['spacemono_signature','Space Mono']])signatures.push(await textBounds(name,0,family,400,'名字 ming 123',48));
-  signatures.push(await textBounds('allura_signature_rotated',90,'Allura',400,'名字 ming 123',48));
-  signatures.push(await textBounds('allura_signature_rotated_back',-90,'Allura',400,'名字 ming 123',48));
-  signatures.push(await textBounds('allura_signature_translucent',0,'Allura',400,'名字 ming 123',48,600,16,.3));
+  const samples = (await import('/scripts/fixtures/handwriting.json')).default;
+  for (const item of samples) {
+    const result = await textBounds(item);
+    const limit = item.textOptions?.maxWidth;
+    if (limit && result.export.width > limit*10+1) throw Error(item.name+' exceeds its width in native output');
+    signatures.push(result);
+  }
   const edgeCases=[];
   const {pngSignatureParity}=await import('/scripts/png-signature-parity.js');
   const pngComponentParity=await pngSignatureParity(fixtures);
@@ -222,9 +236,9 @@
     for(let channel=0;channel<4;channel++)if(Math.abs(a[(200*600+300)*4+channel]-b[(200*600+300)*4+channel])>2)throw Error(`PNG signature center/opacity mismatch ${rotation}`);
     pngSignatures.push({rotation,preview,export:exported,centerAndOpacity:true});
   }
-  for(const [name,family] of [['cinzel_alternating','Cinzel'],['allura_alternating','Allura'],['spacemono_alternating','Space Mono']])edgeCases.push(await textBounds(name,0,family,400,'A1'.repeat(12),32));
-  edgeCases.push(await textBounds('allura_faint',0,'Allura',400,'.',8,600,0));
-  edgeCases.push(await textBounds('longcang_long',0,'Long Cang',400,'名字'+'123'.repeat(100),80,9000));
+  for(const [name,family] of [['cinzel_alternating','Cinzel'],['allura_alternating','Allura'],['spacemono_alternating','Space Mono']])edgeCases.push(await textBounds({name, family, text: 'A1'.repeat(12)}));
+  edgeCases.push(await textBounds({name:'allura_faint', family:'Allura', text:'.', size:8, threshold:0}));
+  edgeCases.push(await textBounds({name:'longcang_long', family:'Long Cang', text:'名字'+'123'.repeat(100), size:80, canvasWidth:9000}));
 
   // Phase 3 parity: photo inner border, tracking/lineHeight/align, shapes/paletteStrip/vectorMark.
   const borderDoc = createDefaultDocument();
@@ -305,5 +319,5 @@
   }
   const phase3Parity = { photoBorder, typoPreview, typoExport, gPreviewBounds, gExportBounds, extracted };
 
-  return { darkFrame, photoFrame, fixedCanvas, multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, retiredSans, systemMono, manrope, manropeBold, serif, importedText, phase3Parity };
+  return { darkFrame, photoFrame, fixedCanvas, multiline, pngComponentParity, pngSignatures, edgeCases, signatures, background, shadow, strongShadow, scaled, text, textRotated, interChinese, systemMono, jetbrains, interBold, serif, song, condensed, importedText, phase3Parity };
 })();

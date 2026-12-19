@@ -7,8 +7,75 @@ export function isValidTextOptions(value: unknown): value is TextOptions {
     (data.missing===undefined || ['hide','fallback','error'].includes(String(data.missing))) &&
     (data.fallback===undefined || typeof data.fallback==='string'&&data.fallback.length<=2000) &&
     (data.maxWidth===undefined || typeof data.maxWidth==='number'&&Number.isFinite(data.maxWidth)&&data.maxWidth>=0&&data.maxWidth<=200) &&
+    (data.maxHeight===undefined || typeof data.maxHeight==='number'&&Number.isFinite(data.maxHeight)&&data.maxHeight>=0&&data.maxHeight<=200) &&
     (data.minFontSize===undefined || typeof data.minFontSize==='number'&&Number.isFinite(data.minFontSize)&&data.minFontSize>=1&&data.minFontSize<=1000) &&
     (data.wrap===undefined || typeof data.wrap==='boolean');
+}
+
+export function textFitMode(options?: TextOptions) {
+  if (options?.maxWidth && options.wrap) return "wrap";
+  return options?.maxWidth || options?.maxHeight ? "shrink" : "none";
+}
+
+// Both bounds use percentages of the photo short edge (1000 layout units).
+// Measure the full block once, keeping line breaks and type proportions.
+export function fitTextSize(size: number, width: number, height: number, options?: TextOptions) {
+  if (!options || textFitMode(options) !== "shrink") return size;
+  const scaleX = options.maxWidth && width > 0 ? options.maxWidth * 10 / width : 1;
+  const scaleY = options.maxHeight && height > 0 ? options.maxHeight * 10 / height : 1;
+  const minimum = Math.min(size, options.minFontSize ?? 8);
+  return Math.max(minimum, size * Math.min(1, scaleX, scaleY));
+}
+
+// The browser supplies font metrics and the command-line audit supplies an
+// estimate. Both must break the same paragraphs before computing block height.
+export function fitTextBlock(
+  text: string,
+  layer: { fontSize: number; lineHeight?: number; textOptions?: TextOptions },
+  measure: (line: string) => number,
+) {
+  const { fontSize: original, lineHeight = 1, textOptions: options } = layer;
+  const maxWidth = (options?.maxWidth ?? 0) * 10;
+  const maxHeight = (options?.maxHeight ?? 0) * 10;
+  let lines = text.replace(/\r\n?/g, "\n").replace(/[\t\v\f]/g, " ").split("\n");
+  if (textFitMode(options) === "wrap") {
+    const Segmenter = (Intl as unknown as {
+      Segmenter?: new (locale: undefined, options: { granularity: "grapheme" }) => {
+        segment: (value: string) => Iterable<{ segment: string }>;
+      };
+    }).Segmenter;
+    const segments = Segmenter && new Segmenter(undefined, { granularity: "grapheme" });
+    lines = lines.flatMap(line => {
+      if (measure(line) <= maxWidth) return [line];
+      const result: string[] = [];
+      const characters = segments ? Array.from(segments.segment(line), s => s.segment) : [...line];
+      let current = "";
+      for (const character of characters) {
+        if (current && measure(current + character) > maxWidth) {
+          result.push(current);
+          current = "";
+        }
+        current += character;
+      }
+      result.push(current);
+      return result;
+    });
+  }
+  const naturalWidth = Math.max(0, ...lines.map(measure));
+  const fontSize = fitTextSize(original, naturalWidth, lines.length * original * lineHeight, options);
+  const width = naturalWidth * (fontSize / original);
+  const height = lines.length * fontSize * lineHeight;
+  const tooTall = maxHeight > 0 && height > maxHeight + 0.05;
+  const tooWide = maxWidth > 0 && width > maxWidth + 0.05;
+  // The native request counts UTF-16 code units, including soft breaks
+  // that become literal newlines in freezeExportText.
+  const tooLong = lines.reduce((sum, line) => sum + line.length, lines.length - 1) > 2000;
+  const issues = [];
+  if (tooWide) issues.push("文字超出限宽，请增加限宽或减小字号");
+  if (tooTall) issues.push("超出文字限高，请增加限高或减少行数");
+  if (lines.length > 40) issues.push("超过 40 行，请减少换行");
+  if (tooLong) issues.push("换行后超过 2000 个字符，请缩短内容");
+  return { lines, width, height, fontSize, overflow: issues.length > 0, overflowMessage: issues.join("。") };
 }
 
 function formatValue(value: string, format: string, key: string, resolve: (key:string)=>string|undefined) {

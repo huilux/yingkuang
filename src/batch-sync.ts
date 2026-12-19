@@ -32,8 +32,17 @@ function textSettings(origin: WatermarkLayer, target: WatermarkLayer, options: B
     if (value === undefined) delete values[key];
     else Object.assign(values, { [key]: value });
   };
-  if (options.content) { copy("variables"); copy("missing"); copy("fallback"); }
-  if (options.style) { copy("maxWidth"); copy("minFontSize"); copy("wrap"); }
+  if (options.content) {
+    copy("variables");
+    copy("missing");
+    copy("fallback");
+  }
+  if (options.style) {
+    copy("maxWidth");
+    copy("maxHeight");
+    copy("minFontSize");
+    copy("wrap");
+  }
   return Object.keys(values).length ? values : undefined;
 }
 

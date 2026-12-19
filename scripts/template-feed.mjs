@@ -43,6 +43,7 @@ function checkRendererVersion(templates, version) {
     doc.frame.photoBorderWidth !== undefined ||
     doc.layers.some(layer => layer.shapeOptions || layer.paletteOptions || layer.markOptions ||
       layer.letterSpacing !== undefined || layer.lineHeight !== undefined || layer.textAlign !== undefined ||
+      layer.textOptions?.maxHeight !== undefined ||
       (layer.textOptions?.variables && /\{\s*(?:camera|make)\s*\|\s*brand\s*\}/.test(layer.customValue)) ||
       layer.fontFamily.split(',').some(name => ['Outfit','Antonio','Instrument Serif','Inter','JetBrains Mono','Noto Sans SC','Noto Serif SC','Roboto Condensed','Caveat'].includes(name.trim())))));
   if (!modern) return;

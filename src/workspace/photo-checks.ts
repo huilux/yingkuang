@@ -48,9 +48,8 @@ export async function checkPhoto(
       if (signal.aborted) return [];
       const missing = missingFontCharacters(layer.fontFamily, text);
       if (missing.length) problem(`字体缺少字形：${missing.slice(0, 12).join("")}${missing.length > 12 ? "…" : ""}，请导入支持的字体`);
-      if (layoutWatermarkText(layer, text).overflow) {
-        problem("文字超出限宽或超过 40 行，请增加宽度、允许换行或减少文字");
-      }
+      const { overflowMessage } = layoutWatermarkText(layer, text);
+      if (overflowMessage) problem(overflowMessage);
     } catch (error) {
       problem(`字体或文字检查失败：${String(error)}`);
     }

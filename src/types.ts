@@ -83,7 +83,7 @@ export interface RegionSettings {
 }
 
 export type TextAlign = "left" | "center" | "right";
-export type TextOptions = {variables?:boolean;missing?:"hide"|"fallback"|"error";fallback?:string;maxWidth?:number;minFontSize?:number;wrap?:boolean};
+export type TextOptions = {variables?:boolean;missing?:"hide"|"fallback"|"error";fallback?:string;maxWidth?:number;maxHeight?:number;minFontSize?:number;wrap?:boolean};
 
 export type ShapeKind = "line" | "rect" | "frame";
 export interface ShapeOptions {

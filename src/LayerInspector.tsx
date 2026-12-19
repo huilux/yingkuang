@@ -284,7 +284,7 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
               <Segmented label="多行对齐" value={mixed("textAlign") ? "" : (styleLayer.textAlign ?? "left")} options={[{ value: "left", label: "左对齐" }, { value: "center", label: "居中" }, { value: "right", label: "右对齐" }]} onChange={textAlign => patch({ textAlign: textAlign === "left" ? undefined : textAlign as TextAlign })} />
             </details>
           )}
-          {single && !isNonTextSource(first.source) && <TextOptionsControls key={first.id} layer={first} photo={photo} onChange={textOptions => patch({ textOptions })} />}
+          {single && !isNonTextSource(first.source) && <TextOptionsControls key={first.id} layer={first} photo={photo} onStart={onStart} onEnd={onEnd} onChange={(textOptions, record) => patch({ textOptions }, record)} />}
         </div>
         <div className="inspector-property-page" id={`${propertyId}-layout`} role="tabpanel" aria-labelledby={`${propertyId}-layout-tab`} hidden={propertyTab !== "layout"} tabIndex={0}>
           <label className="field alignment-target-field"><span>放置区域</span><SelectControl aria-label="放置区域" value={mixed("region") ? "" : first.region} onChange={event => assignRegion(event.currentTarget.value as RegionId)}>

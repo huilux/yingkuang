@@ -5,6 +5,7 @@
 | 内容 | 来源与许可 |
 | --- | --- |
 | 内置字体 | [固定来源与摘要](public/fonts/sources.json)，各字体目录保留原始 `OFL.txt` |
+| 桌面文字排版 | Rustybuzz 与 ab_glyph 的版权声明和许可正文随安装包保存在 `licenses/dependencies/<目标平台>/LICENSE-TEXTS.txt` |
 | npm / Rust 依赖 | `package-lock.json` 与 `src-tauri/Cargo.lock` 固定版本，许可材料随安装包提供 |
 | AppImage 系统库与打包组件 | [来源记录](licenses/README.md)，按实际交付提供原始声明和所需对应源码 |
 | 用户导入的照片与字体 | 用户本机素材，不属于本仓库的再分发授权 |

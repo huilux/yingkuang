@@ -89,11 +89,11 @@ test('copy preview selects representative crops and uses the exact target overri
 
 test('text fitting and variable behavior belong to separate sync choices', () => {
   const {source,target} = fixture();
-  source.layers[0].textOptions = {variables:true,missing:'hide',maxWidth:65,wrap:true};
+  source.layers[0].textOptions = {variables:true,missing:'hide',maxWidth:65,maxHeight:12,wrap:true};
   target.layers[0].textOptions = {maxWidth:22,missing:'fallback',fallback:'Author'};
   const synced = patch => synchronizeDocument(source,target,options(patch)).document.layers[0];
   assert.deepEqual(synced({content:true}).textOptions,{variables:true,missing:'hide',maxWidth:22});
-  assert.deepEqual(synced({style:true}).textOptions,{maxWidth:65,wrap:true,missing:'fallback',fallback:'Author'});
+  assert.deepEqual(synced({style:true}).textOptions,{maxWidth:65,maxHeight:12,wrap:true,missing:'fallback',fallback:'Author'});
 });
 
 test('reapplying a matching template does not record automatic layout changes', async () => {

@@ -27,8 +27,8 @@ tauri-plugin-dialog = "2.7.3"
 base64 = "0.23.1"
 kamadak-exif = "0.6.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
-imageproc = { version = "0.27.0", default-features = false, features = ["text"] }
 ab_glyph = "0.2.32"
+rustybuzz = "0.20.1"
 little_exif = "0.6.23"
 lcms2 = "6.1.1"
 tempfile = "3.27.0"
@@ -38,6 +38,9 @@ reqwest = { version = "0.13.5", default-features = false, features = ["blocking"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "0.17.14"
 semver = "1"
+
+[dev-dependencies]
+imageproc = { version = "0.27.0", default-features = false, features = ["text"] }
 
 # Standalone Mac packages must not depend on Homebrew libraries on the builder.
 [target.'cfg(target_os = "macos")'.dependencies]

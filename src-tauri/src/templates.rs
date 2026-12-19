@@ -330,6 +330,10 @@ pub(crate) fn validate_template_entry(
                 || !layer_ids.insert(layer["id"].as_str().unwrap())
                 || !short_text(&layer["name"], 120)
                 || (!known.contains(&source) && !exif)
+                || layer["textOptions"].get("maxHeight").is_some_and(|v| {
+                    v.as_f64()
+                        .is_none_or(|height| !(0.0..=200.0).contains(&height))
+                })
                 || !short_text(&layer["customValue"], 2000)
                 || !short_text(&layer["fontFamily"], 200)
                 || ![400, 500, 600, 700].contains(&layer["fontWeight"].as_u64().unwrap_or(0))

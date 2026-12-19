@@ -1,0 +1,18 @@
+[
+  {"name": "allura_signature", "family": "Allura", "weight": 400, "text": "名字 ming 123", "size": 48},
+  {"name": "caveat_signature", "family": "Caveat", "weight": 400, "text": "名字 ming 123", "size": 48},
+  {"name": "cinzel_signature", "family": "Cinzel", "weight": 400, "text": "名字 ming 123", "size": 48},
+  {"name": "sacramento_signature", "family": "Sacramento", "weight": 400, "text": "名字 ming 123", "size": 48},
+  {"name": "cormorant_signature", "family": "Cormorant Garamond", "weight": 400, "text": "名字 ming 123", "size": 48},
+  {"name": "longcang_signature", "family": "Long Cang", "weight": 400, "text": "名字 ming 123", "size": 48},
+  {"name": "spacemono_signature", "family": "Space Mono", "weight": 400, "text": "名字 ming 123", "size": 48},
+  {"name": "allura_signature_rotated", "family": "Allura", "weight": 400, "text": "名字 ming 123", "size": 48, "rotation": 90},
+  {"name": "allura_signature_rotated_back", "family": "Allura", "weight": 400, "text": "名字 ming 123", "size": 48, "rotation": -90},
+  {"name": "allura_signature_translucent", "family": "Allura", "weight": 400, "text": "名字 ming 123", "size": 48, "opacity": 0.3},
+  {"name": "caveat_coffee", "family": "Caveat", "weight": 500, "text": "Coffee, coffee, coffee, coffee, coffee", "size": 54, "canvasWidth": 800, "textOptions": {"maxWidth": 62}},
+  {"name": "caveat_mixed", "family": "Caveat", "weight": 500, "text": "Beautiful深圳", "size": 54},
+  {"name": "caveat_travel", "family": "Caveat", "weight": 500, "text": "Travel深圳", "size": 60},
+  {"name": "caveat_tracked", "family": "Caveat", "weight": 500, "text": "April深圳", "size": 56, "letterSpacing": 0.03},
+  {"name": "caveat_multiline", "family": "Caveat", "weight": 500, "text": "A long walk\n沿海公路\nAfter sunset", "size": 60, "lineHeight": 1.17, "textAlign": "center", "textOptions": {"maxWidth": 90, "maxHeight": 11.6, "minFontSize": 14}, "expectedSize": 33.04843304843305},
+  {"name": "caveat_bold", "family": "Caveat", "weight": 700, "text": "An afternoon in Paris", "size": 48}
+]

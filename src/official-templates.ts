@@ -21,7 +21,7 @@ export function prepareOfficialCatalog(templates:TemplateRecord[],defaultTemplat
     regions:Object.fromEntries((["top","bottom","left","right"] as const).map(region=>[region,pick(source.regions[region],["enabled","extra","safePadding","direction"])])) as EditorDocument["regions"],
     layers:source.layers.map(layer=>({...pick(layer,["id","name","source","customValue","region","x","y","fontFamily","fontSize","fontWeight","color","opacity","rotation","visible","groupId","locked"]),
       ...(isProfileSource(layer.source)?{customValue:""}:{}),
-      ...(layer.textOptions?{textOptions:pick(layer.textOptions,["variables","missing","fallback","maxWidth","minFontSize","wrap"])}:{}),
+      ...(layer.textOptions?{textOptions:pick(layer.textOptions,["variables","missing","fallback","maxWidth","maxHeight","minFontSize","wrap"])}:{}),
       ...(layer.letterSpacing!==undefined?{letterSpacing:layer.letterSpacing}:{}),
       ...(layer.lineHeight!==undefined?{lineHeight:layer.lineHeight}:{}),
       ...(layer.textAlign!==undefined?{textAlign:layer.textAlign}:{}),
