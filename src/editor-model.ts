@@ -120,7 +120,7 @@ function layer(
     region: "bottom",
     x,
     y,
-    fontFamily: "Space Mono, Long Cang, monospace",
+    fontFamily: "Space Mono, Noto Sans SC, monospace",
     fontSize: 22,
     fontWeight: 500,
     color: "#ffffff",

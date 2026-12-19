@@ -174,7 +174,7 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
             png, = output.glob('*.png')
             assert png.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
             catalog = json.loads((root / 'src/font-catalog.json').read_text())
-            families = [font['value'] for font in catalog] + ['Manrope, LXGW WenKai TC, sans-serif', 'LXGW WenKai TC, sans-serif']
+            families = [font['value'] for font in catalog] + ['Unknown saved face, sans-serif', 'monospace']
             result = execute('''const [path, document, settings, families, done] = arguments;
                 (async () => {
                   const invoke = window.__TAURI_INTERNALS__.invoke;
@@ -205,5 +205,5 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                 except (RuntimeError, urllib.error.URLError): pass
             if driver: stop_process_group(driver)
             if compositor: stop_process_group(compositor)
-report.write_text(json.dumps({'nativePhotoProcessing': 'passed', 'displayBackend': 'wayland' if wayland else 'x11', 'displayChecks': display_checks, 'offlineFontFamilies': [font['family'] for font in catalog], 'legacyFontMigration': 'passed', 'missingGlyphPreflight': 'passed', 'checks': ['24 MP import and 4096px editor bitmap', f'all {len(display_checks["samples"])} template photo pixels', 'canvas display pixel ratio and native window sizing', 'PNG import and preview', '90 degree rotation and native JPEG export', 'JPEG reimport and native PNG export', 'Chinese and space paths', 'shipped default template and font resources', 'all selected offline fonts with Chinese and symbol fallback', 'retired family names and missing-glyph preflight'], 'method': 'Unmodified release AppImage launched by WebKitWebDriver with Tauri automation enabled only via the test process environment. Real Rust IPC; no dialogs or file processing mocked.'}, indent=2) + '\n')
+report.write_text(json.dumps({'nativePhotoProcessing': 'passed', 'displayBackend': 'wayland' if wayland else 'x11', 'displayChecks': display_checks, 'offlineFontFamilies': [font['family'] for font in catalog], 'offlineFontResolution': 'passed', 'missingGlyphPreflight': 'passed', 'checks': ['24 MP import and 4096px editor bitmap', f'all {len(display_checks["samples"])} template photo pixels', 'canvas display pixel ratio and native window sizing', 'PNG import and preview', '90 degree rotation and native JPEG export', 'JPEG reimport and native PNG export', 'Chinese and space paths', 'shipped default template and font resources', 'all selected offline fonts with Chinese and symbol fallback', 'generic font fallback and missing-glyph preflight'], 'method': 'Unmodified release AppImage launched by WebKitWebDriver with Tauri automation enabled only via the test process environment. Real Rust IPC; no dialogs or file processing mocked.'}, indent=2) + '\n')
 print('AppImage real PNG/JPEG decoding, rotation, default template/font rendering and native exports passed')

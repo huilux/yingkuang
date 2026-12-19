@@ -19,11 +19,11 @@ test("initial JavaScript stays within the desktop startup budget", () => {
   assert.ok(gzipBytes <= 125 * 1024, `Compressed initial JavaScript is ${(gzipBytes / 1024).toFixed(1)} KiB (budget: 125 KiB)`);
 });
 
-test("complete frontend assets including all offline fonts stay below 9 MiB", () => {
+test("complete frontend assets including all offline fonts stay below 20 MiB", () => {
   const size = path => readdirSync(path, { withFileTypes: true }).reduce((bytes, entry) => {
     const child = resolve(path, entry.name);
     return bytes + (entry.isDirectory() ? size(child) : statSync(child).size);
   }, 0);
   const bytes = size(dist);
-  assert.ok(bytes <= 9 * 1024 * 1024, `Frontend assets are ${(bytes / 1024 / 1024).toFixed(2)} MiB (budget: 9 MiB)`);
+  assert.ok(bytes <= 20 * 1024 * 1024, `Frontend assets are ${(bytes / 1024 / 1024).toFixed(2)} MiB (budget: 20 MiB)`);
 });

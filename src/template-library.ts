@@ -1,3 +1,4 @@
+import { restoreTemplateFonts } from "./font-families.ts";
 import { builtInTemplates, cloneDocument, templateLayoutFor } from "./editor-model.ts";
 import { bundledCatalog, parseBuiltInCatalog, builtInDefaultTemplateId, isBuiltInModified, isValidTemplate, type BuiltInTemplateCatalog } from "./builtin-template-catalog.ts";
 import { isProfileSource } from "./personal-profile.ts";
@@ -89,6 +90,10 @@ export function readTemplateLibrary(): TemplateLibrary {
       const updated=rebaseTemplateLibrary(templates,catalog,bundled,overrideBases);
       templates=updated.templates;overrideBases=updated.overrideBases;catalog=bundled;referenceMap={...referenceMap,...updated.idMap};
       referenceMigrations=appendTemplateReferenceMigration(referenceMigrations,updated.idMap);
+    }
+    if (valid) {
+      restoreTemplateFonts(templates);
+      restoreTemplateFonts(Object.values(overrideBases));
     }
     return { templates, canPersist: valid, catalog, overrideBases,referenceMap,referenceMigrations,
       issue: valid ? "" : "模板库包含无法读取的内容，原始记录已保留；本次模板修改请导出备份保存。" };
@@ -269,6 +274,7 @@ export function parseTemplateBackup(source: string, maxTemplates = Infinity): Te
   const ids = value.templates.map((item: TemplateRecord) => item.id);
   if (new Set(ids).size !== ids.length) throw new Error("备份中存在重复的模板 ID");
   if (value.defaultTemplateId && !ids.includes(value.defaultTemplateId)) throw new Error("备份中的默认模板不存在");
+  restoreTemplateFonts(value.templates);
   return value as TemplateBackup;
 }
 

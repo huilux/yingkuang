@@ -1,10 +1,9 @@
-use ab_glyph::{FontArc, FontVec, VariableFont};
+use ab_glyph::{FontArc, FontRef, FontVec, VariableFont};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -169,6 +168,7 @@ pub async fn import_font(app: tauri::AppHandle, path: String) -> Result<Imported
 #[derive(Deserialize)]
 struct BuiltinFont {
     family: String,
+    value: String,
     files: Vec<FontFile>,
 }
 #[derive(Deserialize)]
@@ -191,6 +191,9 @@ fn builtin_bytes(path: &str) -> Option<&'static [u8]> {
         "sacramento/Sacramento-Regular.ttf" => Some(include_bytes!(
             "../../public/fonts/sacramento/Sacramento-Regular.ttf"
         )),
+        "caveat/Caveat[wght].ttf" => {
+            Some(include_bytes!("../../public/fonts/caveat/Caveat[wght].ttf"))
+        }
         "cinzel/Cinzel[wght].ttf" => {
             Some(include_bytes!("../../public/fonts/cinzel/Cinzel[wght].ttf"))
         }
@@ -199,6 +202,21 @@ fn builtin_bytes(path: &str) -> Option<&'static [u8]> {
         )),
         "spacemono/SpaceMono-Bold.ttf" => Some(include_bytes!(
             "../../public/fonts/spacemono/SpaceMono-Bold.ttf"
+        )),
+        "inter/YingkuangInterText[wght].ttf" => Some(include_bytes!(
+            "../../public/fonts/inter/YingkuangInterText[wght].ttf"
+        )),
+        "jetbrainsmono/JetBrainsMono[wght].ttf" => Some(include_bytes!(
+            "../../public/fonts/jetbrainsmono/JetBrainsMono[wght].ttf"
+        )),
+        "notosanssc/YingkuangSansSC[wght].ttf" => Some(include_bytes!(
+            "../../public/fonts/notosanssc/YingkuangSansSC[wght].ttf"
+        )),
+        "notoserifsc/YingkuangSerifSC[wght].ttf" => Some(include_bytes!(
+            "../../public/fonts/notoserifsc/YingkuangSerifSC[wght].ttf"
+        )),
+        "robotocondensed/RobotoCondensed[wght].ttf" => Some(include_bytes!(
+            "../../public/fonts/robotocondensed/RobotoCondensed[wght].ttf"
         )),
         "outfit/Outfit[wght].ttf" => {
             Some(include_bytes!("../../public/fonts/outfit/Outfit[wght].ttf"))
@@ -213,19 +231,54 @@ fn builtin_bytes(path: &str) -> Option<&'static [u8]> {
     }
 }
 
-pub fn builtin_font(family: &str, weight: u16) -> Option<Result<FontArc, String>> {
+fn catalog() -> &'static [BuiltinFont] {
     static CATALOG: OnceLock<Vec<BuiltinFont>> = OnceLock::new();
-    let catalog = CATALOG.get_or_init(|| {
+    CATALOG.get_or_init(|| {
         serde_json::from_str(include_str!("../../src/font-catalog.json"))
             .expect("valid built-in font catalog")
-    });
-    static RETIRED: OnceLock<HashMap<String, String>> = OnceLock::new();
-    let retired = RETIRED.get_or_init(|| {
-        serde_json::from_str(include_str!("../../src/retired-fonts.json"))
-            .expect("valid retired font mapping")
-    });
-    let family = retired.get(family).map(String::as_str).unwrap_or(family);
-    let font = catalog.iter().find(|font| font.family == family)?;
+    })
+}
+
+pub(crate) fn builtin_count() -> usize {
+    catalog().len()
+}
+
+pub(crate) fn is_builtin(name: &str) -> bool {
+    catalog().iter().any(|font| font.family == name)
+}
+
+// Match font-families.ts without relying on platform font substitution.
+// Missing local imports retain their digest and must fail preflight.
+pub(crate) fn primary_family(stack: &str) -> &str {
+    let first = stack.split(',').next().unwrap_or_default().trim();
+    if first.starts_with(CUSTOM_PREFIX) || is_builtin(first) {
+        return first;
+    }
+    if stack.split(',').any(|s| s.trim() == "monospace") {
+        "Space Mono"
+    } else if stack.split(',').any(|s| s.trim() == "serif") {
+        "Cormorant Garamond"
+    } else {
+        "Inter"
+    }
+}
+
+pub(crate) fn chinese_fallback(stack: &str) -> &'static str {
+    let primary = primary_family(stack);
+    catalog()
+        .iter()
+        .find(|font| font.family == primary)
+        .and_then(|font| {
+            font.value
+                .split(',')
+                .map(str::trim)
+                .find(|name| matches!(*name, "Noto Serif SC" | "Noto Sans SC" | "Long Cang"))
+        })
+        .unwrap_or("Long Cang")
+}
+
+pub fn builtin_font(family: &str, weight: u16) -> Option<Result<FontArc, String>> {
+    let font = catalog().iter().find(|font| font.family == family)?;
     Some((|| {
         let file = font
             .files
@@ -241,7 +294,12 @@ pub fn builtin_font(family: &str, weight: u16) -> Option<Result<FontArc, String>
             .ok_or_else(|| format!("内置字体 {family} 不支持字重 {weight}"))?;
         let bytes =
             builtin_bytes(&file.path).ok_or_else(|| format!("内置字体文件缺失：{}", file.path))?;
-        font_from_bytes(bytes.to_vec(), weight)
+        // Borrow the embedded bytes. Each requested weight has a separate
+        // coordinate set, without cloning the full CJK font for every weight.
+        let mut face =
+            FontRef::try_from_slice(bytes).map_err(|_| format!("内置字体 {family} 无法解析"))?;
+        face.set_variation(b"wght", weight as f32);
+        Ok(FontArc::new(face))
     })())
 }
 
@@ -268,13 +326,13 @@ mod tests {
                 for c in "50mm f/2.8 ISO100".chars() {
                     assert_ne!(font.glyph_id(c).0, 0, "{} missing {c}", entry.family);
                 }
-                if ["ZCOOL XiaoWei", "Long Cang"].contains(&entry.family.as_str()) {
+                if ["Noto Sans SC", "Noto Serif SC", "Long Cang"].contains(&entry.family.as_str()) {
                     for c in "映框摄影照片版权署名镜头参数".chars() {
                         assert_ne!(font.glyph_id(c).0, 0, "{} missing {c}", entry.family);
                     }
                 }
-                if entry.family == "LXGW WenKai TC" {
-                    for c in "映框摄影照片版权署名镜头参数時間光圈©".chars() {
+                if matches!(entry.family.as_str(), "Noto Sans SC" | "Noto Serif SC") {
+                    for c in "曝光补偿摄影师画面时间光圈©".chars() {
                         assert_ne!(font.glyph_id(c).0, 0, "{} missing {c}", entry.family);
                     }
                 }
@@ -335,33 +393,49 @@ mod tests {
     }
 
     #[test]
-    fn retired_bundled_names_resolve_to_replacements() {
-        let retired: HashMap<String, String> =
-            serde_json::from_str(include_str!("../../src/retired-fonts.json")).unwrap();
-        for (old, new) in retired {
-            for weight in [400, 500, 600, 700] {
-                let old_font = builtin_font(&old, weight).unwrap().unwrap();
-                let new_font = builtin_font(&new, weight).unwrap().unwrap();
-                assert_eq!(
-                    old_font.h_advance_unscaled(old_font.glyph_id('M')),
-                    new_font.h_advance_unscaled(new_font.glyph_id('M'))
-                );
-            }
+    fn generic_stack_and_import_resolution_are_offline() {
+        assert_eq!(primary_family("Unknown Face, sans-serif"), "Inter");
+        assert_eq!(primary_family("Unknown Face, monospace"), "Space Mono");
+        assert_eq!(
+            primary_family("YingkuangFontMissing, sans-serif"),
+            "YingkuangFontMissing"
+        );
+        assert!(builtin_font("Unknown Face", 500).is_none());
+        for family in [
+            "Inter",
+            "JetBrains Mono",
+            "Outfit",
+            "Antonio",
+            "Space Mono",
+            "Roboto Condensed",
+        ] {
+            assert_eq!(chinese_fallback(family), "Noto Sans SC");
         }
+        for family in [
+            "Cormorant Garamond",
+            "Instrument Serif",
+            "Cinzel",
+            "Noto Serif SC",
+        ] {
+            assert_eq!(chinese_fallback(family), "Noto Serif SC");
+        }
+        assert_eq!(chinese_fallback("Allura"), "Long Cang");
+        assert_eq!(chinese_fallback("Caveat"), "Long Cang");
     }
 
     #[test]
     fn variable_font_weight_changes_outlines() {
-        let regular = builtin_font("Cormorant Garamond", 400).unwrap().unwrap();
-        let bold = builtin_font("Cormorant Garamond", 700).unwrap().unwrap();
-        let glyph = regular.glyph_id('M').with_scale(40.0);
-        let outline = |font: FontArc| {
-            let mut coverage = 0.0;
-            font.outline_glyph(glyph.clone())
-                .unwrap()
-                .draw(|_, _, alpha| coverage += alpha);
-            coverage
-        };
-        assert!(outline(bold) > outline(regular) * 1.2);
+        for family in ["Cormorant Garamond", "Caveat"] {
+            let coverage = [400, 500, 600, 700].map(|weight| {
+                let font = builtin_font(family, weight).unwrap().unwrap();
+                let mut ink = 0.0;
+                font.outline_glyph(font.glyph_id('M').with_scale(40.0))
+                    .unwrap()
+                    .draw(|_, _, alpha| ink += alpha);
+                ink
+            });
+            assert!(coverage.windows(2).all(|w| w[0] < w[1]), "{family}");
+            assert!(coverage[3] > coverage[0] * 1.2, "{family}");
+        }
     }
 }

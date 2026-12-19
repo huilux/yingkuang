@@ -1,23 +1,9 @@
-import catalog from "./font-catalog.json";
-import retiredFonts from "./retired-fonts.json";
+import { builtinFonts, renderingFamilies } from "./font-families";
+export { builtinFonts, resolveFontFamily } from "./font-families";
 import { fontGlyphCoverage } from "./font-glyphs";
 import { textKinds } from "./text-segments";
 
-export function resolveFontFamily(value: string) {
-  return [...new Set(value.split(",").map(family => {
-    const name = family.trim();
-    return (retiredFonts as Record<string, string>)[name] ?? name;
-  }))].join(", ");
-}
-
-export const builtinFonts = catalog;
 export const systemFonts: { value: string; label: string }[] = [];
-function renderingFamilies(value: string) {
-  const [primary, ...fallbacks] = resolveFontFamily(value).split(", ");
-  // Native export uses Long Cang for Chinese and Space Mono for symbols. Put them
-  // before generic fallbacks, which could otherwise select a system CJK face.
-  return [...new Set([primary, "Long Cang", "Space Mono", ...fallbacks])];
-}
 
 // Keep document fonts separate from the application UI's system fonts.
 // Saved template names stay stable; only Canvas-facing family names are mapped.
@@ -56,7 +42,7 @@ function loadBuiltin(font: typeof builtinFonts[number]) {
   return pending;
 }
 
-/** Same primary -> Long Cang -> Space Mono glyph fallback as native export. */
+/** Use the same ordered, offline glyph fallbacks as native export. */
 export function previewFontRuns(value: string, text: string) {
   const families = renderingFamilies(value);
   const runs: { family: string; text: string; kind: string }[] = [];

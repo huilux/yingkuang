@@ -44,7 +44,7 @@ function checkRendererVersion(templates, version) {
     doc.layers.some(layer => layer.shapeOptions || layer.paletteOptions || layer.markOptions ||
       layer.letterSpacing !== undefined || layer.lineHeight !== undefined || layer.textAlign !== undefined ||
       (layer.textOptions?.variables && /\{\s*(?:camera|make)\s*\|\s*brand\s*\}/.test(layer.customValue)) ||
-      layer.fontFamily.split(',').some(name => ['Outfit','Antonio','Instrument Serif'].includes(name.trim())))));
+      layer.fontFamily.split(',').some(name => ['Outfit','Antonio','Instrument Serif','Inter','JetBrains Mono','Noto Sans SC','Noto Serif SC','Roboto Condensed','Caveat'].includes(name.trim())))));
   if (!modern) return;
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?$/.exec(version);
   if (!match) throw new Error('Invalid --min-app-version');
@@ -68,10 +68,10 @@ function validate(directory) {
     const release=resolve(directory,'releases',version);
     if(!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(version)) throw new Error('Invalid release directory');
     const pack=JSON.parse(read(resolve(release,'official-templates.json')));
-    unpackOfficialTemplates(pack);
-    const metadata=parseTemplateIndex(pack.index);
-    if(pack.format!=='yingkuang-official-template-package' || pack.version!==1 || metadata.version!==version || !verify(null,Buffer.from(pack.index),publicKey,Buffer.from(pack.signature,'base64')) || hash(pack.catalog)!==metadata.sha256 || pack.catalog!==read(resolve(release,'templates.json'))) throw new Error(`Invalid historical release ${version}`);
-    parseOfficialCatalog(pack.catalog);
+    if(!verify(null,Buffer.from(pack.index),publicKey,Buffer.from(pack.signature,'base64'))) throw new Error(`Invalid release signature ${version}`);
+    const {index: metadata}=unpackOfficialTemplates(pack,manifest.revision);
+    if(pack.format!=='yingkuang-official-template-package' || pack.version!==1 || metadata.version!==version || hash(pack.catalog)!==metadata.sha256 || pack.catalog!==read(resolve(release,'templates.json'))) throw new Error(`Invalid historical release ${version}`);
+
   }
   return {index,signature,source,manifest};
 }

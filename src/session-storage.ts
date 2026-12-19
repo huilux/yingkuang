@@ -1,3 +1,4 @@
+import { restoreDocumentFonts } from "./font-families.ts";
 import { parseCollages, type StoredCollage } from "./collage/library.ts";
 import { isValidEditorDocument } from "./builtin-template-catalog.ts";
 import { isValidPhotoCrop } from "./photo-crop.ts";
@@ -83,6 +84,9 @@ export function validateSession(value: unknown): SessionSnapshot {
   } else delete session.activeCollage;
   delete session.templateSnapshots;
   delete session.templateSnapshotByPath;
+  for (const doc of Object.values((session as SessionSnapshot).documentsByPath ?? {})) {
+    if (doc) restoreDocumentFonts(doc);
+  }
   return session as SessionSnapshot;
 }
 

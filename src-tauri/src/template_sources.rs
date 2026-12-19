@@ -547,7 +547,7 @@ fn sanitize_template_for_source(
             }
         }
     }
-    validate_template_entry(&template, false, is_remote, false)?;
+    validate_template_entry(&template, false, is_remote, None)?;
     Ok(template)
 }
 

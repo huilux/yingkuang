@@ -71,7 +71,13 @@
       "../public/fonts/longcang/OFL.txt": "licenses/fonts/longcang/OFL.txt",
       "../public/fonts/outfit/OFL.txt": "licenses/fonts/outfit/OFL.txt",
       "../public/fonts/sacramento/OFL.txt": "licenses/fonts/sacramento/OFL.txt",
-      "../public/fonts/spacemono/OFL.txt": "licenses/fonts/spacemono/OFL.txt"
+      "../public/fonts/spacemono/OFL.txt": "licenses/fonts/spacemono/OFL.txt",
+      "../public/fonts/inter/OFL.txt": "licenses/fonts/inter/OFL.txt",
+      "../public/fonts/jetbrainsmono/OFL.txt": "licenses/fonts/jetbrainsmono/OFL.txt",
+      "../public/fonts/notosanssc/OFL.txt": "licenses/fonts/notosanssc/OFL.txt",
+      "../public/fonts/notoserifsc/OFL.txt": "licenses/fonts/notoserifsc/OFL.txt",
+      "../public/fonts/robotocondensed/OFL.txt": "licenses/fonts/robotocondensed/OFL.txt",
+      "../public/fonts/caveat/OFL.txt": "licenses/fonts/caveat/OFL.txt"
     }
   }
 }

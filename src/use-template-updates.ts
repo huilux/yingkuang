@@ -48,7 +48,7 @@ export function useTemplateUpdates(apply:(catalog:BuiltInTemplateCatalog)=>void,
   }
   function check() {return task(async()=>{
     const signed=await invoke<Checked>("check_template_update");
-    const index=parseTemplateIndex(signed.index);
+    const index=parseTemplateIndex(signed.index,officialTemplateConfig.bundledRevision);
     if(!alive.current)return;
     if(index.revision<=current.revision){setCandidate(null);setMessage("官方模板已是最新版本");}
     else {setCandidate({signed,index});if(!signed.compatible)setMessage(`新版模板需要映框 ${index.minAppVersion} 或更高版本`);}

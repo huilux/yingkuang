@@ -2,7 +2,7 @@
   {
     "family": "Cormorant Garamond",
     "label": "Cormorant Garamond · 典雅署名",
-    "value": "Cormorant Garamond, Long Cang, sans-serif",
+    "value": "Cormorant Garamond, Noto Serif SC, serif",
     "files": [
       {
         "path": "cormorantgaramond/CormorantGaramond[wght].ttf",
@@ -46,7 +46,7 @@
   {
     "family": "Cinzel",
     "label": "Cinzel · 古典铭文署名",
-    "value": "Cinzel, Long Cang, sans-serif",
+    "value": "Cinzel, Noto Serif SC, serif",
     "files": [
       {
         "path": "cinzel/Cinzel[wght].ttf",
@@ -57,7 +57,7 @@
   {
     "family": "Space Mono",
     "label": "Space Mono · 等宽参数",
-    "value": "Space Mono, Long Cang, monospace",
+    "value": "Space Mono, Noto Sans SC, monospace",
     "files": [
       {
         "path": "spacemono/SpaceMono-Regular.ttf",
@@ -72,7 +72,7 @@
   {
     "family": "Outfit",
     "label": "Outfit · 现代几何无衬线",
-    "value": "Outfit, Long Cang, sans-serif",
+    "value": "Outfit, Noto Sans SC, sans-serif",
     "files": [
       {
         "path": "outfit/Outfit[wght].ttf",
@@ -83,7 +83,7 @@
   {
     "family": "Antonio",
     "label": "Antonio · 窄体胶片标题",
-    "value": "Antonio, Long Cang, sans-serif",
+    "value": "Antonio, Noto Sans SC, sans-serif",
     "files": [
       {
         "path": "antonio/Antonio[wght].ttf",
@@ -94,10 +94,76 @@
   {
     "family": "Instrument Serif",
     "label": "Instrument Serif · 杂志衬线",
-    "value": "Instrument Serif, Long Cang, serif",
+    "value": "Instrument Serif, Noto Serif SC, serif",
     "files": [
       {
         "path": "instrumentserif/InstrumentSerif-Regular.ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "Inter",
+    "label": "Inter · 现代无衬线",
+    "value": "Inter, Noto Sans SC, sans-serif",
+    "files": [
+      {
+        "path": "inter/YingkuangInterText[wght].ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "JetBrains Mono",
+    "label": "JetBrains Mono · 等宽器材参数",
+    "value": "JetBrains Mono, Noto Sans SC, monospace",
+    "files": [
+      {
+        "path": "jetbrainsmono/JetBrainsMono[wght].ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "Noto Sans SC",
+    "label": "Noto Sans SC · 中文黑体（精简）",
+    "value": "Noto Sans SC, sans-serif",
+    "files": [
+      {
+        "path": "notosanssc/YingkuangSansSC[wght].ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "Noto Serif SC",
+    "label": "Noto Serif SC · 中文宋体（精简）",
+    "value": "Noto Serif SC, serif",
+    "files": [
+      {
+        "path": "notoserifsc/YingkuangSerifSC[wght].ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "Roboto Condensed",
+    "label": "Roboto Condensed · 窄体参数",
+    "value": "Roboto Condensed, Noto Sans SC, sans-serif",
+    "files": [
+      {
+        "path": "robotocondensed/RobotoCondensed[wght].ttf",
+        "weight": "400 700"
+      }
+    ]
+  },
+  {
+    "family": "Caveat",
+    "label": "Caveat · 自然手写",
+    "value": "Caveat, Long Cang, sans-serif",
+    "files": [
+      {
+        "path": "caveat/Caveat[wght].ttf",
         "weight": "400 700"
       }
     ]

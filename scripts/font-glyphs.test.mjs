@@ -9,8 +9,8 @@ for(const font of catalog) for(const file of font.files) test(`actual ${file.pat
   const bytes=readFileSync(new URL(`../public/fonts/${file.path}`,import.meta.url));
   const hasGlyph=fontGlyphCoverage(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
   assert.equal(hasGlyph('m'),true);
-  assert.equal(hasGlyph('名'),font.family==='Long Cang');
-  assert.equal(hasGlyph('字'),font.family==='Long Cang');
+  assert.equal(hasGlyph('名'),['Long Cang','Noto Sans SC','Noto Serif SC'].includes(font.family));
+  assert.equal(hasGlyph('字'),['Long Cang','Noto Sans SC','Noto Serif SC'].includes(font.family));
   assert.equal(hasGlyph('\u{10ffff}'),false);
 });
 test('incomplete and unknown font indexes fail without out-of-bounds reads',()=>{
@@ -48,4 +48,32 @@ for(const format of [0,2,10]) test(`Unicode cmap ${format} covers only mapped no
   assert.equal(has(present),true); assert.equal(has('n'),false);assert.equal(has('\u{10001}'),false);
   data.setUint32(24,12+length-1);
   assert.throws(()=>fontGlyphCoverage(bytes),/字形索引/);
+});
+
+test('Chinese subsets cover the same common names, places, captions, units and all authored text',()=>{
+  const official = readFileSync(new URL('../templates/official.json', import.meta.url),'utf8');
+  const required = new Set([...'曝光補償摄影師镜头佳能尼康徕卡索尼程喆王玥林祎陈明婺源臺灣西藏鄠邑重庆α7SⅢ±1/60s°′″—…·©®×−∞㎜㎡　',...official.match(/[\u4e00-\u9fff]/gu)]);
+  const han=[];
+  for (const kind of ['Noto Sans SC','Noto Serif SC']){
+    const file=catalog.find(f=>f.family===kind).files[0];
+    const bytes=readFileSync(new URL('../public/fonts/'+file.path,import.meta.url));
+    const has=fontGlyphCoverage(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+    assert.deepEqual([...required].filter(ch=>!has(ch)),[],kind);
+    const glyphs=[];
+    for(let code=0x4e00;code<=0x9fff;code++)if(has(String.fromCodePoint(code)))glyphs.push(code);
+    assert.equal(glyphs.length,7061);
+    assert.equal(has('龘'),false);
+    han.push(glyphs);
+  }
+  assert.deepEqual(han[0],han[1]);
+});
+
+test('Caveat covers the print captions, punctuation and accented Latin but delegates Han characters', () => {
+  const font = catalog.find(item => item.family === 'Caveat');
+  assert.equal(font.files.length, 1);
+  assert.equal(font.files[0].weight, '400 700');
+  const bytes=readFileSync(new URL('../public/fonts/'+font.files[0].path,import.meta.url));
+  const has=fontGlyphCoverage(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.length));
+  assert.ok([..."A moment in time • After hours · Café d’été 2026"].every(has));
+  assert.equal(has('影'), false);
 });

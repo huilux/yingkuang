@@ -17,7 +17,7 @@
   }
   try{
     const photo={id:'font-alignment',path:'',fileName:'fixture.jpg',width:1000,height:700,megapixels:.7,thumbnailDataUrl:'/demo.jpg',metadata:{}};
-    for(const family of ['Allura','Cinzel','Sacramento','Cormorant Garamond','Long Cang','Space Mono']){
+    for(const family of ['Allura','Caveat','Cinzel','Sacramento','Cormorant Garamond','Long Cang','Space Mono']){
       const font=builtinFonts.find(font=>font.family===family);
       await ensureFontsLoaded([font.value]);
       for(const text of ['名字','名字 ming','名字 ming 123','名字ming123']){

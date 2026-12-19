@@ -96,6 +96,78 @@
       "file": "instrumentserif/OFL.txt",
       "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/instrumentserif/OFL.txt",
       "sha256": "129ed7618959716959f2941fdd5b49e0ad6e6c1d78726761786a00253d865521"
+    },
+    {
+      "file": "inter/YingkuangInterText[wght].ttf",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+      "sha256": "ce925eb49fd6a46e55e42e28138cd73a4285933081794a59198d7669a152769b",
+      "upstreamSha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "internalFamily": "Yingkuang Inter Text",
+      "build": "scripts/prepare-inter.py",
+      "opticalSize": 14
+    },
+    {
+      "file": "inter/OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/inter/OFL.txt",
+      "sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57"
+    },
+    {
+      "file": "jetbrainsmono/JetBrainsMono[wght].ttf",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
+      "sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda"
+    },
+    {
+      "file": "jetbrainsmono/OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/jetbrainsmono/OFL.txt",
+      "sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d"
+    },
+    {
+      "file": "notosanssc/YingkuangSansSC[wght].ttf",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+      "upstreamSha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+      "build": "scripts/subset-chinese-fonts.py",
+      "hanCount": 7061,
+      "internalFamily": "Yingkuang Sans SC",
+      "sha256": "fbf64fc9963231ea722bfd83839e2cc91d866e46f311e5d1e4aba572e61ff6b2"
+    },
+    {
+      "file": "notosanssc/OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/notosanssc/OFL.txt",
+      "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+    },
+    {
+      "file": "notoserifsc/YingkuangSerifSC[wght].ttf",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf",
+      "upstreamSha256": "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9",
+      "build": "scripts/subset-chinese-fonts.py",
+      "hanCount": 7061,
+      "internalFamily": "Yingkuang Serif SC",
+      "sha256": "c83d115e77468998857a11850152071281a66a4c80a4b90126d657838ee117e6"
+    },
+    {
+      "file": "notoserifsc/OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/notoserifsc/OFL.txt",
+      "sha256": "5e0da210fb04058a8c0087985d2d456b931c2579811a49655721d3cf0c36b6d6"
+    },
+    {
+      "file": "robotocondensed/RobotoCondensed[wght].ttf",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/robotocondensed/RobotoCondensed%5Bwght%5D.ttf",
+      "sha256": "dace262afcee68a5276f200d8026c57221735c0118ab5fda8c2c0d3dc409a8d0"
+    },
+    {
+      "file": "robotocondensed/OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/robotocondensed/OFL.txt",
+      "sha256": "0e4cc6ece88573545be2ed25835363662a6182ba4a4c1b5c8feda52add30e8a6"
+    },
+    {
+      "file": "caveat/Caveat[wght].ttf",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/caveat/Caveat%5Bwght%5D.ttf",
+      "sha256": "0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988"
+    },
+    {
+      "file": "caveat/OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/51303ca9e8ac9dcea7b12d307ba568fd0e6fcfca/ofl/caveat/OFL.txt",
+      "sha256": "1f9d81d094273d82f3898a1ee8b598a717d050ecbf5ff7bede105b704880157b"
     }
   ]
 }

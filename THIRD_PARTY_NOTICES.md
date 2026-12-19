@@ -27,3 +27,20 @@
 | In Glacier National Park | Ansel Adams，美国国家公园管理局。[作品与许可说明](https://commons.wikimedia.org/wiki/File:Glacier_National_Park_valley,_snow_covered_mountains.jpg) |
 | Earthrise | William Anders，NASA / Apollo 8。[作品与许可说明](https://commons.wikimedia.org/wiki/File:Earth-moon.jpg) |
 | The Blue Marble | NASA / Apollo 17 乘组。[所用重制版本与许可说明](https://commons.wikimedia.org/wiki/File:The_Blue_Marble_%28remastered%29.jpg) |
+
+## 摄影水印字体与矢量渲染
+
+下列字体均按 SIL Open Font License 1.1 分发。每款字体的许可正文和原始版权声明随安装包提供。[来源清单](public/fonts/sources.json)记录上游版本、下载地址及 SHA-256。字体内部声明与随附许可证头部的署名不同处均予保留。
+
+| 字体 | 来源、版权与许可 |
+|---|---|
+| Caveat | Copyright 2014 The Caveat Project Authors · [OFL](public/fonts/caveat/OFL.txt) |
+| Inter（固定光学字号） | Copyright 2020 The Inter Project Authors · [OFL](public/fonts/inter/OFL.txt) |
+| JetBrains Mono | Copyright 2020 The JetBrains Mono Project Authors · [OFL](public/fonts/jetbrainsmono/OFL.txt) |
+| Roboto Condensed | Copyright 2011 The Roboto Project Authors，字体内另署 Google Inc. · [OFL](public/fonts/robotocondensed/OFL.txt) |
+| Noto Sans SC 精简版 | Copyright 2014–2021 Adobe，保留字体名称 Source · [OFL](public/fonts/notosanssc/OFL.txt) |
+| Noto Serif SC 精简版 | Copyright 2012 Google Inc.，字体内另署 2017–2024 Adobe · [OFL](public/fonts/notoserifsc/OFL.txt) |
+
+映框使用 Inter 的默认光学字号 14 生成 Yingkuang Inter Text，保留字重轴、原作者署名和 SIL OFL 1.1 许可。界面和旧模板继续使用 Inter 作为选择名称。[生成脚本](scripts/prepare-inter.py)及[字体来源与摘要](public/fonts/sources.json)可用于复核。
+
+映框将两款 Noto 中文字体分别精简为 Yingkuang Sans SC 和 Yingkuang Serif SC，限制字重轴、裁减字符和排版表，保留上游版权及许可信息。精简版继续使用 SIL OFL 1.1。界面以来源字体名和「精简」标注，详见[生成脚本](scripts/subset-chinese-fonts.py)和[重建说明](public/fonts/README.md#rebuilding-the-subsets)。

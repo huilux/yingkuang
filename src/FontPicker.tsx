@@ -52,7 +52,7 @@ export function FontPicker({ value, onChange }: { value: string; onChange: (valu
       <button className="font-import-button" type="button" title="支持 TTF / OTF，每个文件最多 32 MB；导入后保存在本机，重启仍可使用。" disabled={busy || library.loading} onClick={() => void chooseFiles()}><UploadSimple aria-hidden="true" />{busy ? "正在导入字体…" : library.loading ? "正在加载字体库…" : "导入字体"}</button>
     </div><SelectControl aria-label="字体" value={selectedValue} onChange={event => onChange(event.currentTarget.value)}>
       {!value && <option value="" disabled>多种字体</option>}
-      {!known && <option value={value} disabled>{value.startsWith("YingkuangFont") ? "自定义字体（缺失，请重新导入）" : resolveFontFamily(value) !== value ? `${resolveFontFamily(value)}（旧字体已替换）` : `${value}（模板字体）`}</option>}
+      {!known && <option value={value} disabled>{value.startsWith("YingkuangFont") ? "自定义字体（缺失，请重新导入）" : `${value}（模板字体）`}</option>}
       {options.map(font => <option key={font.value} value={font.value}>{font.label}</option>)}
     </SelectControl></div>
     <input ref={fileInput} type="file" accept=".ttf,.otf" multiple hidden aria-label="导入字体文件" onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importSources(files); }} />

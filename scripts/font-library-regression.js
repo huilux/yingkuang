@@ -11,13 +11,28 @@
     catch (error) { throw new Error(`${font.family} failed to load: ${error}`); }
   }
   assert(library.systemFonts.length === 0, 'Watermark fonts must not depend on system fonts');
-  assert(library.previewFontFamily('Montserrat, Noto Sans CJK SC, sans-serif') === library.previewFontFamily('Manrope, LXGW WenKai TC, sans-serif'), 'Retired font preview differs from its replacement');
-  assert(library.previewFontFamily('DejaVu Sans, sans-serif') === library.previewFontFamily('Manrope, LXGW WenKai TC, sans-serif'), 'Legacy sans-serif must use the bundled Chinese fallback before generic fonts');
+  for (const name of ['Inter','JetBrains Mono','Outfit','Antonio','Space Mono','Roboto Condensed']) {
+    const runs = library.previewFontRuns(name, '曝光补偿 -1.33 EV');
+    assert(runs[0].family==='Noto Sans SC', name+' did not use the bundled Chinese sans');
+    assert(!library.missingFontCharacters(name,'摄影师 α7S II 1/60s').length, name+' lost device label coverage');
+  }
+  for (const name of ['Cinzel','Instrument Serif','Cormorant Garamond']) {
+    const runs = library.previewFontRuns(name, '影像档案 2026');
+    assert(runs[0].family==='Noto Serif SC', name+' lost Chinese serif fallback');
+  }
+  for (const name of ['Noto Serif SC','Noto Sans SC','Roboto Condensed']) {
+    assert(library.missingFontCharacters(name,'姓名龘').join('')==='龘', 'Unsupported name was silently replaced');
+  }
+  for(const name of ['Allura','Caveat','Sacramento']){
+    const runs=library.previewFontRuns(name,'Summer 摄影');
+    assert(runs[0].family===name && runs.at(-1).family==='Long Cang','Mixed handwriting lost its offline faces');
+  }
+  assert(library.previewFontFamily('Unknown saved family, sans-serif').startsWith('Yingkuang Inter'), 'Missing family did not resolve offline');
   const catalog = (await import('/src/font-catalog.json')).default;
   assert(JSON.stringify(library.builtinFonts.map(font => font.family)) === JSON.stringify(catalog.map(font => font.family)),
     'Offline font families must match the bundled catalog');
   for (const font of library.builtinFonts) assert(document.fonts.check(`400 32px ${library.previewFontFamily(font.value)}`), `${font.family} did not load offline`);
-  assert(library.previewFontFamily('monospace').startsWith('Yingkuang Space Mono'), 'Legacy monospace must resolve to bundled Space Mono');
+  assert(library.previewFontFamily('monospace').startsWith('Yingkuang Space Mono'), 'Generic monospace must resolve to bundled Space Mono');
   document.querySelector('#tab-watermark').click(); await frame();
   document.querySelector('.layer-visibility[aria-label^="隐藏"]').closest('.layer-row').querySelector('.layer-main').click(); await frame();
   const fontSelect = () => document.querySelector('select[aria-label="字体"]');

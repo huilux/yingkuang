@@ -1,7 +1,7 @@
 import { parseBuiltInCatalog } from "./builtin-template-catalog.ts";
 import config from "./data/template-update.json" with { type: "json" };
 import fonts from "./font-catalog.json" with { type: "json" };
-import retired from "./retired-fonts.json" with {type:"json"};
+import { restoreTemplateFonts } from "./font-families.ts";
 import type {EditorDocument,TemplateRecord} from "./types";
 import { isProfileSource } from "./personal-profile.ts";
 import { isNonTextSource } from "./layer-graphics.ts";
@@ -28,7 +28,7 @@ export function prepareOfficialCatalog(templates:TemplateRecord[],defaultTemplat
       ...(layer.shapeOptions?{shapeOptions:structuredClone(layer.shapeOptions)}:{}),
       ...(layer.paletteOptions?{paletteOptions:structuredClone(layer.paletteOptions)}:{}),
       ...(layer.markOptions?{markOptions:structuredClone(layer.markOptions)}:{}),
-      fontFamily:[...new Set(layer.fontFamily.split(",").map(name=>(retired as Record<string,string>)[name.trim()]??name.trim()))].join(", ")})),
+      fontFamily:layer.fontFamily})),
     ...(source.distributions?{distributions:source.distributions.map(rule=>({axis:rule.axis,layerIds:[...rule.layerIds],...(rule.range?{range:pick(rule.range,["reference","ratio","anchor"])}:{})}))}:{}),
     ...(source.alignments?{alignments:source.alignments.map(rule=>({action:rule.action,reference:rule.reference,layerIds:[...rule.layerIds]}))}:{}),
   });
@@ -45,7 +45,7 @@ export type SignedTemplateIndex = { index: string; signature: string };
 export type OfficialTemplatePackage = SignedTemplateIndex & { format: "yingkuang-official-template-package"; version: 1; catalog: string };
 export type TemplateIndex = { format: "yingkuang-template-feed"; schemaVersion: 1; revision: number; version: string; minAppVersion: string; path: string; sha256: string; bytes: number; templateCount: number; notes: string; fonts: string[] };
 
-export function parseTemplateIndex(source: string): TemplateIndex {
+export function parseTemplateIndex(source: string, archiveBefore = 0): TemplateIndex {
   if (source.length > 16_384) throw new Error("模板更新索引过大");
   const value = JSON.parse(source);
   if (!value || value.format !== "yingkuang-template-feed" || value.schemaVersion !== 1 ||
@@ -56,14 +56,16 @@ export function parseTemplateIndex(source: string): TemplateIndex {
     !Number.isSafeInteger(value.bytes) || value.bytes < 1 || value.bytes > 2 * 1024 * 1024 ||
     !Number.isInteger(value.templateCount) || value.templateCount < 1 || value.templateCount > 100 ||
     typeof value.notes !== "string" || value.notes.length > 2000 ||
-    !Array.isArray(value.fonts) || value.fonts.length > fonts.length || !value.fonts.every((name: unknown) => fonts.some(font => font.family === name))) throw new Error("模板更新索引格式不正确或软件版本不支持");
+    !Array.isArray(value.fonts) || value.fonts.length > fonts.length || !value.fonts.every((name: unknown) =>
+      fonts.some(font => font.family === name) ||
+      (value.revision < archiveBefore && typeof name === "string" && /^[A-Za-z][A-Za-z0-9 -]{0,79}$/.test(name) && !name.startsWith("YingkuangFont")))) throw new Error("模板更新索引格式不正确或软件版本不支持");
   return value;
 }
 
-export function parseOfficialCatalog(source: string) {
+export function parseOfficialCatalog(source: string, archivedFonts: string[] = []) {
   if (new TextEncoder().encode(source).length > 2 * 1024 * 1024) throw new Error("官方模板包超过 2 MB");
   const catalog = parseBuiltInCatalog(JSON.parse(source));
-  const allowed = new Set([...fonts.map(font => font.family), "serif", "sans-serif", "monospace"]);
+  const allowed = new Set([...fonts.map(font => font.family), ...archivedFonts, "serif", "sans-serif", "monospace"]);
   for (const template of catalog.templates) {
     if (template.cover !== "/demo.jpg") throw new Error("官方模板不能包含本机照片或外部图片地址");
     for (const layout of Object.values(template.layouts)) for (const layer of layout!.layers) {
@@ -76,10 +78,15 @@ export function parseOfficialCatalog(source: string) {
 
 // Native code verifies signatures and hashes before returning these packages.
 // The frontend independently validates the entire document schema before use.
-export function unpackOfficialTemplates(pack: OfficialTemplatePackage) {
+export function unpackOfficialTemplates(pack: OfficialTemplatePackage, archiveBefore = config.bundledRevision) {
   if (pack?.format !== "yingkuang-official-template-package" || pack.version !== 1 || typeof pack.signature !== "string" || typeof pack.catalog !== "string") throw new Error("不是官方模板更新包");
-  const index = parseTemplateIndex(pack.index);
-  const catalog = parseOfficialCatalog(pack.catalog);
+  // Already verified by the native loader or the release checker. Validate
+  // archived fonts against the original signed declaration before restoring
+  // a local working copy. Never rewrite the signed bytes.
+  const index = parseTemplateIndex(pack.index, archiveBefore);
+  const historical = index.revision < archiveBefore;
+  const catalog = parseOfficialCatalog(pack.catalog, historical ? index.fonts : []);
   if (catalog.revision !== index.revision || catalog.contentVersion !== index.version || catalog.templates.length !== index.templateCount || new TextEncoder().encode(pack.catalog).length !== index.bytes) throw new Error("模板包与更新索引不一致");
+  if (historical) restoreTemplateFonts(catalog.templates);
   return {index,catalog};
 }

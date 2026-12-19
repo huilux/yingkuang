@@ -24,7 +24,7 @@
   const edits = [];
   try {
     const { FontPicker } = await import(`/src/FontPicker.tsx?native-font=${Date.now()}`);
-    root.render(React.createElement(FontPicker, { value: 'LXGW WenKai TC, sans-serif', onChange: value => edits.push(value) }));
+    root.render(React.createElement(FontPicker, { value: 'Noto Sans SC, sans-serif', onChange: value => edits.push(value) }));
     await t.waitFor(() => host.querySelector('.font-import-button') && !host.querySelector('.font-import-button').disabled, 'Native font picker not ready');
     host.querySelector('.font-import-button').click(); await t.frame();
     t.assert(imports.length === 0 && edits.length === 0, 'Cancel imported or edited a layer');

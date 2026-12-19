@@ -17,17 +17,6 @@ use tauri::Manager;
 const MAX_CATALOG: usize = 2 * 1024 * 1024;
 const MAX_INDEX: usize = 16 * 1024;
 const MAX_PACKAGE: usize = 8 * 1024 * 1024;
-pub(crate) const FONTS: &[&str] = &[
-    "Cormorant Garamond",
-    "Allura",
-    "Long Cang",
-    "Sacramento",
-    "Cinzel",
-    "Space Mono",
-    "Outfit",
-    "Antonio",
-    "Instrument Serif",
-];
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
@@ -112,6 +101,7 @@ fn manifest(signed: &SignedIndex, public_key: &str) -> Result<Manifest, String> 
         .map_err(|_| "模板更新签名校验失败，已保留原模板")?;
     let value: Manifest =
         serde_json::from_str(&signed.index).map_err(|_| "模板更新索引格式不正确")?;
+    let historical = value.revision < config().bundled_revision;
     if value.format != "yingkuang-template-feed"
         || value.schema_version != 1
         || value.revision == 0
@@ -127,11 +117,17 @@ fn manifest(signed: &SignedIndex, public_key: &str) -> Result<Manifest, String> 
         || value.bytes > MAX_CATALOG
         || !(1..=100).contains(&value.template_count)
         || value.notes.chars().count() > 2000
-        || value.fonts.len() > FONTS.len()
-        || value
-            .fonts
-            .iter()
-            .any(|font| !FONTS.contains(&font.as_str()))
+        || value.fonts.len() > crate::fonts::builtin_count()
+        || !value.fonts.iter().all(|font| {
+            crate::fonts::is_builtin(font)
+                || (historical
+                    && font.len() <= 80
+                    && font.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                    && !font.starts_with("YingkuangFont")
+                    && font
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b" -".contains(&b)))
+        })
     {
         return Err("模板更新索引字段不受支持".into());
     }
@@ -243,7 +239,7 @@ pub(crate) fn validate_template_entry(
     template: &Value,
     require_builtin: bool,
     require_demo_cover: bool,
-    strict_builtin_fonts: bool,
+    allowed_archive_fonts: Option<&[String]>,
 ) -> Result<(), String> {
     let cover_ok = if require_demo_cover {
         template["cover"] == "/demo.jpg"
@@ -345,14 +341,15 @@ pub(crate) fn validate_template_entry(
                 source,
                 "signatureImage" | "shape" | "paletteStrip" | "vectorMark"
             );
-            if strict_builtin_fonts
+            if let Some(archives) = allowed_archive_fonts
                 && !non_text
                 && layer["fontFamily"]
                     .as_str()
                     .unwrap()
                     .split(',')
                     .any(|font| {
-                        !FONTS.contains(&font.trim())
+                        !crate::fonts::is_builtin(font.trim())
+                            && !archives.iter().any(|s| s == font.trim())
                             && !["serif", "sans-serif", "monospace"].contains(&font.trim())
                     })
             {
@@ -472,7 +469,16 @@ pub(crate) fn validate_template_entry(
     Ok(())
 }
 
+#[cfg(test)]
 fn validate_catalog(source: &str, expected_count: usize) -> Result<(), String> {
+    validate_catalog_fonts(source, expected_count, &[])
+}
+
+fn validate_catalog_fonts(
+    source: &str,
+    expected_count: usize,
+    archives: &[String],
+) -> Result<(), String> {
     let catalog: Value = serde_json::from_str(source).map_err(|_| "官方模板不是有效 JSON")?;
     let templates = catalog["templates"]
         .as_array()
@@ -485,7 +491,7 @@ fn validate_catalog(source: &str, expected_count: usize) -> Result<(), String> {
         return Err("官方模板格式不支持".into());
     }
     for template in templates {
-        validate_template_entry(template, true, true, true)?;
+        validate_template_entry(template, true, true, Some(archives))?;
         if !ids.insert(template["id"].as_str().unwrap()) {
             return Err("官方模板存在重复 ID".into());
         }
@@ -518,7 +524,14 @@ fn verify_package(pack: &OfficialPackage) -> Result<Manifest, String> {
     {
         return Err("官方模板文件校验失败，已保留原模板".into());
     }
-    validate_catalog(&pack.catalog, value.template_count)?;
+    // Only authenticated, older snapshots may use names declared by that
+    // release but no longer installed. The current catalog stays strict.
+    let archive: &[String] = if value.revision < config().bundled_revision {
+        &value.fonts
+    } else {
+        &[]
+    };
+    validate_catalog_fonts(&pack.catalog, value.template_count, archive)?;
     let catalog: Value = serde_json::from_str(&pack.catalog).map_err(|_| "官方模板格式无效")?;
     if catalog["revision"].as_u64() != Some(value.revision)
         || catalog["contentVersion"] != value.version

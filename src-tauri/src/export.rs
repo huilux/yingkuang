@@ -1302,11 +1302,11 @@ fn load_font(
     weight: u16,
     cache: &mut HashMap<String, FontArc>,
 ) -> Result<FontArc, String> {
-    let cache_key = format!("{family}-{weight}");
+    let requested = crate::fonts::primary_family(family);
+    let cache_key = format!("{requested}-{weight}");
     if let Some(font) = cache.get(&cache_key) {
         return Ok(font.clone());
     }
-    let requested = family.split(',').next().unwrap_or("sans-serif").trim();
     let font = crate::fonts::managed_font(requested, weight).ok_or_else(|| {
         format!("不支持字体 {requested}，请在水印面板选择内置字体或导入原字体文件")
     })??;
@@ -3966,7 +3966,7 @@ mod tests {
             region: "bottom".to_owned(),
             x: 0.5,
             y: 0.5,
-            font_family: "DejaVu Sans, sans-serif".to_owned(),
+            font_family: "Inter, Noto Sans SC, sans-serif".to_owned(),
             font_size: 24.0,
             font_weight: 500,
             color: "#202522".to_owned(),
@@ -6051,7 +6051,7 @@ mod tests {
             region: "bottom".to_owned(),
             x: 0.5,
             y: 0.5,
-            font_family: "DejaVu Sans, sans-serif".to_owned(),
+            font_family: "Inter, Noto Sans SC, sans-serif".to_owned(),
             font_size: 24.0,
             font_weight: 500,
             color: "#202522".to_owned(),

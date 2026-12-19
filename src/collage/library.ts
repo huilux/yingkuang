@@ -1,3 +1,4 @@
+import { resolveFontFamily } from "../font-families.ts";
 import { contactSheetIssue, type ContactSheetLayout } from "../contact-sheet.ts";
 import type { PhotoAsset, WatermarkLayer } from "../types";
 import type { ReviewSets } from "../photo-scope";
@@ -87,7 +88,7 @@ function cleanMark(mark: WatermarkLayer): WatermarkLayer {
     region: "canvas",
     x,
     y,
-    fontFamily,
+    fontFamily: resolveFontFamily(fontFamily),
     fontWeight,
     fontSize,
     color,
