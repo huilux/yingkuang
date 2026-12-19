@@ -75,6 +75,8 @@ GDK_BACKEND=x11 /usr/bin/python3 scripts/render-parity.py http://127.0.0.1:1422
 
 第一条检查完整界面交互，第二条将模板卡片、画布与真实 Rust 输出对照。修改几何、字体、模糊或阴影时应运行相应对照。`GDK_BACKEND=x11` 避免测试窗口误用桌面的 Wayland 会话。
 
+`parity` 还会运行[全模板笔画对照](scripts/template-ink-parity.js)。每款官方模板检查 72 个基础组合和 160 个补充组合，分别覆盖常用画幅、精确尺寸、单项 EXIF 和长器材名。另用 200 组大字号样例检查手动字距，用 48 组日期、器材和 Tab 样例检查四档字重，另用 24 组大字号样例核对跨空格字偶距与组合重音。额外使用带文件名、留白、格内缩放的拼图逐个检查低质量 JPEG 圆点。WebKit 记录笔画边界，从可编辑文档走导出规划和文字冻结流程，[Rust 测试](src-tauri/src/export/layout_parity.rs)逐层绘制同一请求，检测图层相交、越界以及两端的尺寸和中心偏移。另选取部分样例按长边 480、1080 和 3840 像素复核。测试独立比对可见图层集合，并针对 480 × 203 成品逐个隐藏圆点，在真实 PNG、JPEG 80 和 JPEG 92 编解码后检查局部色差。对含独立圆点的横向布局另测 480 × 160、320 × 135、480 × 120 和 480 × 203 极低质量输出。用 [组合编辑回归](scripts/combination-layout-regression.js) 验证整组和单个成员的双轴位移、跨组对齐与微调，再用 [编辑器导出回归](scripts/layout-editing-regression.js) 比对真实画布和出队前的导出请求。[笔画边界回归](scripts/print-constraints-regression.js)另外检查字体宽度、紧凑行高、胶囊描边与分隔点微调。[预览尺寸回归](scripts/proof-resolution-regression.js)验证同一比例下改变输出大小时的细线。模板改变后需要先同步离线目录，测试才能读取新版。
+
 用 `--suite core` 运行保存、关闭、恢复、导入、导出及渲染等核心流程，`--suite extended` 运行其余专项。`--suite all` 在同一视口串行执行两组，适合排查用例间的状态影响。新增独立回归需登记在 [UI 清单](scripts/ui-checks.json)，Node 和 Python 测试会检查遗漏、重复和分组覆盖。
 
 失败时先看对应任务的最后一条 `running` 或 `progress`，再按相同分组和窗口复现。通过后，任务摘要列出耗时最长的五项。修改 CI 时还要验证[复用条件和合并检查](docs/release.md#检查与复用)。

@@ -1,6 +1,8 @@
 mod contact_sheet;
 mod graphics;
 mod ink;
+#[cfg(test)]
+mod layout_parity;
 mod marks;
 mod typography;
 mod variable_kerning;
@@ -4338,7 +4340,7 @@ mod tests {
         assert!(render_item(&request.items[0], &request.settings).is_err());
     }
 
-    fn test_settings(directory: &Path) -> ExportSettings {
+    pub(super) fn test_settings(directory: &Path) -> ExportSettings {
         ExportSettings {
             directory: directory.to_string_lossy().into_owned(),
             format: "jpeg".to_owned(),
