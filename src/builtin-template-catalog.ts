@@ -46,7 +46,7 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
   if(frame.photoBorderColor!==undefined&&!color(frame.photoBorderColor))return false;
   if ((frame.type !== "blur" && frame.type !== "solid") || !color(frame.color) ||
       !bounded(frame.blur, 200) || !bounded(frame.brightness, 200) || !bounded(frame.paddingX, 100) ||
-      !bounded(frame.paddingY, 100) || !bounded(frame.radius, 100) || !bounded(frame.shadow, 100)) return false;
+      !bounded(frame.paddingY, 100) || (frame.mountWidth !== undefined && !bounded(frame.mountWidth,40)) || !bounded(frame.radius, 100) || !bounded(frame.shadow, 100)) return false;
   for (const region of ["top", "bottom", "left", "right"]) {
     const settings = value.regions[region];
     if (!record(settings) || typeof settings.enabled !== "boolean" || !bounded(settings.extra, 100) ||

@@ -85,7 +85,7 @@ export function moveWorkspaceHistory(
 const frameLabels: Record<keyof FrameSettings, string> = {
   canvasRatio: "画布比例", type: "相框类型", color: "相框颜色", blur: "模糊程度",
   brightness: "背景亮度", paddingX: "水平留白", paddingY: "垂直留白", radius: "圆角",
-  shadow: "阴影", photoBorderWidth: "描边宽度", photoBorderColor: "描边颜色",
+  mountWidth: "装裱黑框", shadow: "阴影", photoBorderWidth: "描边宽度", photoBorderColor: "描边颜色",
 };
 
 export function describeEdit(before: EditorDocument, after: EditorDocument) {

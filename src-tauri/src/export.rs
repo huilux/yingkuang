@@ -271,6 +271,8 @@ struct FrameSettings {
     radius: f32,
     shadow: f32,
     #[serde(default)]
+    mount_width: f32,
+    #[serde(default)]
     canvas_ratio: Option<f32>,
     #[serde(default)]
     photo_border_width: Option<f32>,
@@ -646,6 +648,7 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
         || !bounded(frame.padding_y, 100.0)
         || !bounded(frame.radius, 100.0)
         || !bounded(frame.shadow, 100.0)
+        || !bounded(frame.mount_width, 40.0)
         || frame
             .canvas_ratio
             .is_some_and(|ratio| !ratio.is_finite() || !(0.1..=10.0).contains(&ratio))
@@ -1613,6 +1616,45 @@ fn render_item_with_renderer(
     render_original(item, settings, renderer, source)
 }
 
+fn draw_mount(canvas: &mut RgbaImage, photo: Rect, scale: f32, frame: &FrameSettings) {
+    let pad_x = frame.padding_x * 5.5;
+    let pad_y = frame.padding_y * 6.0;
+    let w = frame.mount_width;
+    if pad_x.min(pad_y) <= w {
+        return;
+    }
+    let x0 = ((photo.x - pad_x) * scale).round() as u32;
+    let y0 = ((photo.y - pad_y) * scale).round() as u32;
+    let x1 = (((photo.x + photo.width + pad_x) * scale).round() as u32).min(canvas.width());
+    let y1 = (((photo.y + photo.height + pad_y) * scale).round() as u32).min(canvas.height());
+    let fade = (120.0 * scale).round() as u32;
+    for y in y1..(y1 + fade).min(canvas.height()) {
+        let alpha = 0.08 * (1.0 - (y - y1) as f32 / fade as f32);
+        for x in x0..x1 {
+            canvas
+                .get_pixel_mut(x, y)
+                .blend(&Rgba([24, 24, 24, (alpha * 255.0).round() as u8]));
+        }
+    }
+    for y in y0..y1 {
+        let dy = (y - y0).min(y1 - y - 1);
+        for x in x0..x1 {
+            let d = ((x - x0).min(x1 - x - 1).min(dy) as f32 + 0.5) / scale;
+            if d >= w + 32.0 {
+                continue;
+            }
+            let alpha = if d < w {
+                1.0
+            } else {
+                0.34 * (1.0 - (d - w) / 32.0).powi(2)
+            };
+            canvas
+                .get_pixel_mut(x, y)
+                .blend(&Rgba([24, 24, 24, (alpha * 255.0).round() as u8]));
+        }
+    }
+}
+
 fn render_original(
     item: &ExportItem,
     settings: &ExportSettings,
@@ -1684,6 +1726,10 @@ fn render_original(
         item.document.frame.shadow,
         item.document.frame.radius * 2.0,
     );
+    let frame = &item.document.frame;
+    if frame.mount_width > 0.0 {
+        draw_mount(&mut canvas, geometry.photo, scale, frame);
+    }
     let photo_radius_px = item.document.frame.radius * scale * 2.0;
     apply_rounded_corners(&mut photo, photo_radius_px.round() as u32);
     if let Some(border_width) = item.document.frame.photo_border_width
@@ -3830,6 +3876,7 @@ mod tests {
                 padding_y: 4.0,
                 radius: 0.0,
                 shadow: 0.0,
+                mount_width: 0.0,
                 canvas_ratio: None,
                 photo_border_width: None,
                 photo_border_color: None,

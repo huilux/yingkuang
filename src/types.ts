@@ -65,6 +65,7 @@ export interface FrameSettings {
   paddingY: number;
   radius: number;
   shadow: number;
+  mountWidth?: number;
   /** Optional inset border drawn inside the photo edge in 1000-short-edge units (0..=20). */
   photoBorderWidth?: number;
   /** Optional #RRGGBB hex color for the photo inner border (defaults to #FFFFFF). */

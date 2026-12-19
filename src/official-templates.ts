@@ -15,6 +15,7 @@ export function prepareOfficialCatalog(templates:TemplateRecord[],defaultTemplat
     version:1,
     frame:{
       ...pick(source.frame,["type","color","blur","brightness","paddingX","paddingY","radius","shadow","canvasRatio"]),
+      ...(source.frame.mountWidth!==undefined?{mountWidth:source.frame.mountWidth}:{}),
       ...(source.frame.photoBorderWidth!==undefined?{photoBorderWidth:source.frame.photoBorderWidth}:{}),
       ...(source.frame.photoBorderColor!==undefined?{photoBorderColor:source.frame.photoBorderColor}:{}),
     },

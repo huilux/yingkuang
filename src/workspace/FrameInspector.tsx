@@ -99,7 +99,7 @@ export function FrameInspector({
     onToggle: (event: React.SyntheticEvent<HTMLDetailsElement>) => onToggle(name, event.currentTarget.open),
   });
   function slider(
-    property: "blur" | "brightness" | "paddingX" | "paddingY" | "radius" | "shadow",
+    property: "blur" | "brightness" | "paddingX" | "paddingY" | "radius" | "shadow" | "mountWidth",
     label: string,
     max: number,
     step = 1,
@@ -110,7 +110,7 @@ export function FrameInspector({
       <SliderRow
         label={label}
         displayLabel={property === "paddingX" ? "水平留白" : property === "paddingY" ? "垂直留白" : label}
-        value={frame[property]}
+        value={frame[property]??0}
         resetValue={baseline?.frame[property]}
         min={min}
         max={max}
@@ -127,7 +127,8 @@ export function FrameInspector({
         onChange={(value) => {
           const start = beforeAdjust?.frame ?? frame;
           onUpdate((draft) => {
-            draft.frame[property] = value;
+            if(property==="mountWidth"&&!value) delete draft.frame.mountWidth;
+            else draft.frame[property] = value;
             if (linked && (property === "paddingX" || property === "paddingY")) {
               const other = property === "paddingX" ? "paddingY" : "paddingX";
               draft.frame[other] = value === start[property] ? start[other] : value;
@@ -211,8 +212,8 @@ export function FrameInspector({
         />
         {frame.type === "blur" ? (
           <>
-            {slider("blur", "模糊程度", 70)}
-            {slider("brightness", "背景亮度", 130, 1, "%", 30)}
+            {slider("blur", "模糊程度", 200)}
+            {slider("brightness", "背景亮度", 200, 1, "%", 30)}
           </>
         ) : (
           <>
@@ -345,6 +346,7 @@ export function FrameInspector({
         <div className="frame-effects">
           {slider("radius", "照片圆角", 32, 0.1)}
           {slider("shadow", "照片阴影", 100)}
+          {slider("mountWidth", "装裱黑框", 40, 0.5)}
           <SliderRow
             label="照片内细边"
             displayLabel="照片细边"

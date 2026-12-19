@@ -87,7 +87,7 @@ function warmBackdrop(
   canvas: HTMLCanvasElement,
 ) {
   const bank = samples.get(photo)?.frames;
-  if (!bank || (frame.type === "solid" && !frame.shadow)) return;
+  if (!bank || (frame.type === "solid" && !frame.shadow && !frame.mountWidth)) return;
   const key = backdropKey(frame, geometry, photo);
   if (bank.has(key)) return;
   const copy = document.createElement("canvas");
@@ -161,6 +161,28 @@ export async function rasterize(
     if (frame.shadow && !signal.aborted) await drawShadow(buffer, frame, geometry, signal);
     if (signal.aborted) return null;
     if (buffer !== canvas) context.drawImage(buffer, 0, 0, canvas.width, canvas.height);
+  }
+  if (!background && frame.mountWidth) {
+    // A recessed mat follows the photo regardless of aspect ratio.
+    const w = frame.mountWidth, padX = frame.paddingX * 5.5, padY = frame.paddingY * 6;
+    if (Math.min(padX,padY)>w) {
+      context.save();
+      context.scale(canvas.width/width,canvas.height/height);
+      const ring=(offset:number,weight:number,alpha:number)=>{
+        context.strokeStyle=`rgba(24,24,24,${alpha})`;
+        context.lineWidth=weight;
+        context.strokeRect(photo.x-padX+offset,photo.y-padY+offset,photo.width+2*(padX-offset),photo.height+2*(padY-offset));
+      };
+      for(let i=0;i<16;i++)ring(w+i*2+1,2,.34*(1-i/16)**2);
+      ring(w/2,w,1);
+      const bottom = photo.y+photo.height+padY;
+      const fade = context.createLinearGradient(0,bottom,0,bottom+120);
+      fade.addColorStop(0,"rgba(24,24,24,.08)");
+      fade.addColorStop(1,"rgba(24,24,24,0)");
+      context.fillStyle=fade;
+      context.fillRect(photo.x-padX,bottom,photo.width+2*padX,120);
+      context.restore();
+    }
   }
   if (!background && warmFrame && photoSource && maxDimension >= 280 && maxDimension <= 560)
     warmBackdrop(photoSource, frame, geometry, canvas);
@@ -256,7 +278,7 @@ export function usePreviewBackdrop(
       if (!--record.users) samples.delete(photo);
     };
   }, [photo]);
-  const solid = frame.type === "solid" && !frame.shadow;
+  const solid = frame.type === "solid" && !frame.shadow && !frame.mountWidth;
   // Switching away from a blur used to stretch the previous backdrop below
   // the new photo for a few frames. A flat colour never needs an SVG decode.
   const color = solid ? frame.color : null;
