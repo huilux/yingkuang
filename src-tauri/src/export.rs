@@ -4247,6 +4247,23 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Local proof of previously frozen template export requests"]
+    fn local_watermark_proof() {
+        let root = std::path::PathBuf::from(std::env::var_os("YINGKUANG_PROOF_DIR").unwrap());
+        let items: Vec<ExportItem> =
+            serde_json::from_slice(&fs::read(root.join("requests.json")).unwrap()).unwrap();
+        assert!(!items.is_empty());
+        let settings = test_settings(&root);
+        for (idx, item) in items.iter().enumerate() {
+            let (photo, _, _) =
+                render_item(item, &settings).unwrap_or_else(|e| panic!("proof {}: {e}", idx + 1));
+            photo
+                .save(root.join(format!("proof-{:03}.png", idx + 1)))
+                .unwrap();
+        }
+    }
+
+    #[test]
     fn png_signature_preserves_alpha_center_rotation_and_requires_no_font() {
         let mut document = test_document();
         let mut layer = test_layer("signatureImage");
