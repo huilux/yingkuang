@@ -11,12 +11,38 @@
   design.layers=design.layers.map((layer,i)=>({...layer,source:'custom',customValue:`Caption ${i}`}));
   const paths=Array.from({length:1000},(_,i)=>`/generated/perf-${i}.jpg`);
   const projectInfo={id:'perf',path:'/generated/perf.yingkuang.json',name:'Perf',savedDigest:'0'.repeat(64)};
-  localStorage.setItem(key,JSON.stringify({paths,activePath:paths[0],checkedPaths:paths,projectInfo,documentsByPath:Object.fromEntries(paths.map(path=>[path,design]))}));
-  mockIPC((command,args)=>command==='inspect_images_resilient'?{items:args.paths.map(path=>({id:path,path,fileName:path.split('/').pop(),width:6000,height:4000,megapixels:24,thumbnailDataUrl:'/demo.jpg',metadata:{}})),failures:[]}:command==='load_editor_photo'?'/demo.jpg':undefined,{shouldMockEvents:true});
+  // A thousand documents plus the bundled catalog can exceed WebKit's
+  // inline quota. Exercise the desktop snapshot protocol in that case.
+  const {createSessionStore}=await import('/src/session-snapshots.ts');
+  const files=new Map();
+  const nativeSnapshot=async(command,args)=>{
+    if(command==='write_session_snapshot'){
+      const bytes=new TextEncoder().encode(args.content);
+      const hash=await digest.call(crypto.subtle,'SHA-256',bytes);
+      const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+      files.set(id,args.content);
+      return id;
+    }
+    if(command==='read_session_snapshot')return files.get(args.id);
+    if(command==='release_session_snapshot')files.delete(args.id);
+  };
+  const snapshot=()=>{
+    const value=JSON.parse(localStorage.getItem(key));
+    if(value.format!=='yingkuang-session-snapshot-v1')return value;
+    return {...JSON.parse(files.get(value.current)),...value.position};
+  };
+  const initial=JSON.stringify({paths,activePath:paths[0],checkedPaths:paths,projectInfo,documentsByPath:Object.fromEntries(paths.map(path=>[path,design]))});
+  const digest=crypto.subtle.digest;
+  localStorage.removeItem(key);
+  await createSessionStore(key,nativeSnapshot).save(initial);
+  mockIPC((command,args)=>{
+    if(command==='inspect_images_resilient')return {items:args.paths.map(path=>({id:path,path,fileName:path.split('/').pop(),width:6000,height:4000,megapixels:24,thumbnailDataUrl:'/demo.jpg',metadata:{}})),failures:[]};
+    if(command==='load_editor_photo')return '/demo.jpg';
+    return nativeSnapshot(command,args);
+  },{shouldMockEvents:true});
   const host=document.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2500';document.body.append(host);
   const root=createRoot(host),clone=window.structuredClone,write=Storage.prototype.setItem;
   let clones=0,writes=0,commits=0,digests=0;
-  const digest=crypto.subtle.digest;
   try {
     const {default:App}=await import(`/src/App.tsx?workspace-performance=${Date.now()}`);
     root.render(React.createElement(React.Profiler,{id:'workspace',onRender:()=>commits++},React.createElement(App)));
@@ -32,10 +58,10 @@
     t.assert(clones<100,`Closed export dialog cloned the entire workspace: ${clones} document clones`);
     t.assert(writesDuringGesture<=1,`Gesture rewrote the complete session ${writesDuringGesture} times`);
     slider.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));await t.frame();
-    await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).documentsByPath[paths[0]].frame.blur===original+direction*10,'Gesture final state was not saved');
+    await t.waitFor(()=>snapshot().documentsByPath[paths[0]].frame.blur===original+direction*10,'Gesture final state was not saved');
     host.querySelector('[aria-label="撤销"]').click();await t.frame();
     t.assert(Number(slider.value)===original,'Undo did not restore the complete gesture in the inspector');
-    await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).documentsByPath[paths[0]].frame.blur===original,'Undo was not saved after the coalescing interval');
+    await t.waitFor(()=>snapshot().documentsByPath[paths[0]].frame.blur===original,'Undo was not saved after the coalescing interval');
     const ctx=await t.context(host);
     const background=()=>ctx.stage.findOne('.preview-backdrop')?.image();
     await t.waitFor(background,'Missing frame preview');
@@ -57,13 +83,13 @@
     const gridUpdates=await scroll(grid,'scrollTop');
     crypto.subtle.digest=function(...args){digests++;return digest.apply(this,args);};
     grid.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
-    await t.waitFor(()=>JSON.parse(localStorage.getItem(key)).activePath===paths[1],'Navigation was not saved');
+    await t.waitFor(()=>snapshot().activePath===paths[1],'Navigation was not saved');
     await pause(450);
     const counts={stripUpdates,gridUpdates,backdropEdge,digests};
     t.assert(stripUpdates<4 && gridUpdates<4 && backdropEdge<=560 && digests===0,
       'Extra work during photo navigation: '+JSON.stringify(counts));
     grid.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
     await t.waitFor(()=>digests>0,'Changing the checked set did not check for unsaved changes');
-    return {photos:1000,...counts,documentClones:clones,writesDuringGesture,editMs:Math.round(editMs),finalStateSaved:true,undoGrouped:true};
+    return {photos:1000,...counts,documentClones:clones,writesDuringGesture,editMs:Math.round(editMs),nativeSnapshots:files.size,finalStateSaved:true,undoGrouped:true};
   }finally{crypto.subtle.digest=digest;window.structuredClone=clone;Storage.prototype.setItem=write;root.unmount();host.remove();clearMocks();saved===null?localStorage.removeItem(key):localStorage.setItem(key,saved);}
 })();

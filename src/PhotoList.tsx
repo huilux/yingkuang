@@ -44,6 +44,7 @@ export function PhotoList({
   const inset = useRef(0);
   const pendingFocus = useRef<{ id: string; part: string; locate?: boolean } | undefined>(undefined);
   const virtual = photos.length > virtualPhotoThreshold;
+  const hasPhotos = photos.length > 0;
   const numbered = useMemo(() => numberedSeries(photos), [photos]);
   const edges = useMemo(
     () => filmstripOffsets(photos, view.height, view.width, textScale),
@@ -119,6 +120,8 @@ export function PhotoList({
     reveal(node, "scrollLeft", target.reveal, nearby, updateView);
     updateView();
   }
+  // The empty workspace hides the strip. Measure again before painting
+  // the first photos, without waiting for the asynchronous resize event.
   useLayoutEffect(() => {
     const node = list.current;
     if (!node) return;
@@ -161,7 +164,7 @@ export function PhotoList({
       node.removeEventListener("wheel", wheel);
       rail.removeEventListener("wheel", wheel);
     };
-  }, []);
+  }, [hasPhotos]);
   useLayoutEffect(() => {
     const node = list.current;
     if (!node || !view.width || !node.clientWidth || activeIndex < 0) {
