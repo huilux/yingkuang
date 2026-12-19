@@ -152,7 +152,17 @@ with tempfile.TemporaryDirectory(prefix='yingkuang-native-') as directory:
                   const preflight = await invoke('preflight_export', {request});
                   if (unrotated.largestWidth === preflight.largestWidth && unrotated.largestHeight === preflight.largestHeight) throw Error('Rotation was not applied');
                   if (!preflight.ready) throw Error(JSON.stringify(preflight));
-                  const summary = await invoke('export_images', {request});
+                  // Force the same arrival order as cancelling during transfer
+                  // of a large batch, without a timing-dependent sleep.
+                  const early = crypto.randomUUID();
+                  await invoke('begin_export_task', {runId:early});
+                  await invoke('cancel_export', {runId:early});
+                  const stopped = await invoke('export_images', {request,runId:early});
+                  if (!stopped.cancelled || stopped.succeeded || stopped.failed) throw Error('Early cancel was lost');
+                  const runId = crypto.randomUUID();
+                  await invoke('begin_export_task', {runId});
+                  await invoke('cancel_export', {runId:early});
+                  const summary = await invoke('export_images', {request,runId});
                   if (summary.succeeded !== 1 || summary.failed !== 0) throw Error(JSON.stringify(summary));
                   done({passed:true,width:preflight.largestWidth,height:preflight.largestHeight});
                 })().catch(error=>done({passed:false,error:String(error)}));''', [str(photo), document, settings])

@@ -1,6 +1,13 @@
 // Browser integration helpers: use Konva's public scene API for observations,
 // but drive user actions through DOM mouse/wheel/input events.
 export const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+export async function testReact() {
+  const resource = name => performance.getEntriesByType("resource")
+    .find(entry => entry.name.includes(`/deps/${name}.js?`)).name;
+  const { default: React } = await import(resource("react"));
+  const { default: { createRoot } } = await import(resource("react-dom_client"));
+  return { React, createRoot };
+}
 export async function browseTemplates(root) {
   await waitFor(() => root.querySelector('#tab-template'), 'Template tab missing');
   const tab = root.querySelector('#tab-template');

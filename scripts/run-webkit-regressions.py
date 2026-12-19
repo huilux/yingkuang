@@ -101,6 +101,10 @@ def loaded(_view, event):
         try {
           const report = await (0, eval)(check.source);
           reports.push({name: check.name, report, durationMs: Math.round(performance.now() - start)});
+          // A check may unmount React while a Tauri promise is still resolving.
+          // Give WebKit's callback registry one turn to retire those callbacks
+          // before the next check reuses the same page.
+          await new Promise(resolve => setTimeout(resolve, 120));
         }
         catch (error) { throw new Error(check.name + ': ' + String(error)); }
       }

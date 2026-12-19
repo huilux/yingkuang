@@ -5,7 +5,10 @@
   const { captureWorkspaceSnapshot, encodeWorkspaceBody } = await import("/src/workspace-snapshot.ts");
   const { createWorkspaceDigest, projectDigest, encodePhotoProject } = await import("/src/project-files.ts");
   const { defaultBatchSyncOptions, synchronizeDocument } = await import("/src/batch-sync.ts");
-  const { planBatch } = await import("/src/batch-plan.ts");
+  const { planBatch, planBatchAsync } = await import("/src/batch-plan.ts");
+  const { createLayoutCache } = await import("/src/layout-cache.ts");
+  const { resolveBrowserLayout } = await import("/src/browser-layout.ts");
+  const { ensureFontsLoaded, fontMetricsRevision } = await import("/src/font-library.ts");
   const { mergeTemplatesWithSources, unpackSourceTemplates } = await import("/src/template-sources.ts");
   const template = catalog.templates.find(item => item.id === catalog.defaultTemplateId);
   const metadata = {
@@ -62,6 +65,45 @@
     synchronizeDocument(document, target, options)));
   const targets = { photos: input.photos.slice(1), documents: input.documents, templates: input.templateByPhoto };
   await measure("batchPlan", () => planBatch(targets, { kind: "custom", document, options, source: input.photos[0] }));
+
+  // A no-op plan alone misses the cost of projecting actual position
+  // changes. Give every photograph a distinct time to exercise both caches.
+  const grouped = catalog.templates.find(item => item.id === "wm-003");
+  const photos = input.photos.map((photo, i) => {
+    const hh = String(Math.floor(i / 60)).padStart(2, "0"), mm = String(i % 60).padStart(2, "0");
+    return { ...photo, metadata: { ...metadata, capturedAt: `2026:08:22 ${hh}:${mm}:10` } };
+  });
+  const source = photos[0], moved = documentFromTemplate(grouped, source);
+  await ensureFontsLoaded(moved.layers.map(layer => layer.fontFamily));
+  const group = moved.layers.find(layer => layer.source === "iso").groupId;
+  if (!group) throw Error("The position benchmark requires a parameter group");
+  for (const layer of moved.layers) if (layer.groupId === group) layer.y -= .001;
+  let projections = 0;
+  const cache = createLayoutCache((doc, photo) => {
+    projections++;
+    return resolveBrowserLayout(doc, photo);
+  }, fontMetricsRevision);
+  const rawDocuments = {}, documents = {};
+  for (const photo of photos) {
+    const doc = documentFromTemplate(grouped, photo);
+    rawDocuments[photo.id] = doc;
+    documents[photo.id] = cache.prepare(doc, photo).document;
+  }
+  const start = performance.now();
+  let firstSampleMs;
+  const plan = await planBatchAsync({
+    ...targets, photos: photos.slice(1), rawDocuments, documents, resolve: cache.project, prepare: cache.prepare,
+  }, { kind: "custom", source, document: moved, options: { ...options, position: true } }, {
+    signal: new AbortController().signal,
+    onProgress: (_, samples) => { if (samples.length) firstSampleMs ??= performance.now() - start; },
+  });
+  const ready = performance.now(), beforeApply = projections;
+  for (const item of plan.changes) cache.prepare(item.document, item.photo);
+  const reuseMs = performance.now() - ready;
+  if (plan.changes.length !== photos.length - 1 || projections !== beforeApply) {
+    throw Error("Reviewed positions were lost or measured again on apply");
+  }
+  report.positionTrial = { targets: plan.changes.length, firstSampleMs, elapsedMs: ready - start, reuseMs };
 
   const backup = serializeTemplateBackup(catalog.templates, template.id);
   const sources = Array.from({length: 5}, (_, i) => ({config: {id: "demo-" + i, enabled: true}, current: {catalog: backup}}));
