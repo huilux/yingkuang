@@ -41,6 +41,7 @@ function envelope(index,signature,catalog) {return JSON.stringify({format:'yingk
 function checkRendererVersion(templates, version) {
   const modern = templates.some(t => Object.values(t.layouts).some(doc =>
     doc.frame.photoBorderWidth !== undefined ||
+    doc.alignments?.some(rule => rule.fitOnlyGap !== undefined) ||
     doc.layers.some(layer => layer.shapeOptions || layer.paletteOptions || layer.markOptions ||
       layer.letterSpacing !== undefined || layer.lineHeight !== undefined || layer.textAlign !== undefined ||
       layer.textOptions?.maxHeight !== undefined ||

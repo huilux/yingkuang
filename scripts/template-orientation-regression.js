@@ -55,7 +55,14 @@
   // Export freezes visible EXIF labels into literals. Verify their actual text
   // independently, then compare every geometry/style/rule field with the author document.
   const exportComparable=(actual,author,p)=>{
-    const result=structuredClone(actual);
+    const {inkPairs,...result}=structuredClone(actual);
+    // In this layout every visible caption participates in a positioning
+    // rule. Check the native candidates separately from editable project data.
+    const ids=author.layers.filter(layer=>layer.visible && layer.opacity>0 &&
+      (layer.region==='canvas'||author.regions[layer.region].enabled) && resolveLayerText(layer,p).trim()).map(l=>l.id);
+    const pairs=ids.flatMap((id,i)=>ids.slice(i+1).map(other=>[id,other]));
+    t.assert(comparable(inkPairs)===comparable(pairs),'Rotation changed native collision coverage');
+    t.assert(!('inkPairs' in author),'Export candidates leaked into the orientation document');
     for(const layer of result.layers){const expected=author.layers.find(item=>item.id===layer.id);t.assert(expected,'Export added an unexpected layer');
       if(expected.visible&&(expected.region==='canvas'||author.regions[expected.region].enabled)&&expected.source!=='signatureImage'){
         t.assert(layer.source==='custom'&&layer.customValue===resolveLayerText(expected,p).replace(/\r\n?/g,'\n'),'Export changed the frozen metadata text');
@@ -70,7 +77,10 @@
   const textButton=text=>[...host.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
   const card=()=>[...host.querySelectorAll('.template-card')].find(item=>item.querySelector('.template-card-copy')?.textContent===template.name);
   const crop=()=>snapshot().cropsByPath?.[photo.path];
-  const assertNodes=(ctx,doc,p,message)=>{
+  // Session snapshots store the author's anchors. Frozen exports already
+  // contain output positions and must be checked without another layout pass.
+  const assertNodes=(ctx,input,p,message,frozen=false)=>{
+    const doc=frozen?input:resolveBrowserLayout(input,p);
     const geometry=calculateGeometry(p,doc);
     for(const layer of doc.layers.filter(layer=>layer.visible&&(layer.region==='canvas'||doc.regions[layer.region].enabled))){
       const expected=layerPosition(layer,geometry),node=ctx.world.findOne(`#${layer.id}`);
@@ -113,9 +123,9 @@
     await t.openExport(host, 'current');await t.frame();
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();
     await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Export missing');
-    t.assert(exportComparable(exported.items[0].document,automatic,rotatedPhoto)===comparable(automatic),'Export does not use automatic portrait layout');
+    t.assert(exportComparable(exported.items[0].document,automatic,rotatedPhoto)===comparable(resolveBrowserLayout(automatic,rotatedPhoto)),'Export does not use automatic portrait layout');
     t.assert(exported.items[0].crop.rotation===90,'Export lost the rotation');
-    assertNodes(editor,exported.items[0].document,rotatedPhoto,'Export positions');
+    assertNodes(editor,exported.items[0].document,rotatedPhoto,'Export positions',true);
     button('关闭',host.querySelector('.result-dialog')).click();await t.frame();
     root.unmount();root=createRoot(host);root.render(React.createElement(App));
     await t.browseTemplates(host);
@@ -150,8 +160,8 @@
     assertNodes(await t.context(host.querySelector('.result-preview-dialog')),ungrouped,photo,'Ungrouped preview');button('关闭成品预览').click();await t.frame();
     exported=undefined;await t.openExport(host, 'current');await t.frame();
     [...host.querySelectorAll('.export-dialog button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Ungrouped export missing');
-    t.assert(exportComparable(exported.items[0].document,ungrouped,photo)===comparable(ungrouped),'Export restored groups or changed the ungrouped layout');
-    assertNodes(ungroupedEditor,exported.items[0].document,photo,'Ungrouped export positions');
+    t.assert(exportComparable(exported.items[0].document,ungrouped,photo)===comparable(resolveBrowserLayout(ungrouped,photo)),'Export restored groups or changed the ungrouped layout');
+    assertNodes(ungroupedEditor,exported.items[0].document,photo,'Ungrouped export positions',true);
     return{measuredCases,landscapeToPortrait:true,portraitToLandscape:true,reapplyUnchanged:true,sourceDocumentsPreserved:true,undoRedoTogether:true,mainPreviewAndExport:true,restart:true,ungroupAcrossOrientations:true,ungroupUndoRedo:true,ungroupMainPreviewAndExport:true};
   }finally{root.unmount();host.remove();clearMocks();for(const[key,value]of saved)value===null?localStorage.removeItem(key):localStorage.setItem(key,value);}
 })();

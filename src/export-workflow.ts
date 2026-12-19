@@ -77,6 +77,13 @@ export function exportFileStem(photo?: Pick<PhotoAsset, "path" | "fileName">): s
 export function exportDocument(document:EditorDocument,settings:ExportSettings):EditorDocument {
   return settings.size==='exact'&&settings.width&&settings.height?{...document,frame:{...document.frame,canvasRatio:settings.width/settings.height}}:document;
 }
+// With severe JPEG quantization even a four-pixel dot can vanish in a single
+// 8x8 block. Account for the lowest allowed quality in a target-size job.
+export function minimumDotDiameter(settings:Pick<ExportSettings,"format"|"quality"|"targetKb"|"minQuality">) {
+  const quality=settings.targetKb===undefined?settings.quality:settings.minQuality??40;
+  return settings.format === "jpeg" && quality < 10 ? 4.5 : 2;
+}
+
 export function outputDimensions(photo:PhotoAsset,document:EditorDocument,settings:ExportSettings | {size:"original"}){
   if(settings.size==='exact')return {width:settings.width??0,height:settings.height??0};
   const crop=cropPixels(photo),geometry=calculateGeometry(photo,document);

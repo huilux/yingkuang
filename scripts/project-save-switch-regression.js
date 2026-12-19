@@ -75,7 +75,10 @@
     const saved=session();t.assert(saved.cropsByPath[a].rotation===90&&saved.overridesByPath[a].camera==='My camera'&&saved.checkedPaths.includes(a),'Reopen lost crop, text or checked photos');
     t.assert(saved.documentsByPath[a].layers[1].locked&&saved.documentsByPath[a].layers[0].groupId==='saved-group','Reopen lost groups or locks');
     await t.openExport(host, 'current');await t.waitFor(()=>host.querySelector('.export-dialog'),'Export after reopen missing');button('预检并开始导出').click();await t.waitFor(()=>host.querySelector('.result-dialog'),'Export after reopen failed');
-    t.assert(JSON.stringify(exported.items[0].document)===JSON.stringify(saved.documentsByPath[a])&&exported.items[0].crop.rotation===90&&exported.items[0].overrides.camera==='My camera','Reopen changed export layout, crop or text');button('关闭').click();await t.frame();
+    const { inkPairs, ...reopened } = exported.items[0].document;
+    t.assert(JSON.stringify(inkPairs)===JSON.stringify([["switch-0","switch-1"],["switch-0","switch-2"],["switch-1","switch-2"]]),"Missing native check after reopening groups");
+    t.assert(!("inkPairs" in saved.documentsByPath[a]),"Temporary collision candidates leaked into the saved project");
+    t.assert(JSON.stringify(reopened)===JSON.stringify(saved.documentsByPath[a])&&exported.items[0].crop.rotation===90&&exported.items[0].overrides.camera==='My camera','Reopen changed export layout, crop or text');button('关闭').click();await t.frame();
     await nudge('ArrowDown');const beforeOther=await digest();await openProject(fileB);await t.waitFor(decision,'Other-project switch guard missing');button('保存后切换').click();await finishSwitch();
     t.assert(session().projectInfo.name==='B'&&await diskDigest(fileA)===beforeOther,'Normal save-before-switch lost source edits');
     await openProject(fileA);await finishSwitch();t.assert(await digest()===beforeOther,'Reopening source project lost its edits');

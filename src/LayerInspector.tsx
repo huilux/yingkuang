@@ -1,3 +1,5 @@
+import { layoutIssues } from "./document-layout";
+import { layoutWatermarkText } from "./watermark-text";
 import {BrandControls} from "./BrandMarks";
 import {motionFor} from "./workspace/motion";
 import { PhotoColorPicker } from "./PhotoColorPicker";
@@ -15,7 +17,7 @@ import {
 } from "./layer-graphics";
 import { FontPicker } from "./FontPicker";
 import { SelectControl } from "./SelectControl";
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useId, useMemo, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { LockSimple, LockSimpleOpen, Trash, AlignLeftSimple, AlignRightSimple, AlignTopSimple, AlignBottomSimple, AlignCenterHorizontalSimple, AlignCenterVerticalSimple } from "@phosphor-icons/react";
 import { selectedGroup, selectionLocked } from "./layer-groups";
 import { calculateGeometry, metadataOptionForSource, metadataValue, resolveLayerText } from "./editor-model";
@@ -33,6 +35,7 @@ export type LayerView = {tab:"common"|"layout";common:number;layout:number;focus
 type Props = {
   view?: RefObject<LayerView>;
   document: EditorDocument;
+  authored?: EditorDocument;
   photo?: PhotoAsset;
   selectedIds: string[];
   editingGroupId?: string;
@@ -53,7 +56,7 @@ type Props = {
   onClearRange: () => void;
 };
 
-export function LayerInspector({ view, document: design, photo, selectedIds, draft, focusRequest, onCancelDraft, onOpenProfile, editingGroupId, onGroup, onUngroup, onEditGroup, onPatch, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
+export function LayerInspector({ view, document: design, authored, photo, selectedIds, draft, focusRequest, onCancelDraft, onOpenProfile, editingGroupId, onGroup, onUngroup, onEditGroup, onPatch, onDelete, onStart, onEnd, onOverride, onArrange, onRange, onClearRange }: Props) {
   const [singleReference, setSingleReference] = useState<AlignReference | "region">("region");
   const [multipleReference, setMultipleReference] = useState<AlignReference | "region">("selection");
   const fallback=useRef<LayerView>({tab:"common",common:0,layout:0,focus:0});
@@ -72,6 +75,9 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
   }, [focusRequest]);
   const layers = design.layers.filter(layer => selectedIds.includes(layer.id));
   const first = layers[0];
+  // Use rendered coordinates for positioning, but edit the original options.
+  // Changing height must not store a width fitted to the current crop.
+  const original = first && (authored?.layers.find(layer => layer.id === first.id) ?? first);
   useLayoutEffect(()=>{
     const panel=propertyPanel.current;
     if(!panel)return;
@@ -98,12 +104,22 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
   const group = selectedGroup(design, selectedIds);
   const locked = selectionLocked(design, selectedIds);
   const hasGroup = layers.some(layer => layer.groupId);
+  const warning = useMemo(() => {
+    if(!first || !photo || draft) return;
+    try {
+      return layoutIssues(design,photo,layoutWatermarkText)[0]?.message;
+    } catch {
+      // Asset and font errors have their own messages in the photo checker.
+      return;
+    }
+  },[design,photo,first,draft]);
   const textStyle = (key: string) => ["fontFamily", "fontSize", "fontWeight", "color", "letterSpacing", "lineHeight", "textAlign"].includes(key);
   const mixed = (key: keyof WatermarkLayer) => {
-    const targets = textStyle(key) && textLayers.length ? textLayers : layers;
+    const targets = textStyle(key) && textLayers.length
+      ? layers.filter(layer=>!isNonTextSource(layer.source) || (key === "color" && layer.shapeOptions?.kind === "dot")) : layers;
     return targets.some(layer => layer[key] !== targets[0]?.[key]);
   };
-  const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.filter(layer=>allNonText || !isNonTextSource(layer.source) || !Object.keys(values).every(textStyle)).map(layer => ({ id: layer.id, patch: values })), record);
+  const patch = (values: Partial<WatermarkLayer>, record = true) => onPatch(layers.filter(layer=>allNonText || !isNonTextSource(layer.source) || (layer.shapeOptions?.kind === "dot" && values.color !== undefined) || !Object.keys(values).every(textStyle)).map(layer => ({ id: layer.id, patch: values })), record);
   const geometry = photo ? calculateGeometry(photo, design) : null;
   const available = (id: RegionId) => id === "canvas" || (design.regions[id].enabled && !!geometry && geometry.regions[id].width >= 1 && geometry.regions[id].height >= 1);
   const actualReference = reference === "region" ? (mixed("region") ? "canvas" : first?.region ?? "canvas") : reference;
@@ -182,6 +198,7 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
         {(group || editingGroupId) && <button type="button" aria-pressed={!!editingGroupId} onClick={onEditGroup}>{editingGroupId ? "退出组内编辑" : "进入组内编辑"}</button>}
       </div>}
       {(editingGroupId || locked) && <p className="selection-note" role="status">{editingGroupId ? "正在组内编辑，点击成员可单独修改。" : ""}{locked ? "所选元素已锁定，请先解锁后编辑。" : ""}</p>}
+      {warning && <p role="status" className="selection-note field-message">{warning}</p>}
       <fieldset className="layer-edit-fields" disabled={locked}>
         <div className="inspector-property-page" id={`${propertyId}-common`} role="tabpanel" aria-labelledby={`${propertyId}-common-tab`} hidden={propertyTab !== "common"} tabIndex={0}>
           {single && !isGraphicSource(first.source) && (first.source==="brandMark"?<BrandControls layer={first} photo={photo} onManage={()=>onOpenProfile(true)} onChange={patch} onStart={onStart} onEnd={onEnd}/>:isProfileSource(first.source) ? <div className="field profile-source-field">
@@ -193,9 +210,13 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
           </div>)}
           {!single && <p className="selection-note">{!allNonText && textLayers.length !== layers.length ? "文字样式只修改文字；透明度应用到全部所选元素。" : "统一修改所选元素的样式，内容保留各自的值。"}</p>}
           {single && first.source === "shape" && (() => {
-            const shape = effectiveShapeOptions(first);
+            const shape = effectiveShapeOptions(original);
             const patchShape = (next: Partial<typeof shape>, record = true) => patch({ shapeOptions: { ...shape, ...next } }, record);
             return <>
+              {shape.kind === "dot" ? <>
+                <SliderRow label="圆点直径" value={shape.width} min={1} max={200} step={0.1} onStart={onStart} onEnd={onEnd} onChange={width => patchShape({width, height:width},false)} />
+                <p className="selection-note">分隔点直径至少为 2 像素，JPEG 质量低于 10 时至少为 4.5 像素。缺少相邻内容时自动隐藏。</p>
+              </> : <>
               <Segmented label="形状样式" value={shape.kind} options={[{ value: "line", label: "线条" }, { value: "rect", label: "色块" }, { value: "frame", label: "细框" }]} onChange={kind => patchShape({ kind: kind as ShapeKind })} />
               <div className="graphic-presets" role="group" aria-label="快捷尺寸预设">
                 <button type="button" onClick={() => patchShape({ kind: "line", width: 260, height: 2, cornerRadius: 0 })}>横细线</button>
@@ -203,16 +224,18 @@ export function LayerInspector({ view, document: design, photo, selectedIds, dra
                 <button type="button" onClick={() => patchShape({ kind: "rect", width: 120, height: 28, cornerRadius: 14 })}>圆角胶囊</button>
                 <button type="button" onClick={() => patchShape({ kind: "frame", width: 220, height: 64, strokeWidth: 2, cornerRadius: 4 })}>细线框</button>
               </div>
-              <SliderRow label="宽度" value={shape.width} min={1} max={1600} step={1} onStart={onStart} onEnd={onEnd} onChange={width => patchShape({ width }, false)} />
+              <label className="brand-round"><input type="checkbox" checked={shape.fullWidth} onChange={event=>patchShape({fullWidth:event.currentTarget.checked,width:Math.min(1600,shape.width)})}/>铺满画布宽度</label>
+              {!shape.fullWidth&&<SliderRow label="宽度" value={shape.width} min={1} max={1600} step={1} onStart={onStart} onEnd={onEnd} onChange={width => patchShape({ width }, false)} />}
               <SliderRow label="高度" value={shape.height} min={1} max={1600} step={1} onStart={onStart} onEnd={onEnd} onChange={height => patchShape({ height }, false)} />
               {shape.kind === "frame" && <SliderRow label="线宽" value={shape.strokeWidth} min={0.5} max={40} step={0.5} onStart={onStart} onEnd={onEnd} onChange={strokeWidth => patchShape({ strokeWidth }, false)} />}
               <SliderRow label="圆角" value={shape.cornerRadius} min={0} max={200} step={1} onStart={onStart} onEnd={onEnd} onChange={cornerRadius => patchShape({ cornerRadius }, false)} />
+              </>}
               <ColorControl label="颜色" value={first.color} onChange={color => patch({ color })} />
               <PhotoColorPicker photo={photo} onChange={color => patch({ color })} />
             </>;
           })()}
           {single && first.source === "paletteStrip" && (() => {
-            const palette = effectivePaletteOptions(first);
+            const palette = effectivePaletteOptions(original);
             const patchPalette = (next: Partial<typeof palette>, record = true) => patch({ paletteOptions: { ...palette, ...next } }, record);
             return <>
               <p className="selection-note">自动提取当前照片主色，随照片实时更新。</p>

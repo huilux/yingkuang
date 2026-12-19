@@ -66,6 +66,8 @@ export function effectiveShapeOptions(layer: Pick<WatermarkLayer, "shapeOptions"
   const s = layer.shapeOptions;
   return {
     kind: s?.kind ?? base.kind,
+    fullWidth: s?.fullWidth ?? false,
+    separator: s?.separator ?? false,
     width: s?.width ?? base.width,
     height: s?.height ?? base.height,
     strokeWidth: s?.strokeWidth ?? base.strokeWidth ?? 2,
@@ -136,8 +138,11 @@ const hexColor = (value: unknown): value is string =>
 export function isValidShapeOptions(value: unknown): value is ShapeOptions {
   if (!record(value)) return false;
   return (
-    (value.kind === "line" || value.kind === "rect" || value.kind === "frame") &&
-    bounded(value.width, 2000, 1) &&
+    (value.kind === "line" || value.kind === "rect" || value.kind === "frame" || value.kind === "dot") &&
+    (value.kind !== "dot" || (!value.fullWidth && value.width === value.height)) &&
+    (value.separator===undefined || typeof value.separator==="boolean") &&
+    (value.fullWidth===undefined || typeof value.fullWidth==="boolean") &&
+    bounded(value.width, value.fullWidth?30000:2000, 1) &&
     bounded(value.height, 2000, 1) &&
     (value.strokeWidth === undefined || bounded(value.strokeWidth, 40, 0.5)) &&
     (value.cornerRadius === undefined || bounded(value.cornerRadius, 200, 0))
@@ -224,6 +229,7 @@ export function isValidMarkOptions(value: unknown): value is MarkOptions {
 }
 
 type PaintContext = {
+  getTransform?: () => DOMMatrix;
   save: () => void;
   restore: () => void;
   beginPath: () => void;
@@ -275,10 +281,23 @@ export function paintGraphicLayer(
   ctx: PaintContext,
   layer: Pick<WatermarkLayer, "source" | "color" | "shapeOptions" | "paletteOptions" | "markOptions">,
   paletteColors?: readonly string[],
+  outputScale?: number,
 ) {
   if (layer.source === "shape") {
     const s = effectiveShapeOptions(layer);
     const r = Math.min(s.cornerRadius, s.width / 2, s.height / 2);
+    if (s.kind === "dot") {
+      // Keep the typographic advance in design units. Only the ink has a
+      // two-pixel floor, measured after the camera / thumbnail transform.
+      const transform = ctx.getTransform?.();
+      const scale = outputScale ?? (transform ? Math.hypot(transform.a, transform.b) : 1);
+      const radius = Math.max(s.width / 2, 1 / (scale || 1));
+      setCtx(ctx, { fill: layer.color });
+      ctx.beginPath();
+      ctx.arc(s.width / 2, s.height / 2, radius, 0, 2 * Math.PI);
+      ctx.fill();
+      return;
+    }
     if (s.kind === "frame") {
       const sw = Math.min(s.strokeWidth, s.width / 2, s.height / 2);
       setCtx(ctx, { stroke: layer.color, lineWidth: sw, lineJoin: "round" });

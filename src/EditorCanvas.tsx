@@ -582,7 +582,10 @@ function Watermark({ layer, text,tint, position, paletteColors, fontRevision, re
       return;
     }
     if (isGraphicSource(layer.source)) {
-      paintGraphicLayer(context, layer, paletteColors);
+      const scale = layer.shapeOptions?.kind === "dot"
+        ? (textRef.current?.getAbsoluteScale().x ?? 1) * context.getCanvas().getPixelRatio()
+        : undefined;
+      paintGraphicLayer(context, layer, paletteColors, scale);
       return;
     }
     paintWatermarkText(context, layout, layer.color);

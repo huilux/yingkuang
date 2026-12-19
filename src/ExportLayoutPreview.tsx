@@ -1,8 +1,21 @@
+import { minimumDotDiameter } from "./export-workflow";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import { documentPreviewImage } from "./TemplatePreview";
-import type { PhotoAsset } from "./types";
+import type { EditorDocument, PhotoAsset } from "./types";
 import type { OutputProof } from "./delivery-proof";
+
+// A dot's minimum diameter depends on the actual delivery size, even if
+// only the resolution changes and the proof canvas stays at 980 pixels.
+function proofStyle(doc: EditorDocument, photo: PhotoAsset, outputWidth: number, diameter: number) {
+  return JSON.stringify([
+    doc,
+    photo.crop,
+    photo.overrides,
+    outputWidth,
+    doc.layers.some((l) => l.shapeOptions?.kind === "dot") ? diameter : null,
+  ]);
+}
 
 type PreparedProof = { source: PhotoAsset; style?: string; image: HTMLImageElement };
 
@@ -34,14 +47,22 @@ export function ExportLayoutPreview({
   valid: boolean;
   onNavigate: (key: string) => void;
 }) {
-  // Rebuilding a delivery plan also happens for quality, name, path, and
-  // privacy changes. None of these change the pixels in this layout proof.
+  // Name, path and metadata changes reuse the decoded preview. Only quality
+  // changes crossing the dot-protection threshold affect its geometry.
   const photo = proof?.photo;
-  const style = proof && JSON.stringify(proof.item.document);
+  const diameter = proof ? minimumDotDiameter(proof.previewJob.request.settings) : 2;
+  const style = proof && proofStyle(proof.item.document, proof.photo, proof.output.width, diameter);
   const request = useMemo(
     () =>
       proof && valid
-        ? { source: proof.source, style, photo: proof.photo, doc: proof.item.document }
+        ? {
+            source: proof.source,
+            style,
+            photo: proof.photo,
+            doc: proof.item.document,
+            width: proof.output.width,
+            diameter,
+          }
         : undefined,
     [proof?.source, style, valid],
   );
@@ -59,8 +80,7 @@ export function ExportLayoutPreview({
   }>();
   const [retry, setRetry] = useState(0);
   const cacheHit =
-    request &&
-    recent.current.find((entry) => entry.source === request.source && entry.style === request.style);
+    request && recent.current.find((entry) => entry.source === request.source && entry.style === request.style);
   const image = cacheHit?.image ?? (result?.request === request ? result?.image : undefined);
   const error = result?.request === request ? result?.error : undefined;
   useEffect(() => {
@@ -74,7 +94,15 @@ export function ExportLayoutPreview({
     const { signal } = controller;
     async function render(current: NonNullable<typeof request>) {
       try {
-        const url = await documentPreviewImage(current.doc, current.photo, signal, 980);
+        const url = await documentPreviewImage(
+          current.doc,
+          current.photo,
+          signal,
+          980,
+          false,
+          current.width,
+          current.diameter,
+        );
         if (signal.aborted) return;
         if (!url) throw Error("未完成，请重试");
         const decoded = await prepareImage(url);
@@ -103,10 +131,18 @@ export function ExportLayoutPreview({
     const timer = window.setTimeout(async () => {
       for (const entry of queue) {
         if (signal.aborted) return;
-        const style = JSON.stringify(entry.doc);
+        const style = proofStyle(entry.doc, entry.photo, entry.output.width, diameter);
         if (recent.current.some((c) => c.source === entry.source && c.style === style)) continue;
         try {
-          const url = await documentPreviewImage(entry.doc, entry.photo, signal, 980);
+          const url = await documentPreviewImage(
+            entry.doc,
+            entry.photo,
+            signal,
+            980,
+            false,
+            entry.output.width,
+            diameter,
+          );
           if (signal.aborted) return;
           if (url) {
             const decoded = await prepareImage(url);
@@ -121,7 +157,7 @@ export function ExportLayoutPreview({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [request, image, proof?.next, proof?.previous]);
+  }, [request, image, proof?.next, proof?.previous, diameter]);
   return (
     <div className="export-layout-preview">
       <div className="export-layout-image" aria-busy={!!request && !image && !error}>
@@ -137,17 +173,14 @@ export function ExportLayoutPreview({
             </button>
           </span>
         ) : (
-          <span className={photo ? "proof-wait" : undefined}>
-            {photo ? "正在生成排版预览…" : "当前范围没有照片"}
-          </span>
+          <span className={photo ? "proof-wait" : undefined}>{photo ? "正在生成排版预览…" : "当前范围没有照片"}</span>
         )}
       </div>
       <div
         className="proof-navigation"
         title={proof && proof.total > 1 ? "PageUp / PageDown 翻看样例，不改变导出范围" : undefined}
         onKeyDown={(event) => {
-          if (!proof || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey)
-            return;
+          if (!proof || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
           const next =
             event.key === "ArrowLeft" ? proof.previous : event.key === "ArrowRight" ? proof.next : undefined;
           if (next) {

@@ -408,6 +408,9 @@ pub(crate) fn validate_template_entry(
                             "canvas" | "photo" | "top" | "bottom" | "left" | "right"
                         )
                         || !ratio.is_finite()
+                        || range
+                            .get("gap")
+                            .is_some_and(|v| v.as_f64().is_none_or(|n| !(0.0..=200.0).contains(&n)))
                         || ratio <= 0.0
                         || ratio > 1.0
                         || !(anchor as f32).is_finite()
@@ -422,9 +425,54 @@ pub(crate) fn validate_template_entry(
                 let ids = rule["layerIds"]
                     .as_array()
                     .filter(|v| {
-                        ((if rule.get("range").is_some() { 2 } else { 3 })..=100).contains(&v.len())
+                        ((if rule.get("range").is_some() || rule.get("free").is_some() {
+                            2
+                        } else {
+                            3
+                        })..=100)
+                            .contains(&v.len())
                     })
                     .ok_or("模板等间距图层无效")?;
+                let number =
+                    |n: &serde_json::Value| n.as_f64().is_some_and(|v| (v as f32).is_finite());
+                if rule.get("free").is_some_and(|free| {
+                    rule.get("range").is_some()
+                        || free
+                            .get("gap")
+                            .is_some_and(|v| v.as_f64().is_none_or(|n| !(0.0..=200.0).contains(&n)))
+                        || !number(&free["anchor"])
+                        || !number(&free["span"])
+                        || free["span"].as_f64().unwrap_or_default() <= 0.
+                }) || rule.get("offsets").is_some_and(|values| {
+                    values
+                        .as_array()
+                        .is_none_or(|a| a.len() != ids.len() || !a.iter().all(number))
+                }) {
+                    return Err("模板分布位置无效".into());
+                }
+                if let Some(sections) = rule.get("sections") {
+                    let sections = sections
+                        .as_array()
+                        .filter(|v| !v.is_empty() && v.len() <= ids.len() / 2)
+                        .ok_or("模板分组范围无效")?;
+                    let mut claimed = HashSet::new();
+                    for part in sections {
+                        let members = part["layerIds"]
+                            .as_array()
+                            .filter(|v| v.len() >= 2 && v.len() < ids.len())
+                            .ok_or("模板分组成员无效")?;
+                        if !ids.windows(members.len()).any(|w| w == members)
+                            || !members.iter().all(|id| claimed.insert(id.as_str()))
+                            || !matches!(
+                                part["reference"].as_str(),
+                                Some("canvas" | "photo" | "top" | "bottom" | "left" | "right")
+                            )
+                            || part["ratio"].as_f64().is_none_or(|n| n <= 0. || n > 1.)
+                        {
+                            return Err("模板分组范围无效".into());
+                        }
+                    }
+                }
                 for id in ids {
                     let id = id.as_str().ok_or("模板等间距图层无效")?;
                     if !layer_ids.contains(id) || !used.insert((axis, id)) {
@@ -435,11 +483,21 @@ pub(crate) fn validate_template_entry(
         }
         if let Some(rules) = document.get("alignments") {
             let rules = rules.as_array().ok_or("模板对齐规则无效")?;
-            if rules.len() > 200 {
+            if rules.len() > 300 {
                 return Err("模板对齐规则过多".into());
             }
             let mut used = HashSet::new();
             for rule in rules {
+                if rule.get("inset").is_some_and(|v| {
+                    v.as_f64().is_none_or(|n| !(0.0..=2000.0).contains(&n))
+                        || rule["reference"] == "selection"
+                        || !matches!(
+                            rule["action"].as_str(),
+                            Some("left" | "right" | "top" | "bottom")
+                        )
+                }) {
+                    return Err("模板对齐边距无效".into());
+                }
                 let action = rule["action"]
                     .as_str()
                     .filter(|v| {
@@ -492,9 +550,28 @@ pub(crate) fn validate_template_entry(
                     .as_array()
                     .filter(|v| (1..=100).contains(&v.len()))
                     .ok_or("模板对齐图层无效")?;
+                if rule.get("maxWidthRatio").is_some_and(|ratio| {
+                    reference == "selection"
+                        || !matches!(action, "left" | "right" | "center-x")
+                        || ratio.as_f64().is_none_or(|r| !(0.01..=1.0).contains(&r))
+                }) || rule.get("fitOnlyGap").is_some_and(|gap| {
+                    rule.get("maxWidthRatio").is_none()
+                        || rule.get("alignStartTo").is_some()
+                        || gap.as_f64().is_none_or(|n| !(0.0..=200.0).contains(&n))
+                }) || rule.get("alignStartTo").is_some_and(|anchor| {
+                    action != "right"
+                        || reference == "selection"
+                        || ids.contains(anchor)
+                        || anchor.as_str().is_none_or(|id| !layer_ids.contains(id))
+                }) {
+                    return Err("模板行宽或列对齐参照无效".into());
+                }
                 for id in ids {
                     let id = id.as_str().ok_or("模板对齐图层无效")?;
-                    if !layer_ids.contains(id) || !used.insert((axis, id)) {
+                    if !layer_ids.contains(id)
+                        || (rule.get("fitOnlyGap").is_none() && !used.insert((axis, id)))
+                        || (rule.get("maxWidthRatio").is_some() && !used.insert(("fit", id)))
+                    {
                         return Err("模板对齐图层重复或不存在".into());
                     }
                 }

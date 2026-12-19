@@ -10,9 +10,11 @@ export function groupMembers(document: EditorDocument, id: string, editingGroupI
 
 export function selectGroupedLayer(document: EditorDocument, current: string[], id: string, extend = false, preserve = false, editingGroupId?: string): string[] {
   const members = groupMembers(document, id, editingGroupId);
-  if (extend) return members.every(member => current.includes(member))
+  if (extend && current.length) return members.every(member => current.includes(member))
     ? current.filter(member => !members.includes(member)) : [...new Set([...current, ...members])];
-  return preserve && members.every(member => current.includes(member)) ? current : members;
+  if (preserve && current.length > members.length && members.every(member => current.includes(member))) return current;
+  // The first id is the member to focus when entering a group.
+  return members.length > 1 ? [id, ...members.filter(member => member !== id)] : members;
 }
 
 export function selectedGroup(document: EditorDocument, ids: string[]): string | undefined {

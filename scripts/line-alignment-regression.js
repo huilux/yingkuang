@@ -135,6 +135,16 @@
         await t.waitFor(()=>host.querySelector('.design-canvas'),'Restored line editor missing');await selectAll();ctx=await t.context(host);assertLine(ctx);
         await choose('photo');await divide('5');button('4/5').click();await t.frame();
         t.assert(stored(photos[1].path).alignments.some(rule=>rule.action==='fifth-4'&&rule.reference==='photo'),'New fraction rule was not saved for export');
+        if(axis==='y'){
+          // The last 4/5 placement crosses the untouched fourth caption.
+          // Keep this negative case before checking the valid export.
+          const {prepareExportDocument}=await import('/src/browser-export-text.ts');
+          let issue="";
+          try{prepareExportDocument(stored(photos[1].path),photos[1]);}catch(e){issue=String(e)}
+          t.assert(issue.includes('对齐1')&&issue.includes('对齐3')&&issue.includes('重叠'),"Crossing labels did not block export: "+issue);
+          host.querySelector('[aria-label="隐藏对齐3"]').click();await t.frame();
+          t.assert(!stored(photos[1].path).layers[3].visible,'Failed to hide the colliding caption');
+        }
         await t.openExport(host, 'current');
         await t.waitFor(()=>host.querySelector('[role="dialog"]'),'Line export dialog missing');
         [...host.querySelectorAll('[role="dialog"] button')].find(item=>item.textContent.includes('开始导出')).click();await t.waitFor(()=>exported&&host.querySelector('.result-dialog'),'Aligned document was not exported');

@@ -1,3 +1,4 @@
+import { contiguous } from "./distribution-rules.ts";
 import { validBrandOptions } from "./brand-marks.ts";
 import { isValidTextOptions } from "./text-options.ts";
 import {
@@ -68,9 +69,27 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
     if (!Array.isArray(value.distributions) || value.distributions.length > 100) return false;
     const used = new Set<string>();
     for (const rule of value.distributions) {
-      if (!record(rule) || !["x", "y"].includes(rule.axis as string) || !Array.isArray(rule.layerIds) || rule.layerIds.length < (rule.range === undefined ? 3 : 2) || rule.layerIds.length > 100 || new Set(rule.layerIds).size !== rule.layerIds.length) return false;
+      if (!record(rule) || !["x", "y"].includes(rule.axis as string) || !Array.isArray(rule.layerIds) || rule.layerIds.length < (rule.range === undefined && rule.free === undefined ? 3 : 2) || rule.layerIds.length > 100 || new Set(rule.layerIds).size !== rule.layerIds.length) return false;
       if (rule.range !== undefined && (!record(rule.range) || !["canvas", "photo", "top", "bottom", "left", "right"].includes(rule.range.reference as string) ||
-          !bounded(rule.range.ratio, 1) || rule.range.ratio <= 0 || !finite(rule.range.anchor) || !Number.isFinite(Math.fround(rule.range.anchor)))) return false;
+          (rule.range.gap!==undefined && !bounded(rule.range.gap,200)) || !bounded(rule.range.ratio, 1) || rule.range.ratio <= 0 || !finite(rule.range.anchor) || !Number.isFinite(Math.fround(rule.range.anchor)))) return false;
+      if (rule.free !== undefined && (rule.range !== undefined || !record(rule.free) ||
+          (rule.free.gap!==undefined && !bounded(rule.free.gap,200)) || !finite(rule.free.anchor) || !Number.isFinite(Math.fround(rule.free.anchor)) ||
+          !finite(rule.free.span) || rule.free.span <= 0 || !Number.isFinite(Math.fround(rule.free.span)))) return false;
+      if (rule.offsets !== undefined && (!Array.isArray(rule.offsets) || rule.offsets.length !== rule.layerIds.length ||
+          !rule.offsets.every(n => finite(n) && Number.isFinite(Math.fround(n))))) return false;
+      if (rule.sections !== undefined) {
+        if (!Array.isArray(rule.sections) || !rule.sections.length || rule.sections.length > rule.layerIds.length / 2) return false;
+        const claimed = new Set<string>();
+        for (const part of rule.sections) {
+          if (!record(part) || !Array.isArray(part.layerIds) || part.layerIds.length < 2 || part.layerIds.length >= rule.layerIds.length ||
+            !contiguous(rule.layerIds,part.layerIds) || !["canvas","photo","top","bottom","left","right"].includes(part.reference as string) ||
+            !bounded(part.ratio,1) || part.ratio <= 0) return false;
+          for (const id of part.layerIds) {
+            if (claimed.has(id)) return false;
+            claimed.add(id);
+          }
+        }
+      }
       for (const id of rule.layerIds) {
         const key = `${rule.axis}:${id}`;
         if (typeof id !== "string" || !value.layers.some(layer => record(layer) && layer.id === id) || used.has(key)) return false;
@@ -79,20 +98,34 @@ export function isValidEditorDocument(value: unknown): value is EditorDocument {
     }
   }
   if (value.alignments !== undefined) {
-    if (!Array.isArray(value.alignments) || value.alignments.length > 200) return false;
+    if (!Array.isArray(value.alignments) || value.alignments.length > 300) return false;
     const used = new Set<string>();
     for (const rule of value.alignments) {
       if (!record(rule) || !["left", "center-x", "right", "top", "center-y", "bottom", ...Object.keys(alignmentFractions)].includes(rule.action as string) ||
           !["canvas", "photo", "selection", "top", "bottom", "left", "right"].includes(rule.reference as string) ||
           !Array.isArray(rule.layerIds) || !rule.layerIds.length || rule.layerIds.length > 100) return false;
+      if (rule.inset !== undefined && (!bounded(rule.inset,2000) || !["left","right","top","bottom"].includes(String(rule.action)) || rule.reference==="selection")) return false;
+      if (rule.maxWidthRatio !== undefined && (!bounded(rule.maxWidthRatio,1,.01) || rule.reference==="selection" ||
+          !["left","right","center-x"].includes(String(rule.action)))) return false;
+      if (rule.fitOnlyGap !== undefined && (!bounded(rule.fitOnlyGap,200) || rule.maxWidthRatio===undefined || rule.alignStartTo!==undefined)) return false;
+      if (rule.alignStartTo !== undefined && (rule.action!=="right" || rule.reference==="selection" ||
+          typeof rule.alignStartTo!=="string" || rule.layerIds.includes(rule.alignStartTo) ||
+          !value.layers.some(l => record(l) && l.id===rule.alignStartTo))) return false;
       const action = rule.action as AlignmentRule["action"], reference = rule.reference as AlignmentRule["reference"];
       // Legacy thirds remain readable; new fractions need a stable outer reference.
       if (reference === "selection" && (action.startsWith("quarter-") || action.startsWith("fifth-"))) return false;
       const axis = arrangementAxis(action, reference);
       for (const id of rule.layerIds) {
-        const key = `${axis}:${id}`;
-        if (typeof id !== "string" || !value.layers.some(layer => record(layer) && layer.id === id) || used.has(key)) return false;
-        used.add(key);
+        if (typeof id !== "string" || !value.layers.some(layer => record(layer) && layer.id === id)) return false;
+        // One horizontal position, one vertical position, one shared budget.
+        if (rule.fitOnlyGap === undefined) {
+          if (used.has(`${axis}:${id}`)) return false;
+          used.add(`${axis}:${id}`);
+        }
+        if (rule.maxWidthRatio !== undefined) {
+          if (used.has(`fit:${id}`)) return false;
+          used.add(`fit:${id}`);
+        }
       }
     }
   }

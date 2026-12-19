@@ -1,6 +1,6 @@
 import { cloneDocument, photoOrientation, templateLayoutFor } from "./editor-model.ts";
 import { pruneLayerGroups } from "./layer-groups.ts";
-import { pruneLayoutRules, resolveDocumentLayout, type TextSize } from "./document-layout.ts";
+import { editableLayout, pruneLayoutRules, resolveDocumentLayout, type TextSize } from "./document-layout.ts";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 
 export type TemplateOrientation = "landscape" | "portrait";
@@ -110,9 +110,13 @@ export function reorientTemplateDocument(template: TemplateRecord | undefined, b
   if (!source || !target) return current;
   // Compare both documents in the old photo's geometry and font metrics.
   // Resolved coordinates/anchors are layout results, not user edits.
-  const base = resolveDocumentLayout(source, before, measure);
-  const localDocument = resolveDocumentLayout(current, before, measure);
+  const rendered = resolveDocumentLayout(source, before, measure);
   const result = cloneDocument(target);
+  // Older snapshots can contain the exact resolved layout, including
+  // hidden separators, fitted swatches and calculated full-width rules.
+  if (sameLayoutValue(rendered, current)) return result;
+  const base = editableLayout(source, rendered);
+  const localDocument = editableLayout(current, resolveDocumentLayout(current, before, measure));
   const edits = <T extends object>(original: T, local: T, destination: T) => {
     for (const key of new Set([...Object.keys(original), ...Object.keys(local)]) as Set<keyof T>) {
       if (sameLayoutValue(original[key], local[key])) continue;

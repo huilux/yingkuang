@@ -13,6 +13,7 @@ import type { EditorDocument, LayerSource, MetadataKey, PhotoAsset } from "./typ
 type Props = {
   document?: EditorDocument;
   photo?: PhotoAsset;
+  authored?: EditorDocument;
   selectedIds: string[];
   visible: boolean;
   compact?: boolean;
@@ -30,6 +31,7 @@ type Props = {
 
 export function WatermarkLayers({
   document: design,
+  authored,
   photo,
   selectedIds,
   visible,
@@ -152,6 +154,7 @@ export function WatermarkLayers({
         >
           {!design && <p className="element-empty">导入照片后，在这里添加文字、参数或签名。</p>}
           {items.map((item) => {
+            const visible = authored?.layers.find(layer => layer.id === item.id)?.visible ?? item.visible;
             const Icon = layerIcon(item.source);
             const value =
               item.region !== "canvas" && !design?.regions[item.region].enabled
@@ -162,6 +165,7 @@ export function WatermarkLayers({
                   : item.source === "shape"
                     ? (() => {
                         const s = effectiveShapeOptions(item);
+                        if (s.kind === "dot") return `圆点 · 直径 ${s.width}`;
                         const label = s.kind === "frame" ? "细框" : s.kind === "rect" ? "色块" : "线条";
                         return `${label} ${Math.round(s.width)}×${Math.round(s.height)}`;
                       })()
@@ -209,10 +213,10 @@ export function WatermarkLayers({
                 <button
                   className="layer-visibility"
                   type="button"
-                  aria-label={`${item.visible ? "隐藏" : "显示"}${item.name}`}
-                  onClick={() => onPatch([{ id: item.id, patch: { visible: !item.visible } }])}
+                  aria-label={`${visible ? "隐藏" : "显示"}${item.name}`}
+                  onClick={() => onPatch([{ id: item.id, patch: { visible: !visible } }])}
                 >
-                  {item.visible ? <Eye /> : <EyeSlash />}
+                  {visible ? <Eye /> : <EyeSlash />}
                 </button>
               </div>
             );

@@ -1,5 +1,6 @@
 mod contact_sheet;
 mod graphics;
+mod ink;
 mod marks;
 mod typography;
 mod variable_kerning;
@@ -257,6 +258,9 @@ struct EditorDocument {
     frame: FrameSettings,
     regions: Regions,
     layers: Vec<WatermarkLayer>,
+    // Ephemeral output checks, never written to a template or session.
+    #[serde(default)]
+    ink_pairs: Vec<[String; 2]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -638,6 +642,9 @@ fn validate_document(document: &EditorDocument) -> Result<(), String> {
     if document.version != 1 {
         return Err("不支持的编辑文档版本".into());
     }
+    if document.ink_pairs.len() > 4950 {
+        return Err("待复核图层对过多".to_owned());
+    }
     let frame = &document.frame;
     let bounded = |value: f32, maximum: f32| value.is_finite() && (0.0..=maximum).contains(&value);
     let color = |value: &str| {
@@ -905,6 +912,21 @@ fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
         };
         if let Err(error) = validate_output_dimensions(output_width, output_height) {
             errors.push(format!("{error_name}：{error}"));
+        } else if item.contact_sheet.is_none() && !item.document.ink_pairs.is_empty() {
+            let geometry = output_geometry(width, height, &item.document, &request.settings);
+            let scale = output_scale(width, &geometry, &request.settings);
+            // The editor has already frozen the evaluated strings and marks.
+            if let Err(error) = compose_layers(
+                None,
+                item,
+                &ExifSnapshot::default(),
+                &geometry,
+                scale,
+                &mut checked_fonts,
+                &[],
+            ) {
+                errors.push(format!("{error_name}：{error}"));
+            }
         }
         let pixels = output_width as u64 * output_height as u64;
         estimated_pixels = estimated_pixels.saturating_add(pixels);
@@ -1412,8 +1434,38 @@ fn draw_layers_with_palette(
     fonts: &mut HashMap<String, FontArc>,
     photo_palette: &[Rgba<u8>],
 ) -> Result<(), String> {
+    compose_layers(
+        Some(canvas),
+        item,
+        exif,
+        geometry,
+        scale,
+        fonts,
+        photo_palette,
+    )
+}
+
+// Use the exact same rotation, integer origin and antialiasing for preflight
+// and delivery. With no background only candidate layers need rasterizing.
+fn compose_layers(
+    mut canvas: Option<&mut RgbaImage>,
+    item: &ExportItem,
+    exif: &ExifSnapshot,
+    geometry: &Geometry,
+    scale: f32,
+    fonts: &mut HashMap<String, FontArc>,
+    photo_palette: &[Rgba<u8>],
+) -> Result<(), String> {
+    let extent = (
+        (geometry.width * scale).round() as i64,
+        (geometry.height * scale).round() as i64,
+    );
+    let mut checks = ink::InkCheck::new(&item.document, extent);
     for layer in &item.document.layers {
-        if !layer.visible || !region_enabled(&layer.region, &item.document.regions) {
+        if !layer.visible
+            || !region_enabled(&layer.region, &item.document.regions)
+            || (canvas.is_none() && !checks.contains(layer))
+        {
             continue;
         }
         let bounds = geometry
@@ -1425,7 +1477,7 @@ fn draw_layers_with_palette(
             (bounds.y + bounds.height * layer.y) * scale,
         );
         let image = if graphics::is_graphic_source(&layer.source) {
-            graphics::render_graphic_layer(layer, scale, photo_palette)?
+            graphics::render_graphic_layer(layer, scale, photo_palette, center)?
         } else if matches!(layer.source.as_str(), "signatureImage" | "brandMark") {
             let source = marks::image_for_layer(layer, &item.overrides)?;
             let tint = (layer.source == "brandMark")
@@ -1461,7 +1513,10 @@ fn draw_layers_with_palette(
         };
         let x = (center.0 - image.width() as f32 / 2.).round() as i64;
         let y = (center.1 - image.height() as f32 / 2.).round() as i64;
-        imageops::overlay(canvas, &image, x, y);
+        checks.check(layer, &image, x, y)?;
+        if let Some(output) = canvas.as_deref_mut() {
+            imageops::overlay(output, &image, x, y);
+        }
     }
     Ok(())
 }
@@ -3428,6 +3483,7 @@ mod tests {
         shape_line.y = 0.25;
         shape_line.color = "#111111".into();
         shape_line.shape_options = Some(graphics::ShapeOptions {
+            full_width: false,
             kind: "frame".into(),
             width: 240.0,
             height: 60.0,
@@ -3808,6 +3864,59 @@ mod tests {
     }
 
     #[test]
+    fn preflight_rechecks_actual_ink_at_output_resolution() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("line.png");
+        RgbaImage::new(1920, 1280).save(&path).unwrap();
+        let disabled = serde_json::json!({"enabled":false,"extra":0});
+        let layer = |id: &str, text: &str, x: f64, y: f64, weight: u16| {
+            serde_json::json!({
+                "id":id, "name":id, "source":"custom", "customValue":text, "region":"bottom",
+                "x":x,"y":y,"fontSize":50,"fontWeight":weight,"fontFamily":"Inter, Noto Sans SC, sans-serif",
+                "color":"#202522","opacity":1,"rotation":0,"visible":true
+            })
+        };
+        // A pair that clears WebKit by a fraction of a pixel but shares
+        // five native pixels once both baselines are rounded.
+        let mut item:ExportItem=serde_json::from_value(serde_json::json!({
+            "path":path,"overrides":{},"document":{
+                "version":1,"frame":{"type":"solid","color":"#ffffff","blur":42,"brightness":85,
+                    "paddingX":3.4,"paddingY":3.4,"radius":0,"shadow":0},
+                "regions":{"top":disabled,"bottom":{"enabled":true,"extra":8.6},"left":disabled,"right":disabled},
+                "layers":[layer("shutter","1/60s",0.8061479840959821,0.367,600),
+                          layer("time","16:38",0.7953712461250169,0.7,400)],
+                "inkPairs":[["shutter","time"]]
+            }
+        })).unwrap();
+        let mut settings = test_settings(root.path());
+        settings.size = "original".into();
+        let check = |item: &ExportItem| {
+            preflight_export_sync(&ExportRequest {
+                items: vec![item.clone()],
+                settings: settings.clone(),
+            })
+        };
+        let blocked = check(&item);
+        assert!(
+            !blocked.ready
+                && blocked
+                    .errors
+                    .iter()
+                    .any(|e| e.contains("shutter") && e.contains("time") && e.contains("重叠")),
+            "{:?}",
+            blocked.errors
+        );
+        assert!(render_item(&item, &settings).is_err());
+        item.document.layers[1].visible = false;
+        assert!(check(&item).ready);
+        item.document.layers[1].visible = true;
+        item.document.layers[1].y = 0.8;
+        item.document.layers[1].line_height = Some(1.5);
+        assert!(check(&item).ready);
+        assert!(render_item(&item, &settings).is_ok());
+    }
+
+    #[test]
     fn pasted_horizontal_whitespace_prints_like_spaces_at_every_tracking() {
         for spacing in [0., 0.1] {
             let mut layer = test_layer("custom");
@@ -3829,9 +3938,63 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fractional_dot_center_survives_bitmap_placement_and_rotation() {
+        let mut document = test_document();
+        document.regions.bottom.enabled = false;
+        document.frame.padding_x = 0.;
+        document.frame.padding_y = 0.;
+        let geometry = calculate_geometry(1000, 1000, &document);
+        let mut layer = test_layer("shape");
+        layer.x = 0.50004;
+        layer.y = 0.49996;
+        layer.region = "canvas".into();
+        layer.shape_options = Some(
+            serde_json::from_value(serde_json::json!({"kind":"dot","width":4.5,"height":4.5}))
+                .unwrap(),
+        );
+        document.layers.push(layer);
+        let mut item = ExportItem {
+            path: String::new(),
+            document,
+            source_revision: None,
+            contact_sheet: None,
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        for rotation in [0, 90, -90] {
+            item.document.layers[0].rotation = rotation;
+            let mut image = RgbaImage::new(1000, 1000);
+            draw_layers(
+                &mut image,
+                &item,
+                &ExifSnapshot::default(),
+                &geometry,
+                1.,
+                &mut HashMap::new(),
+            )
+            .unwrap();
+            let (mut x, mut y, mut total) = (0., 0., 0.);
+            for (i, j, p) in image.enumerate_pixels() {
+                let a = f64::from(p[3]);
+                x += (f64::from(i) + 0.5) * a;
+                y += (f64::from(j) + 0.5) * a;
+                total += a;
+            }
+            assert!(
+                (x / total - 500.04).abs() < 0.1 && (y / total - 499.96).abs() < 0.1,
+                "center {},{}",
+                x / total,
+                y / total
+            );
+        }
+    }
+
     fn test_document() -> EditorDocument {
         EditorDocument {
             version: 1,
+            ink_pairs: Vec::new(),
             frame: FrameSettings {
                 frame_type: "solid".to_owned(),
                 color: "#ffffff".to_owned(),
@@ -6100,6 +6263,7 @@ mod tests {
         divider.color = "#FFFFFF".into();
         divider.y = 0.5;
         divider.shape_options = Some(graphics::ShapeOptions {
+            full_width: false,
             kind: "line".into(),
             width: 300.0,
             height: 3.0,

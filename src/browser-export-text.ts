@@ -1,16 +1,38 @@
+import { minimumDotDiameter, outputDimensions } from "./export-workflow";
+import { type OutputLayout, layoutIssues, resolveDocumentLayout } from "./document-layout";
 import { isBrandImage } from "./brand-marks";
 import { resolveLayerContent } from "./editor-model";
 import { isVisible } from "./canvas-camera";
 import { isNonTextSource } from "./layer-graphics";
 import { layoutWatermarkText } from "./watermark-text";
-import type { EditorDocument, PhotoAsset } from "./types";
+import type { EditorDocument, PhotoAsset, ExportSettings } from "./types";
+
+/** Call after loading fonts and applying the final export aspect ratio.
+ * Never feed one evaluated layout back as the authored input of another.
+ */
+export function prepareExportDocument(
+  authored: EditorDocument,
+  photo: PhotoAsset,
+  settings?: ExportSettings,
+) {
+  const output = settings
+    ? { width: outputDimensions(photo, authored, settings).width, dotDiameter: minimumDotDiameter(settings) }
+    : undefined;
+  return prepareAtSize(authored, photo, output);
+}
+
+function prepareAtSize(authored: EditorDocument, photo: PhotoAsset, output?: OutputLayout) {
+  const layout = resolveDocumentLayout(authored, photo, layoutWatermarkText, output);
+  return freezeExportText(layout, photo, true, output);
+}
 
 /** Freeze evaluated text and measured font sizes; native receives ordinary text. */
 export function freezeExportText(
   document: EditorDocument,
   photo: PhotoAsset,
   freezeContent = false,
-): EditorDocument {
+  output?: OutputLayout,
+): EditorDocument & { inkPairs?: [string, string][] } {
   const layers = document.layers.map((layer) => {
     if (
       isNonTextSource(layer.source) ||
@@ -33,5 +55,8 @@ export function freezeExportText(
     delete result.brandOptions;
     return result;
   });
-  return { ...document, layers };
+  const inkPairs: [string, string][] = [];
+  const [issue] = layoutIssues(document, photo, layoutWatermarkText, output, inkPairs);
+  if (issue) throw new Error(issue.message);
+  return { ...document, layers, ...(inkPairs.length ? { inkPairs } : {}) };
 }

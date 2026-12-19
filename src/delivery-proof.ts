@@ -43,6 +43,7 @@ export function makeDeliveryProof(job: ExportJob | undefined, photos: readonly P
               source: input,
               photo: { ...input, crop: other.crop, overrides: other.overrides },
               doc: other.document,
+              output: outputDimensions({ ...input, crop: other.crop }, other.document, settings),
             },
           ]
         : [];

@@ -23,7 +23,7 @@ import { buildContactSheetJobs, contactSheetDocument, type ContactSheetLayout } 
 import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
 import { PhotoFilterFields } from "./PhotoFilters";
 import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
-import { freezeExportText } from "./browser-export-text";
+import { prepareExportDocument, freezeExportText } from "./browser-export-text";
 import { isGraphicSource, isNonTextSource } from "./layer-graphics";
 import { BatchTemplateDialog } from "./BatchReview";
 import type { BatchPlan } from "./batch-plan";
@@ -116,7 +116,7 @@ import { LayerInspector, type LayerView } from "./LayerInspector";
 import { SliderRow, Segmented } from "./EditorControls";
 import { moveSelection, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
 import { groupLayers, groupMembers, pruneLayerGroups, selectGroupedLayer, selectedGroup, selectionLocked, ungroupLayers } from "./layer-groups";
-import { commitArrangement, hasLayoutRules, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
+import { commitArrangement, editableLayout, hasLayoutRules, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
 import { reorientBrowserTemplateDocument, resolveBrowserLayout, resolveEditableBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
 import { ensureFontsLoaded, fontSnapshot, subscribeFonts } from "./font-library";
 import { isVisible } from "./canvas-camera";
@@ -1002,13 +1002,15 @@ function App() {
     const changed = patches.filter(({ id, patch }) => {
       const layer = currentDocument.current!.layers.find(item => item.id === id);
       return layer && Object.entries(patch).some(([key, value]) => {
-        const previous = layer[key as keyof WatermarkLayer];
+        const visual = activeDocument?.layers.find(item => item.id === id);
+        const previous = (key === "x" || key === "y") && visual ? visual[key] : layer[key as keyof WatermarkLayer];
         return typeof previous === "number" && typeof value === "number" ? Math.abs(previous - value) > 1e-9 : previous !== value;
       });
     });
     if (!changed.length) return;
     updateDocument(draft => {
-      releaseLayoutRules(draft, changed, activePhoto ? calculateGeometry(activePhoto, draft) : undefined);
+      releaseLayoutRules(draft, changed, activePhoto ? calculateGeometry(activePhoto, draft) : undefined,
+        activeDocument, activePhoto ? doc => resolveBrowserLayout(doc, activePhoto) : undefined);
       for (const { id, patch } of changed) {
         const layer = draft.layers.find(item => item.id === id);
         if (layer) Object.assign(layer, patch);
@@ -1019,7 +1021,8 @@ function App() {
   function arrangeLayers(patches: LayerPatch[], action: ArrangeAction, reference: AlignReference) {
     if (!activePhoto || !currentDocument.current || selectionLocked(currentDocument.current, selectedLayerIds)) return;
     updateDocument(draft => {
-      commitArrangement(draft, patches, action, reference, calculateGeometry(activePhoto, draft));
+      commitArrangement(draft, patches, action, reference, calculateGeometry(activePhoto, draft), activeDocument,
+        doc => resolveBrowserLayout(doc,activePhoto));
     });
   }
 
@@ -1362,7 +1365,8 @@ function App() {
   function applyTemplate(template: TemplateRecord, targetIds: string[]) {
     commitTransaction();
     if (targetIds.length === 1 && targetIds[0] === activeId && template.id === activeTemplate &&
-        activeBaseline && sameLayoutValue(currentDocument.current, activeBaseline)) {
+        activeBaseline && (sameLayoutValue(currentDocument.current, activeBaseline) ||
+          sameLayoutValue(currentDocument.current, legacyBaseline))) {
       setMessage(`当前已使用“${template.name}”`);
       return;
     }
@@ -1979,7 +1983,7 @@ function App() {
 
   async function startExport(retryPaths?: Set<string>,prepared?:ExportJob[]) {
     if (exportBlockedReason || exportBusy.current || compressionBusy) return;
-    const batch = prepared||retryPaths?undefined:buildPresetBatch({ photos:deliveryPhotos, documents, activeId:deliveryCurrentId, checkedIds, settings:deliverySettings, templates:allTemplates, templateByPhoto },exportPresets.presets,selectedExportPresets);
+    const batch = prepared||retryPaths?undefined:buildPresetBatch({ photos:deliveryPhotos, documents:editableDocuments, activeId:deliveryCurrentId, checkedIds, settings:deliverySettings, templates:allTemplates, templateByPhoto },exportPresets.presets,selectedExportPresets);
     const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
     const jobs = prepared ?? retry ?? batch?.jobs??[];
     const issues = prepared ? [] : retry ? (jobs.length ? [] : [{field:"range" as const,message:"没有可重试的失败项"}]) : batch?.issues??[];
@@ -1998,12 +2002,11 @@ function App() {
         const items=jobs.flatMap(job=>job.request.items);
         await ensureFontsLoaded(items.flatMap(item=>item.document.layers.filter(layer=>!isNonTextSource(layer.source) && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
         const byPath=new Map(photos.map(photo=>[photo.path,photo]));
-        for (const item of items) {
+        for (const {request} of jobs) for (const item of request.items) {
           const photo=byPath.get(item.path);
           if(photo) {
             const frozenPhoto={...photo,overrides:item.overrides,crop:item.crop};
-            if(hasLayoutRules(item.document)) item.document=resolveBrowserLayout(item.document,frozenPhoto);
-            item.document=freezeExportText(item.document,frozenPhoto,true);
+            item.document = prepareExportDocument(item.document, frozenPhoto, request.settings);
           }
         }
       }
@@ -2116,7 +2119,8 @@ function App() {
     try{
       const item=request.items[0],photo=photos.find(photo=>photo.path===item.path);if(!photo)throw Error("预览照片已不在当前项目中");
       await ensureFontsLoaded(item.document.layers.filter(layer=>!isNonTextSource(layer.source)&&isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily));
-      const frozen={...photo,overrides:item.overrides,crop:item.crop};if(hasLayoutRules(item.document))item.document=resolveBrowserLayout(item.document,frozen);item.document=freezeExportText(item.document,frozen,true);
+      const frozen={...photo,overrides:item.overrides,crop:item.crop};
+      item.document = prepareExportDocument(item.document, frozen, request.settings);
       return await invoke<CompressionPreviewResult>("preview_jpeg",{request});
     }finally{setCompressionBusy(false);}
   }
@@ -2203,15 +2207,17 @@ function App() {
     });
   }
 
+  // Exact dimensions and presets can change the margin sizes. Both the proof
+  // and the queued job must start with the authored fonts, before fitting.
   const exportBatchPlan = useMemo(() => showExport ? buildPresetBatch({
     photos: deliveryPhotos,
-    documents,
+    documents: editableDocuments,
     activeId: deliveryCurrentId,
     checkedIds,
     settings: deliverySettings,
     templates:allTemplates,
     templateByPhoto,
-  },exportPresets.presets,selectedExportPresets,false) : emptyExportBatch, [showExport, deliveryCurrentId, checkedIds, documents, deliverySettings, deliveryPhotos, allTemplates, templateByPhoto,exportPresets.presets,selectedExportPresets]);
+  },exportPresets.presets,selectedExportPresets,false) : emptyExportBatch, [showExport, deliveryCurrentId, checkedIds, editableDocuments, deliverySettings, deliveryPhotos, allTemplates, templateByPhoto,exportPresets.presets,selectedExportPresets]);
   const previewIndex = Math.max(0, selectedExportPresets.indexOf(previewPresetId));
   const changedPhoto = changedPaths.length ? photos.find(photo => photo.path === changedPaths[0]) : undefined;
   const exportPlan = exportBatchPlan.plans[previewIndex] ?? exportBatchPlan.plan;
@@ -2235,11 +2241,17 @@ function App() {
   }, [exportIssues, exportChecking, showExport]);
 
   const activeTemplateRecord = allTemplates.find((item) => item.id === activeTemplate);
-  const activeBaseline = useMemo(() => activePhoto && activeTemplateRecord
-    ? resolveEditableBrowserLayout(documentFromTemplate(activeTemplateRecord, activePhoto), activePhoto) : undefined,
-    [activePhoto, activeTemplateRecord, fontRevision]);
+  // Older sessions saved measured positions. Recognize a snapshot matching
+  // the template's render, but never write transient fallback metrics to it.
+  const { activeBaseline, legacyBaseline } = useMemo(() => {
+    if (!activePhoto || !activeTemplateRecord) return {};
+    const original = documentFromTemplate(activeTemplateRecord, activePhoto);
+    const rendered = resolveBrowserLayout(original, activePhoto);
+    return { activeBaseline: editableLayout(original, rendered), legacyBaseline: rendered };
+  }, [activePhoto, activeTemplateRecord, fontRevision]);
   const templatePhotoModified = useMemo(() => !!activeDocument && !!activeBaseline &&
-    !sameLayoutValue(activeDesign, activeBaseline), [activeDocument, activeDesign, activeBaseline]);
+    !sameLayoutValue(activeDesign, activeBaseline) && !sameLayoutValue(activeDesign, legacyBaseline),
+    [activeDocument, activeDesign, activeBaseline, legacyBaseline]);
 
   function focusInWorkspace(selector:string) {
     requestAnimationFrame(()=>{
@@ -2585,7 +2597,7 @@ function App() {
     onApply={template => applyTemplate(template, [activeId])}
     onUpdate={updateCurrentTemplate} onSave={saveTemplateAs} />;
 
-  const layers = <WatermarkLayers document={activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
+  const layers = <WatermarkLayers document={activeDocument} authored={activeDesign} photo={activePhoto} selectedIds={selectedLayerIds}
     snapEnabled={snapEnabled} onToggleSnap={() => setSnapEnabled(value => !value)}
     onFill={fields => { commitTransaction(); setFillTarget({ photoId: activeId, fields }); }}
     onBrowseFrames={() => { setTemplateView({ ...templateView, source: "noExif" }); browseTemplates(); }}
@@ -2891,7 +2903,7 @@ function App() {
               onToggle={toggleFrameSection} onUpdate={updateDocument} onStart={beginTransaction} onEnd={commitTransaction} />
           </> : <>
             {!separate && layers}
-            <LayerInspector view={layerView} document={inspectedDocument ?? activeDocument} photo={activePhoto} selectedIds={selectedLayerIds}
+            <LayerInspector view={layerView} document={inspectedDocument ?? activeDocument} authored={activeDesign} photo={activePhoto} selectedIds={selectedLayerIds}
               onOpenProfile={(marks) => setShowPersonalProfile(marks?"marks":true)} editingGroupId={editingGroupId} onGroup={createLayerGroup}
               onUngroup={removeLayerGroup} onEditGroup={toggleGroupEditing}
               onPatch={drafting ? commitCaption : updateLayers} onDelete={drafting ? cancelCaption : deleteSelectedLayers}

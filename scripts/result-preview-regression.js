@@ -84,7 +84,9 @@
       t.near(point.x,node.x(),'Export x after preview',.001);t.near(point.y,node.y(),'Export y after preview',.001);
     }
     const savedDocument=snapshot().documentsByPath[photo.path];
-    for(const field of ['distributions','alignments'])t.assert(JSON.stringify(output.document[field])===JSON.stringify(savedDocument[field]),`Export changed ${field}`);
+    const {resolveBrowserLayout}=await import('/src/browser-layout.ts');
+    const resolved=resolveBrowserLayout(savedDocument,{...photo,crop:output.crop});
+    for(const field of ['distributions','alignments'])t.assert(JSON.stringify(output.document[field])===JSON.stringify(resolved[field]),`Export changed ${field}`);
     button('关闭',host.querySelector('.result-dialog')).click();await t.frame();
   }
   const reports=[];

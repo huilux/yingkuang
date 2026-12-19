@@ -31,8 +31,11 @@ export function prepareOfficialCatalog(templates:TemplateRecord[],defaultTemplat
       ...(layer.brandOptions?{brandOptions:structuredClone(layer.brandOptions)}:{}),
       ...(layer.markOptions?{markOptions:structuredClone(layer.markOptions)}:{}),
       fontFamily:layer.fontFamily})),
-    ...(source.distributions?{distributions:source.distributions.map(rule=>({axis:rule.axis,layerIds:[...rule.layerIds],...(rule.range?{range:pick(rule.range,["reference","ratio","anchor"])}:{})}))}:{}),
-    ...(source.alignments?{alignments:source.alignments.map(rule=>({action:rule.action,reference:rule.reference,layerIds:[...rule.layerIds]}))}:{}),
+    ...(source.distributions?{distributions:source.distributions.map(rule=>({axis:rule.axis,layerIds:[...rule.layerIds],...(rule.range?{range:pick(rule.range,["reference","ratio","anchor","gap"])}:{}),
+      ...(rule.free ? {free:pick(rule.free,["anchor","span","gap"])} : {}),
+      ...(rule.offsets ? {offsets:[...rule.offsets]} : {}),
+      ...(rule.sections ? {sections:rule.sections.map(part=>({...pick(part,["reference","ratio"]),layerIds:[...part.layerIds]}))} : {})}))}:{}),
+    ...(source.alignments?{alignments:source.alignments.map(rule=>({...pick(rule,["action","inset","maxWidthRatio","fitOnlyGap","alignStartTo","reference"]),layerIds:[...rule.layerIds]}))}:{}),
   });
   const catalog={format:"yingkuang-builtin-templates",version:1,contentVersion,revision,defaultTemplateId,templates:templates.map(template=>({
     ...pick(template,["id","name","description"]),builtIn:true,cover:"/demo.jpg",updatedAt:0,

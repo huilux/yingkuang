@@ -10,6 +10,8 @@ use std::{collections::HashMap, sync::OnceLock};
 #[serde(rename_all = "camelCase")]
 pub(super) struct ShapeOptions {
     pub kind: String,
+    #[serde(default)]
+    pub full_width: bool,
     pub width: f32,
     pub height: f32,
     #[serde(default)]
@@ -108,8 +110,13 @@ fn valid_hex_color(value: &str) -> bool {
 }
 
 pub(super) fn validate_shape_options(options: &ShapeOptions) -> bool {
-    matches!(options.kind.as_str(), "line" | "rect" | "frame")
-        && bounded(options.width, 1.0, 2000.0)
+    matches!(options.kind.as_str(), "line" | "rect" | "frame" | "dot")
+        && (options.kind != "dot" || (!options.full_width && options.width == options.height))
+        && bounded(
+            options.width,
+            1.0,
+            if options.full_width { 30000.0 } else { 2000.0 },
+        )
         && bounded(options.height, 1.0, 2000.0)
         && options.stroke_width.is_none_or(|v| bounded(v, 0.5, 40.0))
         && options.corner_radius.is_none_or(|v| bounded(v, 0.0, 200.0))
@@ -560,6 +567,7 @@ pub(super) fn render_graphic_layer(
     layer: &super::WatermarkLayer,
     scale: f32,
     photo_palette: &[Rgba<u8>],
+    center: (f32, f32),
 ) -> Result<RgbaImage, String> {
     let opacity = layer.opacity.clamp(0.0, 1.0);
     let alpha = (opacity * 255.0).round() as u8;
@@ -571,7 +579,16 @@ pub(super) fn render_graphic_layer(
                 .shape_options
                 .as_ref()
                 .map_or((240.0, 2.0), |s| (s.width, s.height));
-            (w * scale, h * scale)
+            if layer
+                .shape_options
+                .as_ref()
+                .is_some_and(|s| s.kind == "dot")
+            {
+                let diameter = (w * scale).max(2.0);
+                (diameter, diameter)
+            } else {
+                (w * scale, h * scale)
+            }
         }
         "paletteStrip" => {
             let (count, sw, sh, gap) = layer
@@ -632,7 +649,28 @@ pub(super) fn render_graphic_layer(
                 .unwrap_or(0.0)
                 * scale;
             let r = radius.min(width_f * 0.5).min(height_f * 0.5);
-            if kind == "frame" {
+            if kind == "dot" {
+                // Preserve Canvas's subpixel circle center. Compensate for
+                // the integer overlay origin before rotating the square tile.
+                let side = img_w as f32;
+                let x = center.0 - (center.0 - side / 2.).round();
+                let y = center.1 - (center.1 - side / 2.).round();
+                let (cx, cy) = match layer.rotation {
+                    // If an already frozen layout is downsampled below the
+                    // physical floor, keep the new two-pixel footprint tight.
+                    _ if layer
+                        .shape_options
+                        .as_ref()
+                        .is_some_and(|s| s.width * scale < 2.) =>
+                    {
+                        (side / 2., side / 2.)
+                    }
+                    90 => (y, side - x),
+                    -90 => (side - y, x),
+                    _ => (x, y),
+                };
+                draw_circle_aa(&mut img, cx, cy, width_f * 0.5, None, color);
+            } else if kind == "frame" {
                 let sw = (layer
                     .shape_options
                     .as_ref()

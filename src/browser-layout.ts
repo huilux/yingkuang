@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ensureFontsLoaded, fontsChangedEvent } from "./font-library";
 import { layoutWatermarkText } from "./watermark-text";
 import {
+  type OutputLayout,
   editableLayout,
   hasLayoutRules,
   measureDocumentLayers,
@@ -15,8 +16,8 @@ import type { DistributionRange, EditorDocument, PhotoAsset, TemplateRecord, Wat
 
 const textSize = (layer: WatermarkLayer, text: string) => layoutWatermarkText(layer, text);
 
-export const resolveBrowserLayout = (document: EditorDocument, photo: PhotoAsset) =>
-  resolveDocumentLayout(document, photo, textSize);
+export const resolveBrowserLayout = (document: EditorDocument, photo: PhotoAsset, output?: OutputLayout) =>
+  resolveDocumentLayout(document, photo, textSize,output);
 export const resolveEditableBrowserLayout = (document: EditorDocument, photo: PhotoAsset) =>
   editableLayout(document, resolveBrowserLayout(document, photo));
 export const reorientBrowserTemplateDocument = (
@@ -45,7 +46,7 @@ export function useDocumentLayouts(raw: Record<string, EditorDocument>, photos: 
       JSON.stringify([
         ...new Set(
           Object.values(raw)
-            .filter(hasLayoutRules)
+            .filter((doc) => hasLayoutRules(doc))
             .flatMap((doc) =>
               doc.layers
                 .filter((layer) => !isNonTextSource(layer.source) && isVisible(layer, doc.regions))
@@ -77,7 +78,7 @@ export function useDocumentLayouts(raw: Record<string, EditorDocument>, photos: 
     const documents = Object.fromEntries(
       Object.entries(raw).map(([id, doc]) => {
         const photo = byId.get(id);
-        if (!photo || !hasLayoutRules(doc)) return [id, doc];
+        if (!photo || !hasLayoutRules(doc, photo)) return [id, doc];
         let entries = cache.current.get(doc);
         if (!entries) {
           entries = new WeakMap();

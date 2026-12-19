@@ -1,3 +1,4 @@
+import { layoutIssues } from "../document-layout";
 import { isBrandImage } from "../brand-marks";
 import { isVisible } from "../canvas-camera";
 import { resolveLayerContent } from "../editor-model";
@@ -53,6 +54,11 @@ export async function checkPhoto(
       if (overflowMessage) problem(overflowMessage);
     } catch (error) {
       problem(`字体或文字检查失败：${String(error)}`);
+    }
+  }
+  if (!signal.aborted && !issues.some(issue => issue.blocking)) {
+    for (const issue of layoutIssues(design, photo, layoutWatermarkText)) {
+      issues.push({ ...issue, photoId: photo.id, blocking: true });
     }
   }
   if (!signal.aborted) cache.set(photo, { design, fonts: fontMetricsRevision(), issues });

@@ -240,6 +240,8 @@ export async function documentPreviewImage(
   signal: AbortSignal,
   maxSize = 560,
   warmFrame = false,
+  outputWidth?: number,
+  dotDiameter = 2,
 ) {
   const source = photo.thumbnailDataUrl;
   await ensureFontsLoaded(
@@ -248,7 +250,7 @@ export async function documentPreviewImage(
       .map((layer) => layer.fontFamily),
   );
   if (signal.aborted) return null;
-  const document = resolveBrowserLayout(sourceDocument, photo);
+  const document = resolveBrowserLayout(sourceDocument, photo, outputWidth ? {width:outputWidth,dotDiameter} : undefined);
   const geometry = calculateGeometry(photo, document);
   // Large layout proofs can reuse decoded alpha without a new file read.
   // The native JPEG thumbnail alone cannot represent transparent PNGs.
@@ -290,7 +292,7 @@ export async function documentPreviewImage(
     context.translate(-layout.width / 2, -layout.height / 2);
     context.globalAlpha = layer.opacity;
     if (signature) context.drawImage(signature, 0, 0, layout.width, layout.height);
-    else if (isGraphicSource(layer.source)) paintGraphicLayer(context, layer, paletteColors);
+    else if (isGraphicSource(layer.source)) paintGraphicLayer(context, layer, paletteColors, outputWidth ? outputWidth / geometry.width : undefined);
     else if (layer.source !== "signatureImage") paintWatermarkText(context, layout, layer.color);
     context.restore();
   }

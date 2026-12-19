@@ -12,6 +12,7 @@
   const { builtInTemplates } = await import("/src/builtin-template-catalog.ts");
   const { ensureFontsLoaded, fontsChangedEvent } = await import("/src/font-library.ts");
   const { resolveBrowserLayout } = await import("/src/browser-layout.ts");
+  const {calculateGeometry,layerPosition}=await import("/src/editor-model.ts");
   const { sameLayoutValue } = await import("/src/template-layout.ts");
   const photo = {
     id: "previous",
@@ -73,13 +74,25 @@
     root.render(React.createElement(App));
     const current = () => JSON.parse(localStorage.getItem(keys[0]))?.documentsByPath?.[photo.path];
     const state = () => host.querySelector(".template-photo-state")?.textContent;
+    // The legacy snapshot is fixed. Only the actual canvas should change as
+    // the font becomes ready. Compare every visible center in world units.
+    const ctx=await t.context(host);
+    const matchesCanvas=(doc)=>{
+      const geometry=calculateGeometry(photo,doc);
+      return doc.layers.filter(l=>l.visible).every(l=>{
+        const node=ctx.world.findOne("#"+l.id);
+        const pos=layerPosition(l,geometry);
+        return node&&Math.hypot(node.x()-pos.x,node.y()-pos.y)<.001;
+      });
+    };
     await t.waitFor(
-      () => state() && sameLayoutValue(current(), fallback),
+      () => state() && matchesCanvas(fallback),
       "Restored layout did not use the available metrics",
     );
+    t.assert(sameLayoutValue(current(),expected),"Fallback positions overwrote the saved layout");
     restoreFaces();
     await t.waitFor(
-      () => sameLayoutValue(current(), expected),
+      () => matchesCanvas(expected) && sameLayoutValue(current(), expected),
       "Restored watermark did not pick up the real font",
     );
     await t.frame();

@@ -88,9 +88,11 @@ export interface RegionSettings {
 export type TextAlign = "left" | "center" | "right";
 export type TextOptions = {variables?:boolean;missing?:"hide"|"fallback"|"error";fallback?:string;maxWidth?:number;maxHeight?:number;minFontSize?:number;wrap?:boolean};
 
-export type ShapeKind = "line" | "rect" | "frame";
+export type ShapeKind = "line" | "rect" | "frame" | "dot";
 export interface ShapeOptions {
   kind: ShapeKind;
+  fullWidth?: boolean;
+  separator?: boolean;
   width: number;
   height: number;
   strokeWidth?: number;
@@ -175,10 +177,28 @@ export interface EditorDocument {
   alignments?: AlignmentRule[];
 }
 
-export type DistributionRange = { reference: RegionId | "photo"; ratio: number; anchor: number };
-export type DistributionRule = { axis: "x" | "y"; layerIds: string[]; range?: DistributionRange };
+export type DistributionRange = { gap?: number; reference: RegionId | "photo"; ratio: number; anchor: number };
+export type DistributionSection = Pick<DistributionRange, "reference" | "ratio"> & { layerIds: string[] };
+export type DistributionRule = {
+  axis: "x" | "y";
+  layerIds: string[];
+  range?: DistributionRange;
+  /** Center and original extent in canvas fractions after releasing the fixed range. */
+  free?: { anchor: number; span: number; gap?: number };
+  /** Manual corrections after positioning the complete row, in layerIds order. */
+  offsets?: number[];
+  /** Disjoint, contiguous groups with their own target extent inside this row. */
+  sections?: DistributionSection[];
+};
 
 export type AlignmentRule = {
+  inset?: number;
+  /** Proportion of the available row width, excluding its outer insets. */
+  maxWidthRatio?: number;
+  /** After a manual move, retain the row width budget and gap without positioning it. */
+  fitOnlyGap?: number;
+  /** Share the start of a preceding row when the aligned row fits. */
+  alignStartTo?: string;
   action: "left" | "center-x" | "right" | "top" | "center-y" | "bottom" | "third-1" | "third-2" | "quarter-1" | "quarter-2" | "quarter-3" | "fifth-1" | "fifth-2" | "fifth-3" | "fifth-4";
   reference: RegionId | "photo" | "selection";
   layerIds: string[];
