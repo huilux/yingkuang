@@ -82,6 +82,8 @@ export function planBatch(
         operation.options,
         operation.source.overrides,
         original.overrides,
+        current,
+        resolve ? { photo: original, resolve } : undefined,
       );
       const photo =
         operation.options.overrides && !sameLayoutValue(original.overrides ?? {}, result.overrides)
