@@ -17,6 +17,27 @@ let probe: HTMLCanvasElement | undefined;
 let probeContext: CanvasRenderingContext2D | null;
 type InkBounds = { left: number; right: number; top: number; bottom: number };
 const inkCache = new Map<string, InkBounds>();
+const measuredLabels = new Map<string, WatermarkTextLayout>();
+
+// Neighboring photos often differ by just one field. Keep short text
+// measurements independent of document position, without retaining images.
+// Layout probes only read these results. Paint callers own their own runs.
+export function measureWatermarkText(layer: WatermarkLayer, text: string) {
+  if (text.length > 256 || layer.source === "signatureImage" ||
+      isGraphicSource(layer.source) || isBrandImage(layer.source, text)) {
+    return layoutWatermarkText(layer, text);
+  }
+  const key = JSON.stringify([
+    fontMetricsRevision(), layer.source, text, layer.fontFamily, layer.fontWeight, layer.fontSize,
+    layer.letterSpacing, layer.lineHeight, layer.textAlign, layer.textOptions,
+  ]);
+  const cached = measuredLabels.get(key);
+  if (cached) return cached;
+  const layout = layoutWatermarkText(layer, text);
+  if (measuredLabels.size >= 512) measuredLabels.delete(measuredLabels.keys().next().value!);
+  measuredLabels.set(key, layout);
+  return layout;
+}
 
 // WebKit can return the advance box for actualBoundingBoxLeft/Right.
 // Sample the same glyphs we paint, including the actual side bearings.

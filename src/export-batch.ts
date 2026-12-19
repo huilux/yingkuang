@@ -2,6 +2,10 @@ import { retryExportRequest } from "./export-workflow.ts";
 import type { ExportJob } from "./export-presets.ts";
 import type { ExportSummary } from "./types";
 
+export function processedCount(counts: Pick<ExportSummary, "succeeded" | "failed" | "skipped">) {
+  return counts.succeeded + counts.failed + counts.skipped;
+}
+
 export async function runExportBatch(jobs: ExportJob[], options: {
   execute: (job: ExportJob) => Promise<ExportSummary>;
   cancelled: () => boolean;
@@ -24,7 +28,10 @@ export async function runExportBatch(jobs: ExportJob[], options: {
     summary.failures.push(...result.failures.map(failure=>({...failure,fileName:job.name?`${job.name} · ${failure.fileName}`:failure.fileName})));
     const failed = new Set(result.failures.map(failure=>failure.path).filter(Boolean));
     if (failed.size) retries.push({name:job.name,request:retryExportRequest(job.request,failed)});
-    if (result.cancelled || options.cancelled()) { summary.cancelled=true; break; }
+    if (result.cancelled || options.cancelled()) {
+      summary.cancelled = processedCount(summary) < summary.total;
+      break;
+    }
   }
   summary.elapsedMs=Math.max(performance.now()-started,measuredMs);summary.warnings=[...new Set(summary.warnings)];
   return {summary,retries};

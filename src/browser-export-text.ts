@@ -5,7 +5,7 @@ import { cellOutputWidth, type Cell } from "./collage/geometry";
 import { calculateGeometry, resolveLayerContent } from "./editor-model";
 import { isVisible } from "./canvas-camera";
 import { isNonTextSource } from "./layer-graphics";
-import { layoutWatermarkText } from "./watermark-text";
+import { measureWatermarkText } from "./watermark-text";
 import type { EditorDocument, PhotoAsset, ExportSettings } from "./types";
 
 /** Call after loading fonts and applying the final export aspect ratio.
@@ -34,7 +34,7 @@ export function prepareCellDocument(
 }
 
 function prepareAtSize(authored: EditorDocument, photo: PhotoAsset, output?: OutputLayout) {
-  const layout = resolveDocumentLayout(authored, photo, layoutWatermarkText, output);
+  const layout = resolveDocumentLayout(authored, photo, measureWatermarkText, output);
   return freezeExportText(layout, photo, true, output);
 }
 
@@ -55,7 +55,7 @@ export function freezeExportText(
     const content = resolveLayerContent(layer, photo);
     if (isBrandImage(layer.source, content.text)) return layer;
     if (content.issues.length) throw new Error(`${layer.name}：${content.issues.join("；")}`);
-    const layout = layoutWatermarkText(layer, content.text);
+    const layout = measureWatermarkText(layer, content.text);
     if (layout.overflowMessage) throw new Error(`${layer.name}：${layout.overflowMessage}`);
     const result = {
       ...layer,
@@ -68,7 +68,7 @@ export function freezeExportText(
     return result;
   });
   const inkPairs: [string, string][] = [];
-  const [issue] = layoutIssues(document, photo, layoutWatermarkText, output, inkPairs);
+  const [issue] = layoutIssues(document, photo, measureWatermarkText, output, inkPairs);
   if (issue) throw new Error(issue.message);
   return { ...document, layers, ...(inkPairs.length ? { inkPairs } : {}) };
 }

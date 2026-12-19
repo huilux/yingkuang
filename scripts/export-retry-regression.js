@@ -16,12 +16,18 @@
     documentsByPath: { 'retry-first.jpg': createDefaultDocument(), 'retry-second.jpg': createDefaultDocument() },
     exportSettings: { directory: '/original-output', range: 'current' },
   }));
+  let finish, retryId;
+  const { emit } = await import('/node_modules/@tauri-apps/api/event.js');
   mockIPC((command, args) => {
     if (command === 'inspect_images_resilient') return {
       items: args.paths.map(path => ({ id: path, path, fileName: path, width: 6000, height: 4000, megapixels: 24, thumbnailDataUrl: '/demo.jpg', metadata: {} })), failures: [],
     };
     if (command === 'preflight_export') {
       preflights.push(structuredClone(args.request));
+      if (!directoryAvailable) {
+        retryId=args.runId;
+        return new Promise(resolve=>{finish=()=>resolve({ready:false,errors:['输出目录不存在'],warnings:[]});});
+      }
       return { ready: directoryAvailable, total: 1, warnings: [], errors: directoryAvailable ? [] : ['输出目录不存在'] };
     }
     if (command === 'export_images') {
@@ -49,6 +55,9 @@
     await t.frame();
     directoryAvailable = false;
     button('重试失败项').click();
+    await t.waitFor(() => host.querySelector('.progress-dialog')?.innerText.includes('核对原片'), 'Retry preflight did not show its progress');
+    t.assert(host.querySelector('.progress-dialog').innerText.match(/[0-9]+ \/ [0-9]+/), 'Retry preflight omitted its count');
+    finish();
     await t.waitFor(() => host.querySelector('.result-dialog [role="alert"]')?.textContent.includes('输出目录不存在'), 'Retry preflight failure discarded the result dialog');
     t.assert(!host.querySelector('.export-dialog') && requests.length === 1, 'Retry failure opened a new request or started image processing');
     directoryAvailable = true;

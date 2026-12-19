@@ -93,6 +93,23 @@
   pixels.drawImage(proof,0,0,800,600);
   const [r,g,b]=pixels.getImageData(650,250,1,1).data;
   t.assert(r>190 && g>190 && b>190 && requests===2,'Layout proof lost the transparent half or decoded another original');
-  return {simultaneousConsumersShared:true,reopenUsesCache:true,blurUpgraded:true,trialUsesCroppedEditorPixels:true,blurReloaded:true,transparentProof:true};
+  releaseBrowserPhotos();
+  const {cachedEditorPhoto}=await import(moduleUrl('/src/use-editor-photo.ts'));
+  const square=document.createElement('canvas');
+  square.width=square.height=4096;
+  const pixels4096=square.toDataURL('image/jpeg',.7);
+  const pair=[0,1,2].map(i=>({...photo,id:'square-'+i,path:'/square-'+i+'.jpg',width:4096,height:4096}));
+  const open=async index=>{
+    const previousCount=requests;
+    root.render(React.createElement(Probe,{name:'square'+index,photo:pair[index]}));
+    await t.waitFor(()=>requests===previousCount+1,'Missing fresh square decode');
+    resolvePhoto(pixels4096);
+    await t.waitFor(()=>seen['square'+index]?.image?.width===4096,'Missing square editor pixels',5000);
+  };
+  await open(0);await open(1);
+  t.assert(pair.slice(0,2).every(p=>cachedEditorPhoto(p)?.width===4096),'Two adjacent 4096px photos evicted each other');
+  await open(2);
+  t.assert(!cachedEditorPhoto(pair[0])&&cachedEditorPhoto(pair[1])&&cachedEditorPhoto(pair[2]),'Decoded square cache must stay bounded');
+  return {simultaneousConsumersShared:true,reopenUsesCache:true,blurUpgraded:true,trialUsesCroppedEditorPixels:true,blurReloaded:true,transparentProof:true,squarePair:true};
  }finally{root.unmount();host.remove();releaseBrowserPhotos();clearMocks();}
 })();

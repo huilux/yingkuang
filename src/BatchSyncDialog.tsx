@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { BatchReview } from "./BatchReview";
-import { planBatch, type BatchPlan, type BatchTargets } from "./batch-plan";
+import { useBatchPlan } from "./use-batch-plan";
+import type { BatchPlan, BatchTargets, BatchOperation } from "./batch-plan";
 import type { EditorDocument, PhotoAsset } from "./types";
 import { Modal } from "./Modal";
 import { Segmented } from "./EditorControls";
@@ -19,10 +20,16 @@ export function BatchSyncDialog({source, design, templateId, targets, hidden, se
   const count = targets.photos.length;
   const title=useId(),[options,setOptions]=useState(defaultBatchSyncOptions),[selectionOnly,setSelectionOnly]=useState(false);
   const [mode,setMode]=useState<'custom'|'all'>('custom');
-  const plan = useMemo(() => planBatch(targets, mode === "all"
-    ? {kind: "canvas", document: targets.rawDocuments?.[source.id] ?? design, templateId}
-    : {kind: "custom", source, document: design, options: selectionOnly ? {...options, layerIds: selectedIds} : options}
-  ), [targets, mode, design, templateId, source, selectionOnly, selectedIds, options]);
+  const operation = useMemo<BatchOperation>(
+    () => mode === "all"
+      ? { kind: "canvas", document: targets.rawDocuments?.[source.id] ?? design, templateId }
+      : { kind: "custom", source, document: design, options: selectionOnly ? { ...options, layerIds: selectedIds } : options },
+    [targets, mode, design, templateId, source, selectionOnly, selectedIds, options],
+  );
+  const trial = useBatchPlan(targets, operation);
+  const { plan } = trial;
+  const hasConflict = plan?.samples.some(item => item.issue?.startsWith("同步后检测到排版冲突")) ?? false;
+  const displayedCount = hasConflict ? plan!.changes.length : count;
   const fields:[keyof Omit<BatchSyncOptions,'layerIds'>,string,string][]=[
     ['frame','相框外观','背景、留白、圆角、阴影和画布比例。'],
     ['regions','四边文字区域','区域开关、大小、边距和排版方向。'],
@@ -52,12 +59,12 @@ export function BatchSyncDialog({source, design, templateId, targets, hidden, se
       </>}
       <p className="field-hint">{mode==='all'?'整套画布会替换目标照片的排版，可一次撤销；原图保持不变。':'复制会覆盖勾选的对应设置，可一次撤销。各照片的裁切和旋转保持原样；锁定或找不到对应的元素默认跳过。'}</p>
     </div>
-    <BatchReview plan={plan} />
+    <BatchReview {...trial} />
     </div>
     <footer>
       <button className="button secondary" type="button" onClick={onClose}>取消</button>
-      <button className="button primary" type="button" disabled={!canApply || count === 0}
-        onClick={() => onApply(plan)}>复制到 {count} 张照片</button>
+      <button className="button primary" type="button" disabled={!plan || !canApply || count === 0}
+        onClick={() => plan && onApply(plan)}>{plan?.capacity ? "仍要复制到" : "复制到"} {plan ? displayedCount : count} 张照片</button>
     </footer>
   </section></Modal>;
 }

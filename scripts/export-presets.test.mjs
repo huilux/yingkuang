@@ -72,6 +72,21 @@ test('cancelling stops unopened variants, and one variant failure does not disca
   assert.equal(failed.summary.failures[0].path,photo.path);
 });
 
+test("a late stop cannot turn a completed last file into a cancelled batch", async () => {
+  const jobs = buildPresetBatch(input(), defaultExportPresets(), ["social"]).jobs;
+  let stop = false;
+  const { summary } = await runExportBatch(jobs, {
+    cancelled: () => stop,
+    onStart: () => {},
+    execute: async job => {
+      stop = true;
+      return result(job);
+    },
+  });
+  assert.equal(summary.succeeded, 1);
+  assert.equal(summary.cancelled, false);
+});
+
 test('preset application isolates optional JPEG limits and exact dimensions from the previous settings',()=>{
  const current={...settings,size:'exact',width:800,height:1000,targetKb:64,minQuality:10},archive=defaultExportPresets()[1];
  const applied=applyExportPreset(current,archive);for(const field of ['width','height','targetKb','minQuality'])assert.equal(applied[field],undefined,`${field} leaked from the previous configuration`);

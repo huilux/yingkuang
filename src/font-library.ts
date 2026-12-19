@@ -18,7 +18,16 @@ const faces = new Map<string, FontFace[]>();
 const coverage = new Map<string, ((character: string) => boolean)[]>();
 const builtinLoads = new Map<string, Promise<void>>();
 let metricsRevision = 0;
-export const fontMetricsRevision = () => metricsRevision;
+let faceCount = document.fonts.size;
+function invalidateMetrics() {
+  faceCount = document.fonts.size;
+  metricsRevision++;
+}
+export function fontMetricsRevision() {
+  // Removing a face is synchronous and need not dispatch a loading event.
+  if (document.fonts.size !== faceCount) invalidateMetrics();
+  return metricsRevision;
+}
 
 function loadBuiltin(font: typeof builtinFonts[number]) {
   let pending = builtinLoads.get(font.family);
@@ -35,7 +44,7 @@ function loadBuiltin(font: typeof builtinFonts[number]) {
       loaded.forEach(({face}) => document.fonts.add(face));
       faces.set(font.family, loaded.map(({face}) => face));
       coverage.set(font.family, loaded.map(({hasGlyph}) => hasGlyph));
-      metricsRevision++;
+      invalidateMetrics();
     }).catch(error => { builtinLoads.delete(font.family); throw error; });
     builtinLoads.set(font.family, pending);
   }
@@ -78,6 +87,11 @@ export async function ensureFontsLoaded(families: string[]) {
 export interface ImportedFont { family: string; name: string; data: ArrayBuffer }
 export interface FontOption { family: string; value: string; label: string }
 export const fontsChangedEvent = "yingkuang-fonts-changed";
+// A loaded replacement can have the same family, weight and face count.
+// Invalidate before any layout subscriber reacts to a library change.
+window.addEventListener(fontsChangedEvent, invalidateMetrics);
+document.fonts.addEventListener("loadingdone", invalidateMetrics);
+document.fonts.addEventListener("loadingerror", invalidateMetrics);
 const isNative = "__TAURI_INTERNALS__" in window;
 const maxFontBytes = 32 * 1024 * 1024;
 let snapshot: { fonts: FontOption[]; errors: string[]; loading: boolean } = { fonts: [], errors: [], loading: false };
@@ -144,7 +158,7 @@ function addImportedFont(font: ImportedFont, face: FontFace) {
   document.fonts.add(face);
   faces.set(font.family, [face]);
   coverage.set(font.family, [hasGlyph]);
-  metricsRevision++;
+  invalidateMetrics();
   const option = { family: font.family, value: `${font.family}, Long Cang, sans-serif`, label: `${font.name} · 已导入` };
   const fonts = [...snapshot.fonts.filter(item => item.family !== font.family), option].sort((a, b) => a.label.localeCompare(b.label));
   publish({ ...snapshot, fonts });

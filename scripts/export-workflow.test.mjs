@@ -120,3 +120,27 @@ test('elapsed time reports seconds, minutes and hours without rounding up', () =
   assert.equal(workflow.formatElapsed(61000), '1 分 1 秒');
   assert.equal(workflow.formatElapsed(3661000), '1 小时 1 分 1 秒');
 });
+
+test('hidden profile artwork and layers in disabled regions never reach an export request', () => {
+  const signature = "data:image/png;base64,SYNTHETIC";
+  const photo = { ...photos[0], profile: { signatureDataUrl: signature, name: "Local name" },
+    overrides: { iso: "800", signatureImage: signature, "brandMark:stale": signature } };
+  for (const [region,visible] of [["bottom",false],["top",true]]) {
+    const design = {...documents.a,layers:[
+      {id:"signature",source:"signatureImage",region,visible},
+      {id:"name",source:"profileName",region,visible},
+    ]};
+    const plan = workflow.buildExportPlan({photos:[photo],documents:{a:design},activeId:"a",checkedIds:["a"],settings});
+    assert.equal(plan.items[0].overrides.iso, "800");
+    assert.equal(plan.items[0].overrides.signatureImage, visible ? signature : undefined);
+  }
+});
+
+test("multi-photo export requests deduplicate repeated artwork payloads", () => {
+  const signature = "data:image/png;base64," + "A".repeat(8000);
+  const items = photos.map(photo => ({path:photo.path,document:documents.a,overrides:{signatureImage:signature},sourceRevision:"x"}));
+  const request = workflow.createExportRequest(items, settings);
+  assert.equal(request.items.length, 2);
+  assert.equal(Object.keys(request.assets ?? {}).length, 1);
+  assert.ok(request.items.every(item => item.overrides.signatureImage.startsWith("@asset:")));
+});

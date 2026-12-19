@@ -401,3 +401,16 @@
 .history-list button[aria-current] span:last-child { color: var(--accent); }
 .history-dialog footer { align-items: center; }
 .history-dialog footer span { margin-right: auto; color: var(--text-tertiary); font-size: var(--caption); }
+
+.capacity-warning {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--label);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.capacity-warning strong { color: var(--warning); }
+.capacity-warning .button { justify-self: start; white-space: normal; height: auto; }

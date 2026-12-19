@@ -16,8 +16,11 @@ export function releaseBrowserPhotos() {
   browserFiles.clear();
   editorPhotos.clear();
 }
+const editorEdge = 4096;
 const editorPhotos = new ResourceCache<HTMLImageElement | HTMLCanvasElement>(
-  24_000_000,
+  // Retain two neighboring views even for square crops. At most 128 MiB
+  // of RGBA pixels or three smaller decodes, whichever is reached first.
+  2 * editorEdge * editorEdge,
   3,
   (image) => image.width * image.height,
 );
@@ -39,7 +42,7 @@ async function decodeEditorPhoto(photo: PhotoAsset): Promise<EditorImage> {
   if (file) {
     const bitmap = await createImageBitmap(file);
     try {
-      const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
+      const scale = Math.min(1, editorEdge / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));

@@ -3,9 +3,10 @@ import { photoOrientation, templateLayoutFor } from "./editor-model.ts";
 import { editableLayout, hasLayoutRules } from "./document-layout.ts";
 import { photoContentIssues } from "./photo-issues.ts";
 import { sameLayoutValue } from "./template-layout.ts";
+import type { Capacity } from "./workspace-capacity";
 import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 
-type Operation =
+export type BatchOperation =
   | { kind: "template"; template: TemplateRecord }
   | { kind: "canvas"; document: EditorDocument; templateId: string }
   | { kind: "custom"; document: EditorDocument; source: PhotoAsset; options: BatchSyncOptions };
@@ -16,6 +17,10 @@ export type BatchTargets = {
   templates: Record<string, string>;
   rawDocuments?: Record<string, EditorDocument>;
   resolve?: (document: EditorDocument, photo: PhotoAsset) => EditorDocument;
+  prepare?: (document: EditorDocument, photo: PhotoAsset) => {document: EditorDocument};
+  checkLayout?: (document: EditorDocument, photo: PhotoAsset) => Array<{layerId: string; message: string}>;
+  capacity?: (changes: BatchItem[]) => Capacity | undefined;
+  onSave?: () => void;
 };
 
 export type BatchItem = {
@@ -31,16 +36,16 @@ export type BatchPlan = ReturnType<typeof planBatch>;
 
 // A plan holds immutable references. Rendering samples and committing use the
 // same targets, layer decisions and overrides, including filtered-out photos.
-export function planBatch(
-  { photos, documents, templates, rawDocuments, resolve }: BatchTargets,
-  operation: Operation,
+function createPlanner(
+  { documents, templates, rawDocuments, resolve, prepare, capacity, checkLayout }: BatchTargets,
+  operation: BatchOperation,
 ) {
   const items: BatchItem[] = [];
   let skipped = 0,
     attention = 0;
-  for (const original of photos) {
+  function inspect(original: PhotoAsset) {
     const current = documents[original.id];
-    if (!current) continue;
+    if (!current) return;
     const authored = rawDocuments?.[original.id] ?? current;
     const editable = editableLayout(authored, current);
     // Only remeasure a possible position-only difference. Shared documents,
@@ -72,7 +77,7 @@ export function planBatch(
         })
       )
         return true;
-      return !sameLayoutValue(resolve(candidate, original), current);
+      return !sameLayoutValue(prepare?.(candidate, original).document ?? resolve(candidate, original), current);
     };
     let item: BatchItem;
     if (operation.kind === "custom") {
@@ -102,14 +107,40 @@ export function planBatch(
       item = { photo: original, document, templateId, changed, skipped: 0 };
     }
     const issues = photoContentIssues(item.photo, item.document);
+    if (item.changed && resolve && checkLayout &&
+        operation.kind === "custom" && operation.options.position) {
+      const before = checkLayout(resolve(current, original), original);
+      const after = checkLayout(resolve(item.document, item.photo), item.photo);
+      const old = new Set(before.map(issue => issue.layerId + ":" + issue.message));
+      const collision = after.find(issue => !old.has(issue.layerId + ":" + issue.message));
+      if (collision) {
+        item.issue = item.issue || "同步后检测到排版冲突：" + collision.message;
+        // Never commit a target whose projected result is already unsafe.
+        item.changed = false;
+        skipped++;
+      }
+    }
     const blocking = issues.find((issue) => issue.blocking);
     const omissions = issues.filter((issue) => issue.missing && !issue.missing.fallback);
     if (blocking) item.issue = blocking.message;
     else if (omissions.length) item.issue = omissions.length + " 个水印缺少参数";
     if (item.issue) attention++;
     skipped += item.skipped;
+    // Populate the same immutable projection the editor will read on apply.
+    if (item.changed && prepare && hasLayoutRules(item.document, item.photo)) prepare(item.document, item.photo);
     items.push(item);
   }
+  return {
+    inspect,
+    samples: () => items.slice(0, 3),
+    finish() {
+      const plan = summarize(items, operation, skipped, attention);
+      return { ...plan, capacity: plan.changes.length ? capacity?.(plan.changes) : undefined };
+    },
+  };
+}
+
+function summarize(items: BatchItem[], operation: BatchOperation, skipped: number, attention: number) {
   const changes = items.filter((item) => item.changed);
   const samples = new Set<BatchItem>();
   const add = (item?: BatchItem) => {
@@ -132,4 +163,34 @@ export function planBatch(
     attention,
     template: operation.kind === "template" ? operation.template : undefined,
   };
+}
+
+export function planBatch(targets: BatchTargets, operation: BatchOperation) {
+  const planner = createPlanner(targets, operation);
+  for (const photo of targets.photos) planner.inspect(photo);
+  return planner.finish();
+}
+
+export async function planBatchAsync(
+  targets: BatchTargets,
+  operation: BatchOperation,
+  options: { signal: AbortSignal; onProgress?: (done: number, samples: BatchItem[]) => void },
+) {
+  const planner = createPlanner(targets, operation);
+  const { photos } = targets;
+  let start = performance.now(), lastUpdate = -Infinity;
+  for (let index = 0; index < photos.length; index++) {
+    if (options.signal.aborted) return;
+    planner.inspect(photos[index]);
+    const now = performance.now();
+    if ((index + 1) % 64 !== 0 && now - start < 10) continue;
+    if (now - lastUpdate >= 80) {
+      options.onProgress?.(index + 1, planner.samples());
+      lastUpdate = now;
+    }
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    start = performance.now();
+  }
+  if (options.signal.aborted) return;
+  return planner.finish();
 }

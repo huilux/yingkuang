@@ -33,7 +33,14 @@ export type ExportPlan = {
   estimatedPixels: number;
 };
 
-export type ExportRequest = { items: ExportItem[]; settings: ExportSettings };
+export type ExportRequest = { items: ExportItem[]; settings: ExportSettings; assets?: Record<string, string> };
+
+function exportAssetKey(value: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  return "mark-" + (hash >>> 0).toString(16) + "-" + value.length;
+}
+
 
 export function formatElapsed(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(Number.isFinite(milliseconds) ? milliseconds / 1000 : 0));
@@ -44,7 +51,22 @@ export function formatElapsed(milliseconds: number): string {
 }
 
 export function createExportRequest(items: ExportItem[], settings: ExportSettings): ExportRequest {
-  return structuredClone({ items, settings: settings.suffixMode === "template" ? { ...settings, suffix: "" } : settings });
+  const result = structuredClone({ items, settings: settings.suffixMode === "template" ? { ...settings, suffix: "" } : settings });
+  if (result.items.length < 2) return result;
+  const assets: Record<string, string> = {};
+  for (const item of result.items) {
+    if (item.contactSheet) continue;
+    const values = item.overrides as Record<string, string | undefined>;
+    for (const key of Object.keys(item.overrides)) {
+      if (key !== "signatureImage" && !key.startsWith("brandMark:")) continue;
+      const value = values[key];
+      if (!value || value.length < 1024) continue;
+      const asset = exportAssetKey(value);
+      assets[asset] ??= value;
+      values[key] = "@asset:" + asset;
+    }
+  }
+  return Object.keys(assets).length ? { ...result, assets } : result;
 }
 
 export function retryExportRequest(request: ExportRequest, paths: Set<string>): ExportRequest {
@@ -132,6 +154,26 @@ function brandOverrides(photo:PhotoAsset,document:EditorDocument) {
   return values;
 }
 
+function exportOverrides(photo: PhotoAsset, document: EditorDocument) {
+  const overrides: Record<string, string> = {};
+  // Personal image data is large and must only cross the IPC boundary when a
+  // visible layer actually uses it. Brand assets are rebuilt per visible mark.
+  for (const [key, value] of Object.entries(photo.overrides ?? {})) {
+    if (key === "signatureImage" || key.startsWith("brandMark:") || key.startsWith("brandTint:")) continue;
+    if (typeof value === "string") overrides[key] = value;
+  }
+  for (const layer of document.layers) {
+    if (!layer.visible || !isProfileSource(layer.source)) continue;
+    if (layer.source === "signatureImage" && photo.profile?.signatureDataUrl)
+      overrides.signatureImage = photo.profile.signatureDataUrl;
+    else if (isProfileSource(layer.source)) {
+      const value = metadataValue(photo, layer.source as MetadataKey);
+      if (value !== undefined) overrides[layer.source] = value;
+    }
+  }
+  return overrides;
+}
+
 /** A preview uses immutable document references. A queued plan owns its snapshot. */
 export function buildExportPlan(input: BuildExportPlanInput, snapshot = true): ExportPlan {
   const byId = new Map(input.photos.map((photo) => [photo.id, photo]));
@@ -148,7 +190,7 @@ export function buildExportPlan(input: BuildExportPlanInput, snapshot = true): E
     ...(!photo.path ? { previewPhotoId:photo.id } : {}),
     ...(photo.sourceRevision ? { sourceRevision: photo.sourceRevision } : {}),
     document: exportDocument(document,input.settings),
-    overrides: { ...photo.overrides, ...brandOverrides(photo,document), ...Object.fromEntries(document.layers.filter(layer => isProfileSource(layer.source)).map(layer => [layer.source,metadataValue(photo,layer.source as MetadataKey) ?? ""])) },
+    overrides: { ...exportOverrides(photo, document), ...brandOverrides(photo,document) },
     ...(photo.crop ? { crop: photo.crop } : {}),
     ...(input.settings.suffixMode === "template" ? {
       outputSuffix: templateExportSuffix(templateNames.get(input.templateByPhoto?.[photo.id] ?? "") ?? "相框"),

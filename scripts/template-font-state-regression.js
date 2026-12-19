@@ -36,6 +36,7 @@
   await document.fonts.ready;
   const expected = resolveBrowserLayout(layout, photo);
   const held = [...document.fonts].filter((face) => face.family.includes("Yingkuang Space Mono"));
+  const spare = held.map((_,i)=>new FontFace("Font state fixture "+i, 'local("unused fixture")'));
   t.assert(held.length, "Missing bundled font fixture");
   const keys = ["yingkuang-session-v2", "yingkuang-templates-v3", "yingkuang-ui-preferences-v1"];
   const saved = keys.map((key) => [key, localStorage.getItem(key)]);
@@ -44,6 +45,7 @@
   document.body.append(host);
   const root = createRoot(host);
   const restoreFaces = () => {
+    for (const face of spare) document.fonts.delete(face);
     for (const face of held) if (!document.fonts.has(face)) document.fonts.add(face);
     window.dispatchEvent(new Event(fontsChangedEvent));
   };
@@ -71,6 +73,10 @@
     for (const face of held) document.fonts.delete(face);
     const fallback = resolveBrowserLayout(layout, photo);
     t.assert(!sameLayoutValue(expected, fallback), "Holding the font did not change text widths");
+    // Restore a different set of faces with the same count. A count check
+    // alone cannot detect the subsequent swap back to the requested font.
+    for (const face of spare) document.fonts.add(face);
+    t.assert(sameLayoutValue(fallback,resolveBrowserLayout(layout,photo)), "An unrelated face changed the fallback");
     root.render(React.createElement(App));
     const current = () => JSON.parse(localStorage.getItem(keys[0]))?.documentsByPath?.[photo.path];
     const state = () => host.querySelector(".template-photo-state")?.textContent;
@@ -90,7 +96,10 @@
       "Restored layout did not use the available metrics",
     );
     t.assert(sameLayoutValue(current(),expected),"Fallback positions overwrote the saved layout");
+    const count = document.fonts.size;
     restoreFaces();
+    t.assert(document.fonts.size===count && sameLayoutValue(expected,resolveBrowserLayout(layout,photo)),
+      "Replacing an equal number of faces kept stale fallback metrics");
     await t.waitFor(
       () => matchesCanvas(expected) && sameLayoutValue(current(), expected),
       "Restored watermark did not pick up the real font",

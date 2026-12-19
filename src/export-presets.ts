@@ -1,5 +1,5 @@
 import { jpegTargetIssue } from "./jpeg-target.ts";
-import { buildExportPlan, exportFileStem, templateExportSuffix, type ExportIssue, type ExportPlan, type ExportRequest } from "./export-workflow.ts";
+import { buildExportPlan, createExportRequest, exportFileStem, templateExportSuffix, type ExportIssue, type ExportPlan, type ExportRequest } from "./export-workflow.ts";
 import { parseSession } from "./session-storage.ts";
 import type { ExportSettings } from "./types";
 
@@ -76,7 +76,10 @@ export function buildPresetBatch(input: Parameters<typeof buildExportPlan>[0], p
     }
     plans.push(plan);
     if (freeze && settings.suffixMode === "template") settings.suffix = "";
-    return { name: preset?.name ?? "", request: { items: plan.items, settings } };
+    return {
+      name: preset?.name ?? "",
+      request: freeze ? createExportRequest(plan.items, settings) : { items: plan.items, settings },
+    };
   });
   const issues = plans.flatMap((plan, index) => plan.issues.map(issue => ({
     ...issue, message: jobs[index].name ? `${jobs[index].name}：${issue.message}` : issue.message,

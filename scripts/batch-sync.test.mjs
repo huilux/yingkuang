@@ -179,3 +179,123 @@ test('syncing missing EXIF restores automatic separators and respects a manually
   assert.deepEqual(visible(resolve(item.document, item.photo)),['sep-1','sep-3']);
   assert.deepEqual(visible(doc),['sep-1','sep-3']);
 });
+
+test("large plans yield, abort without committing, and match every synchronous decision", async () => {
+  const { planBatch, planBatchAsync } = await import("../src/batch-plan.ts");
+  const {source, target} = fixture();
+  const photos = Array.from({length: 300}, (_, i) => ({
+    id: String(i), width: i % 2 ? 400 : 600, height: 500, metadata: {}, overrides: {iso: String(i)},
+  }));
+  const documents = Object.fromEntries(photos.map((p, i) => {
+    const doc = structuredClone(target);
+    doc.layers[0].locked = i % 2 === 0;
+    return [p.id, doc];
+  }));
+  const targets = {photos, documents, templates: {}};
+  const operation = {kind: "custom", source: photos[0], document: source, options: options({position:true, style:true})};
+  const original = structuredClone(targets);
+  const controller = new AbortController();
+  let firstSlice = 0;
+  const stopped = planBatchAsync(targets, operation, {
+    signal: controller.signal,
+    onProgress: done => { firstSlice ||= done; controller.abort(); },
+  });
+  assert.equal(await stopped, undefined);
+  assert.ok(firstSlice > 0 && firstSlice < photos.length);
+  assert.deepEqual(targets, original);
+  let yielded = false;
+  setTimeout(() => { yielded = true; }, 0);
+  let sample;
+  const all = await planBatchAsync(targets, operation, {
+    signal: new AbortController().signal,
+    onProgress(done, samples) {
+      if (done < photos.length && !sample) sample = samples?.[0];
+    },
+  });
+  assert.ok(yielded, "a user event must be able to interrupt a large trial");
+  assert.ok(sample, "the first trial slice should already have an actual sample");
+  assert.equal(sample, all.changes.find(item => item.photo === sample.photo));
+  assert.deepEqual(all, planBatch(targets, operation));
+  assert.equal(all.skipped, 150);
+  assert.deepEqual(targets, original);
+});
+
+test("batch projections share only equivalent geometry, evaluated values, authored styles and font revisions", async () => {
+  const { createLayoutCache } = await import("../src/layout-cache.ts");
+  const { resolveDocumentLayout } = await import("../src/document-layout.ts");
+  const { builtInTemplates } = await import("../src/editor-model.ts");
+  const doc = builtInTemplates().find(t => t.id === "curated-minimal-classic-bar").layouts.landscape;
+  const a = {id:"a",width:600,height:400,metadata:{iso:"ISO100",aperture:"f/1.8",focalLength:"28mm",shutter:"1/100s"}};
+  let calls = 0, revision = 0;
+  const resolve = (d,p) => resolveDocumentLayout(d,p,(l,text) => ({width:text.length*(.6+revision)*l.fontSize,height:l.fontSize}));
+  const cache = createLayoutCache((d,p) => {calls++;return resolve(d,p);}, () => revision);
+  for (let i=0; i<100; i++) {
+    const photo = {...a,id:String(i),fileName:i+".jpg"};
+    const input = structuredClone(doc);
+    assert.deepEqual(cache.project(input,photo),resolve(input,photo));
+    assert.deepEqual(cache.prepare(input,photo).document,resolve(input,photo));
+  }
+  assert.equal(calls,1,"equivalent photographs should share a measurement");
+  for(const photo of [
+    {...a,overrides:{iso:"ISO12800"}}, {...a,metadata:{}},
+    {...a,crop:{x:0,y:0,width:.4,height:1}}, {...a,width:12,height:8},
+  ]) assert.deepEqual(cache.project(doc,photo),resolve(doc,photo));
+  assert.equal(calls,5);
+  const mutable = structuredClone(doc);
+  cache.project(mutable,a);
+  mutable.layers[0].fontSize++;
+  assert.deepEqual(cache.project(mutable,a),resolve(mutable,a));
+  assert.equal(calls,6,"temporary geometry can be edited in place between probes");
+  cache.prepare(doc,a);
+  revision++;
+  assert.deepEqual(cache.prepare(doc,a).document,resolve(doc,a));
+  assert.equal(calls,7,"loaded font metrics must invalidate both caches");
+});
+
+test("frozen document reuse is local to a size and does not conceal field or template edits", async () => {
+  const { memoizeLayout } = await import("../src/layout-cache.ts");
+  const { resolveLayerText } = await import("../src/editor-model.ts");
+  const {source:doc} = fixture();
+  Object.assign(doc.layers[0], {source:"custom",customValue:"{iso} {fileName}",textOptions:{variables:true}});
+  const a = {id:"one", width:1200,height:800,metadata:{iso:"ISO400"},fileName:"one.jpg"};
+  let calls = 0;
+  const scope = width => memoizeLayout((d,p) => {
+    calls++;
+    return {...d, title:resolveLayerText(d.layers[0],p), width};
+  }, () => 1);
+  const small = scope(480), large = scope(3840);
+  assert.equal(small(doc,a).width,480);
+  assert.equal(small(structuredClone(doc),{...a}).title,"ISO400 one.jpg");
+  assert.equal(large(doc,a).width,3840);
+  assert.equal(small(doc,{...a,fileName:"two.jpg"}).title,"ISO400 two.jpg");
+  assert.equal(small(doc,{...a,overrides:{iso:"ISO6400"}}).title,"ISO6400 one.jpg");
+  assert.equal(calls,4);
+  for (let i = 0; i < 150; i++) small(doc,{...a,fileName:String(i)});
+  small(doc,a);
+  assert.equal(calls,155,"the oldest calculated document must age out");
+});
+
+test("reviewed override projections survive profile wrapping, apply, undo and redo beyond the recent cache", async()=>{
+  const {createLayoutCache}=await import("../src/layout-cache.ts");
+  const {source:doc}=fixture();
+  doc.layers[0].source="iso";
+  doc.distributions=[{axis:"x",layerIds:doc.layers.map(l=>l.id)}];
+  const photos=Array.from({length:300},(_,i)=>({id:String(i),width:400,height:300,metadata:{iso:String(i)}}));
+  let calls=0;
+  const cache=createLayoutCache((d,p)=>{calls++;return {...d,checked:p.overrides?.iso??p.metadata.iso};},()=>0);
+  const pending=photos.map((photo,i)=>({...photo,overrides:{iso:"new"+i}}));
+  photos.forEach(p=>cache.prepare(doc,p));
+  pending.forEach(p=>cache.prepare(doc,p));
+  const prepared=calls;
+  for(const batch of [pending,photos,pending]){
+    batch.forEach(p=>assert.equal(cache.prepare(doc,{...p}).document.checked,p.overrides?.iso??p.metadata.iso));
+  }
+  assert.equal(calls,prepared,"committing the same override snapshot reshaped the entire selection");
+  const previous=pending[1];
+  for (const patch of [{fileName:"new"}, {metadata:{iso:"different"}},{crop:{x:0,y:0,width:.5,height:1}},
+    {profile:{name:"New"}},{sourceRevision:"new",width:1000}]) {
+    const other={...previous,...patch};
+    const input=cache.prepare(doc,other);
+    assert.equal(input.document.checked,previous.overrides.iso);
+  }
+});
