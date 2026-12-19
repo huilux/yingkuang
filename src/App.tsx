@@ -23,7 +23,7 @@ import { buildContactSheetJobs, contactSheetDocument, type ContactSheetLayout } 
 import { CompressionPreview, type CompressionPreviewResult } from "./CompressionPreview";
 import { PhotoFilterFields } from "./PhotoFilters";
 import { matchRelocationPaths, projectDependencies, resolveProjectLocations, validateRelocationDimensions } from "./project-migration";
-import { prepareExportDocument, freezeExportText } from "./browser-export-text";
+import { prepareCellDocument, prepareExportDocument } from "./browser-export-text";
 import { isGraphicSource, isNonTextSource } from "./layer-graphics";
 import { BatchTemplateDialog } from "./BatchReview";
 import type { BatchPlan } from "./batch-plan";
@@ -116,7 +116,7 @@ import { LayerInspector, type LayerView } from "./LayerInspector";
 import { SliderRow, Segmented } from "./EditorControls";
 import { moveSelection, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
 import { groupLayers, groupMembers, pruneLayerGroups, selectGroupedLayer, selectedGroup, selectionLocked, ungroupLayers } from "./layer-groups";
-import { commitArrangement, editableLayout, hasLayoutRules, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
+import { commitArrangement, editableLayout, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
 import { reorientBrowserTemplateDocument, resolveBrowserLayout, resolveEditableBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
 import { ensureFontsLoaded, fontSnapshot, subscribeFonts } from "./font-library";
 import { isVisible } from "./canvas-camera";
@@ -2055,8 +2055,8 @@ function App() {
     const selected = page === undefined ? order : order.slice(startIndex, startIndex + capacity);
     const settings: ExportSettings = { ...exportSettings, size: "original", targetKb:undefined, minQuality:undefined,
       metadata:"none", includeGps:false, suffixMode:"custom", suffix:"-拼图", range:"all" };
-    const sheetDocuments = Object.fromEntries(selected.filter(photo => documents[photo.id]).map(photo =>
-      [photo.id, contactSheetDocument(documents[photo.id], layout.useTemplate)]));
+    const sheetDocuments = Object.fromEntries(selected.filter(photo => editableDocuments[photo.id]).map(photo =>
+      [photo.id, contactSheetDocument(editableDocuments[photo.id], layout.useTemplate)]));
     const plan = buildExportPlan({photos:selected,documents:sheetDocuments,activeId,checkedIds,settings});
     const issue = plan.issues.find(issue=>issue.field!=="directory");
     if (issue) throw Error(issue.message);
@@ -2068,14 +2068,17 @@ function App() {
       }
     }
     await ensureFontsLoaded([...families]);
-    plan.items.forEach((item,index) => {
-      const frozen = {...selected[index],overrides:item.overrides,crop:item.crop};
-      if(hasLayoutRules(item.document))item.document=resolveBrowserLayout(item.document,frozen);
-      item.document=freezeExportText(item.document,frozen,true);
-    });
-    const output = planSheet(layout, selected, documents);
+    const output = planSheet(layout, selected, sheetDocuments);
     if (output.issue) throw Error(output.issue);
     return buildContactSheetJobs(plan.items,settings,output.layout,{
+      prepareCell(item, index, cell, caption) {
+        const photo = { ...selected[index], overrides: item.overrides, crop: item.crop };
+        try {
+          return prepareCellDocument(item.document, photo, cell, caption, settings);
+        } catch (error) {
+          throw Error(`拼图第 ${startIndex + index + 1} 格（${photo.fileName}）排版失败，${String(error)}`);
+        }
+      },
       boxes:output.boxes, suffix, placements:selected.map(photo=>edit.placements[photo.id]),marks:edit.marks,signature:sheetSignature(selected),startIndex
     });
   }
@@ -2964,7 +2967,7 @@ function App() {
         library={collageLibrary} onLibrary={setCollageLibrary} flush={collageFlush} onExportDrafts={exportCollages}
         saving={snapshotSaving} saveError={storageErrors.session}
         onProfile={()=>setShowPersonalProfile(true)} collision={exportSettings.collision} keymap={ui.keymap} textScale={ui.textScale}
-        sets={scopes} scopeLabel={scopeLabel} documents={documents} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={selectOutputDirectory} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
+        sets={scopes} scopeLabel={scopeLabel} documents={editableDocuments} missing={missingPhotos.length} directory={exportSettings.directory} format={exportSettings.format} quality={exportSettings.quality} onDirectory={selectOutputDirectory} onFormat={format=>setExportSettings(current=>({...current,format,targetKb:undefined}))} onQuality={quality=>setExportSettings(current=>({...current,quality}))} onPreview={previewContactSheet} onExport={exportContactSheet} onClose={()=>setShowContactSheet(false)}/>}
       </Suspense>
       {showProjectDialog && <ProjectDialog dependencies={projectDependencies([...Object.values(rawDocuments),...collageLibrary.entries.map(sheet=>({layers:sheet.marks})),...missingPhotos.flatMap(photo=>{const doc=restoredSession.current.documentsByPath?.[photo.path];return doc?[doc]:[];})],projectFonts.fonts.map(font=>font.family),profile,missingPhotos.length,Object.fromEntries(projectFonts.fonts.map(font=>[font.family,font.label])))} photoCount={photos.length+missingPhotos.length} collageCount={collageLibrary.entries.length} relink={directoryRelink} onLocate={()=>void locateProjectDirectory()} onApplyRelink={()=>{try{restoreRelocatedPhotos(directoryRelink?.pairs??[]);setDirectoryRelink(undefined);setShowProjectDialog(false);}catch(error){setProjectError(String(error));}}} onCancelRelink={()=>setDirectoryRelink(undefined)} onPortable={name=>void savePortableProject(name)} project={projectInfo} dirty={projectDirty} busy={projectBusy} reading={projectReading} status={projectStatus} error={projectError} recent={recentProjects} onSave={(name,asNew)=>{void saveCurrentProject(name,asNew);}} onOpen={path=>{void openPhotoProject(path);}} onNew={name=>{void newPhotoProject(name);}} onRemoveRecent={path=>removeRecentProjects([path])} onDelete={deleteProjectFile} onCancelRead={()=>{projectCancelRequested.current=true;setProjectStatus("正在停止读取…");}} onClose={()=>{setDirectoryRelink(undefined);setShowProjectDialog(false);}} />}
       {showBatchSync && batchTargets && activePhoto && activeDocument && (

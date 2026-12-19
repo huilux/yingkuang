@@ -288,6 +288,21 @@ fn check_overlay(page: &ExportItem, fonts: &mut HashMap<String, FontArc>) -> Res
     check_layer_sources(page, &ExifSnapshot::default(), fonts)
 }
 
+// Both the preflight masks and the encoder must round the same long
+// edge. The filename strip is outside the image's available height.
+fn cell_long_edge(geometry: &Geometry, width: u32, height: u32, zoom: f64) -> u32 {
+    // Preserve the f64 placement value until after rounding the long edge.
+    // Cancel the limiting dimension, as in collage/geometry.ts.
+    let (gw, gh) = (f64::from(geometry.width), f64::from(geometry.height));
+    let (w, h) = (f64::from(width), f64::from(height));
+    let edge = if gw >= gh {
+        w.min(h * gw / gh)
+    } else {
+        h.min(w * gh / gw)
+    };
+    (edge * zoom).round().max(1.) as u32
+}
+
 pub(super) fn preflight(
     page: &ExportItem,
     fonts: &mut HashMap<String, FontArc>,
@@ -299,8 +314,36 @@ pub(super) fn preflight(
     }
     let (_, _, caption_height) = cell_size(&sheet.layout);
     for (index, item) in sheet.items.iter().enumerate() {
-        inspect_export_source(&source_item(item, &sheet.layout), fonts)
+        let source = source_item(item, &sheet.layout);
+        let (width, height) = inspect_export_source(&source, fonts)
             .map_err(|error| format!("{}：{error}", item.path))?;
+        if sheet.layout.use_template && !source.document.ink_pairs.is_empty() {
+            let cell = sheet.layout.cell(index);
+            let geometry = calculate_geometry(width, height, &source.document);
+            let edge = cell_long_edge(
+                &geometry,
+                cell.width,
+                cell.height - caption_height,
+                cell.zoom,
+            );
+            let scale = edge as f32 / geometry.width.max(geometry.height);
+            compose_layers(
+                None,
+                &source,
+                &ExifSnapshot::default(),
+                &geometry,
+                scale,
+                fonts,
+                &[],
+            )
+            .map_err(|error| {
+                format!(
+                    "拼图第 {} 格（{}）：{error}",
+                    sheet.start_index + index + 1,
+                    item.path
+                )
+            })?;
+        }
         if sheet.layout.caption {
             caption(
                 item,
@@ -327,6 +370,8 @@ pub(super) fn preview(
     renderer: &mut ExportRenderer,
 ) -> Result<RgbaImage, String> {
     validate_document(&item.document)?;
+    // Resolve all conflicts at delivery scale, before reducing any cell.
+    preflight(item, &mut renderer.fonts)?;
     render_page(item, settings, renderer, true).map(|result| result.0)
 }
 
@@ -397,13 +442,25 @@ fn render_page(
             source_height = (source_height as f64 * fy).round().max(1.0) as u32;
         }
         let geometry = calculate_geometry(source_width, source_height, &source.document);
-        let fit = (cell_width as f32 / geometry.width).min(image_height as f32 / geometry.height)
-            * if cover { 1.0 } else { cell.zoom as f32 };
-        cell_settings.long_edge =
-            (geometry.width.max(geometry.height) * fit).round().max(1.0) as u32;
+        let zoom = if cover { 1.0 } else { cell.zoom };
+        let preview_edge = cell_long_edge(&geometry, cell_width, image_height, zoom);
+        let decorated_proof = shrink < 1.0 && l.use_template && !source.document.layers.is_empty();
+        cell_settings.long_edge = if decorated_proof {
+            // Compose small decorated cells at their original output scale, then
+            // reduce photo and watermark together. Keep the intermediate bounded
+            // for a single very large source. Its final masks were checked above.
+            let full = cell_long_edge(&geometry, cell.width, cell.height - caption_pixels, zoom);
+            if full > 4096 {
+                source.document.ink_pairs.clear();
+            }
+            full.min(4096)
+        } else {
+            preview_edge
+        };
         let (image, _, _) = render_item_with_renderer(&source, &cell_settings, renderer)?;
         let factor = (cell_width as f64 / image.width() as f64)
             .min(image_height as f64 / image.height() as f64)
+            .min(f64::from(preview_edge) / f64::from(cell_settings.long_edge))
             .min(1.0);
         let width = if cover {
             cell_width
@@ -524,4 +581,27 @@ fn render_page(
         )?;
     }
     Ok((canvas, paper_width, paper_height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fractional_zoom_rounds_half_pixels_like_the_layout_preview() {
+        let area = Rect {
+            x: 0.,
+            y: 0.,
+            width: 1000.,
+            height: 1000.,
+        };
+        let g = Geometry {
+            width: 1000.,
+            height: 1000.,
+            photo: area,
+            regions: HashMap::new(),
+        };
+        assert_eq!(cell_long_edge(&g, 150, 150, 0.21), 32);
+        assert_eq!(cell_long_edge(&g, 150, 150, 0.53), 80);
+    }
 }

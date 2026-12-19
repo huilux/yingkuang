@@ -2019,7 +2019,6 @@ pub async fn preview_contact_sheet(request: ExportRequest) -> Result<String, Str
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = ExportGuard;
         let item = &request.items[0];
-        contact_sheet::preflight(item, &mut HashMap::new())?;
         let image =
             contact_sheet::preview(item, &request.settings, &mut ExportRenderer::default())?;
         png_preview(&image)
@@ -3936,6 +3935,132 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn grid_preflight_rejects_ink_intersections_at_the_cell_resolution() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("source.png");
+        RgbaImage::new(600, 400).save(&path).unwrap();
+        let mut document = test_document();
+        document.frame.padding_x = 0.;
+        document.frame.padding_y = 0.;
+        document.regions.bottom.enabled = false;
+        document.ink_pairs.push(["a".into(), "b".into()]);
+        for (id, x) in [("a", 0.39), ("b", 0.61)] {
+            let mut l = test_layer("custom");
+            l.region = "canvas".into();
+            l.id = id.into();
+            l.name = id.into();
+            l.font_family = "Space Mono".into();
+            l.font_size = 8.;
+            l.font_weight = 700;
+            l.custom_value = "W".repeat(32);
+            l.x = x;
+            document.layers.push(l);
+        }
+        let child = ExportItem {
+            path: path.to_string_lossy().into_owned(),
+            document,
+            source_revision: None,
+            contact_sheet: None,
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let mut settings = test_settings(root.path());
+        settings.size = "original".into();
+        let check = |item: ExportItem| {
+            preflight_export_sync(&ExportRequest {
+                items: vec![item],
+                settings: settings.clone(),
+            })
+        };
+        assert!(check(child.clone()).ready);
+        let mut page = child.clone();
+        page.document = test_document();
+        page.contact_sheet=Some(contact_sheet::ContactSheet{
+            layout:serde_json::from_value(serde_json::json!({"columns":2,"rows":2,"width":128,"height":128,"margin":0,"gap":0,"useTemplate":true,"caption":false,"background":"#ffffff"})).unwrap(),
+            items:vec![child],start_index:0});
+        assert!(render_item(&page, &settings).unwrap_err().contains("重叠"));
+        let report = check(page);
+        assert!(
+            !report.ready && report.errors.iter().any(|s| s.contains("重叠")),
+            "missed cell conflict: {:?}",
+            report.errors
+        );
+    }
+
+    #[test]
+    fn scaled_sheet_preview_does_not_reapply_the_physical_minimum_to_a_checked_cell() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("photo.png");
+        RgbaImage::new(100, 100).save(&path).unwrap();
+        let mut document = test_document();
+        document.frame.padding_x = 0.;
+        document.frame.padding_y = 0.;
+        document.regions.bottom.enabled = false;
+        let empty = ExportItem {
+            path: path.to_string_lossy().into_owned(),
+            document: document.clone(),
+            source_revision: None,
+            contact_sheet: None,
+            overrides: HashMap::new(),
+            output_suffix: None,
+            crop: None,
+        };
+        let mut cells = vec![empty.clone(); 12];
+        for (id, kind, w, h, x) in [("dot", "dot", 2, 2, 0.5), ("bar", "line", 1, 20, 0.502)] {
+            let mut layer = test_layer("shape");
+            layer.id = id.into();
+            layer.name = id.into();
+            layer.region = "canvas".into();
+            layer.x = x;
+            layer.shape_options = Some(
+                serde_json::from_value(serde_json::json!({"kind":kind,"width":w,"height":h}))
+                    .unwrap(),
+            );
+            cells[0].document.layers.push(layer);
+        }
+        cells[0]
+            .document
+            .ink_pairs
+            .push(["dot".into(), "bar".into()]);
+        let slots: Vec<_> = (0..12)
+            .map(|i| {
+                serde_json::json!({"left":i*1000,"top":0,"width":1000,"height":1000,
+            "x":0.5,"y":0.5,"zoom":1,"fit":"contain"})
+            })
+            .collect();
+        let mut page = empty;
+        page.contact_sheet = Some(contact_sheet::ContactSheet {
+            layout: serde_json::from_value(
+                serde_json::json!({"columns":1,"rows":1,"width":12000,"height":1000,
+                "margin":0,"gap":0,"caption":false,"background":"#ffffff","useTemplate":true,
+                "sourceLayout":"horizontal","cells":slots}),
+            )
+            .unwrap(),
+            items: cells,
+            start_index: 0,
+        });
+        let mut renderer = ExportRenderer::default();
+        assert_eq!(
+            contact_sheet::preflight(&page, &mut renderer.fonts).unwrap(),
+            (12000, 1000)
+        );
+        let result =
+            contact_sheet::preview(&page, &test_settings(root.path()), &mut renderer).unwrap();
+        assert_eq!(result.width(), 4096);
+        let mut conflict = page.clone();
+        conflict.contact_sheet.as_mut().unwrap().items[0]
+            .document
+            .layers[1]
+            .x = 0.5;
+        assert!(
+            contact_sheet::preflight(&conflict, &mut renderer.fonts)
+                .unwrap_err()
+                .contains("重叠")
+        );
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { minimumDotDiameter } from "./export-workflow";
 import { pixelLabel, pixelDetail } from "./pixels";
 import {
   useEffect,
@@ -138,6 +139,7 @@ export function ContactSheetDialog(props: Props) {
     page: number;
     documents: Props["documents"];
     signature?: string;
+    dotDiameter: number;
   }>();
   const latest = useRef(draft);
   latest.current = draft;
@@ -173,11 +175,13 @@ export function ContactSheetDialog(props: Props) {
   const mark = marks.find((item) => item.id === markId) ?? marks[marks.length - 1];
   const profile = photos[0]?.profile,
     signature = sheetSignature(photos);
+  const dotDiameter = minimumDotDiameter({ format, quality });
   const clean =
     preview &&
     draft === preview.draft &&
     page === preview.page &&
     documents === preview.documents &&
+    dotDiameter === preview.dotDiameter &&
     signature === preview.signature;
   const qualityIssue =
     format === "jpeg" && (!Number.isInteger(quality) || quality < 1 || quality > 100)
@@ -369,7 +373,7 @@ export function ContactSheetDialog(props: Props) {
       } else {
         const url = await onPreview(layout, range, page, draft);
         if (draft === latest.current) {
-          setPreview({ url, draft, page, documents, signature });
+          setPreview({ url, draft, page, documents, signature, dotDiameter });
           stage.current?.focus({ preventScroll: true });
         }
       }
@@ -635,6 +639,7 @@ export function ContactSheetDialog(props: Props) {
                   </figure>
                 ) : (
                   <ContactSheetPreview
+                    dotDiameter={dotDiameter}
                     live={history.live}
                     onReady={sheets.ready}
                     onExchangePreview={setExchange}

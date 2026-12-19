@@ -4,8 +4,7 @@ import { animatedTileLimit, useSheetMotion, type Tile } from "./collage/sheet-mo
 import { useSheetImages } from "./collage/useSheetImages";
 import { useCellDrag, type Interaction } from "./collage/useCellDrag";
 import { previewFontFamily } from "./font-library";
-import { contactSheetDocument, type ContactSheetLayout } from "./contact-sheet";
-import { calculateGeometry } from "./editor-model";
+import type { ContactSheetLayout } from "./contact-sheet";
 import { planSheet } from "./collage/source-layout";
 import { MarkPreview } from "./collage/MarkPreview";
 import { swapCells, captionHeight, isPrintableMark, pageCells, photoBounds } from "./collage/geometry";
@@ -33,6 +32,7 @@ function captionLayout(photo: PhotoAsset, index: number, width: number, size: nu
 }
 
 type Props = {
+  dotDiameter?: number;
   layout: ContactSheetLayout;
   photos: PhotoAsset[];
   documents: Record<string, EditorDocument>;
@@ -49,13 +49,12 @@ export function ContactSheetPreview({
   documents,
   startIndex,
   interaction,
+  dotDiameter = 2,
   live = false,
   onReady,
   onExchangePreview,
 }: Props) {
   const ref = useRef<SVGSVGElement>(null);
-  const { images, error, retry, revision } = useSheetImages(photos, documents, layout.useTemplate !== false);
-  const ready = images.size === photos.length;
   const id = useId();
   const cells =
     interaction?.cells ??
@@ -65,23 +64,15 @@ export function ContactSheetPreview({
     );
   const initialCaption = captionHeight(layout);
 
-  const dimensions = useMemo(
-    () =>
-      new Map(
-        photos.flatMap((photo) => {
-          const document = documents[photo.id];
-          return document
-            ? [
-                [
-                  photo.id,
-                  calculateGeometry(photo, contactSheetDocument(document, layout.useTemplate)),
-                ] as const,
-              ]
-            : [];
-        }),
-      ),
-    [photos, documents, layout.useTemplate, revision],
+  const { images, placeholders, error, retry, dimensions } = useSheetImages(
+    photos,
+    documents,
+    layout.useTemplate !== false,
+    cells,
+    initialCaption,
+    dotDiameter,
   );
+  const ready = images.size === photos.length;
   const motion = useRef<() => void>(() => {});
   const { start, move, finish, abort, hover, badge, panning } = useCellDrag({
     ref,
@@ -125,7 +116,7 @@ export function ContactSheetPreview({
         frame: { x: cell.left, y: cell.top, width: cell.width, height: cell.height - caption },
         image: box,
       });
-    return { photo, cell, box, image: images.get(photo.id) };
+    return { photo, cell, box, image: images.get(photo.id) ?? placeholders.get(photo.id) };
   });
   const selected = focus === undefined ? undefined : slots[focus]?.cell;
   const settle = useSheetMotion(
@@ -133,7 +124,7 @@ export function ContactSheetPreview({
     { width: paper.width, height: paper.height, tiles, count: photos.length },
     live || panning,
     `${startIndex}/${layout.useTemplate !== false}`,
-    ready,
+    ready || slots.every((slot) => !!slot.image),
   );
   useLayoutEffect(() => {
     motion.current = settle;

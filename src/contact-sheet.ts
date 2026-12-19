@@ -173,6 +173,7 @@ export function contactSheetIssue(value: unknown): string {
 }
 
 type PageEdit = {
+  prepareCell?: (child: ExportItem, index: number, cell: Cell, caption: number) => EditorDocument;
   placements: (Placement | undefined)[];
   boxes?: Pick<Cell, "left" | "top" | "width" | "height">[];
   suffix?: string;
@@ -221,6 +222,12 @@ export function buildContactSheetJobs(
           );
     const sizeIssue = cellSizeIssue(cells, captionHeight(layout));
     if (sizeIssue) throw Error(sizeIssue);
+    if (edit?.prepareCell && layout.useTemplate !== false) {
+      const caption = captionHeight(layout);
+      for (const [i, child] of children.entries()) {
+        child.document = edit.prepareCell(child, start + i, cells[i], caption);
+      }
+    }
     const startIndex = start + (edit?.startIndex ?? 0);
     pages.push({
       path: source.path,

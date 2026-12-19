@@ -162,6 +162,22 @@ export function pageCells(layout: ContactSheetLayout, offsets: (Placement | unde
   });
 }
 
+// Decorated cells always use contain. Match the encoder's integer long
+// edge, including a cell's zoom and the space reserved for its caption.
+// Use the exact scale even when the shorter, encoded edge rounds up.
+export function cellOutputWidth(
+  cell: Pick<Cell, "width" | "height" | "zoom">,
+  caption: number,
+  source: { width: number; height: number },
+) {
+  const height = cell.height - caption;
+  const edge = source.width >= source.height
+    ? Math.min(cell.width, height * source.width / source.height)
+    : Math.min(height, cell.width * source.height / source.width);
+  const pixels = Math.max(1, Math.round(edge * cell.zoom));
+  return pixels * source.width / Math.max(source.width, source.height);
+}
+
 export function photoBounds(cell: Cell, caption: number, source: { width: number; height: number }) {
   const sx = cell.width / source.width,
     sy = (cell.height - caption) / source.height;

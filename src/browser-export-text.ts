@@ -1,7 +1,8 @@
 import { minimumDotDiameter, outputDimensions } from "./export-workflow";
 import { type OutputLayout, layoutIssues, resolveDocumentLayout } from "./document-layout";
 import { isBrandImage } from "./brand-marks";
-import { resolveLayerContent } from "./editor-model";
+import { cellOutputWidth, type Cell } from "./collage/geometry";
+import { calculateGeometry, resolveLayerContent } from "./editor-model";
 import { isVisible } from "./canvas-camera";
 import { isNonTextSource } from "./layer-graphics";
 import { layoutWatermarkText } from "./watermark-text";
@@ -19,6 +20,17 @@ export function prepareExportDocument(
     ? { width: outputDimensions(photo, authored, settings).width, dotDiameter: minimumDotDiameter(settings) }
     : undefined;
   return prepareAtSize(authored, photo, output);
+}
+
+export function prepareCellDocument(
+  authored: EditorDocument,
+  photo: PhotoAsset,
+  cell: Cell,
+  caption: number,
+  settings: ExportSettings,
+) {
+  const width = cellOutputWidth(cell, caption, calculateGeometry(photo, authored));
+  return prepareAtSize(authored, photo, { width, dotDiameter: minimumDotDiameter(settings) });
 }
 
 function prepareAtSize(authored: EditorDocument, photo: PhotoAsset, output?: OutputLayout) {
