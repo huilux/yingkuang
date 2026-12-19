@@ -5,6 +5,8 @@ import { protectedFields } from "./workspace/missing-metadata";
 import { IssueReviewBar } from "./workspace/IssueReviewBar";
 import type { CheckCursor } from "./workspace/photo-checks";
 import { BatchSyncDialog } from "./BatchSyncDialog";
+import { ImportCapacityDialog, type ImportWarning } from "./CapacityWarning";
+import { batchCapacity, capacityRisk, importCapacity } from "./workspace-capacity";
 import { ProjectDialog } from "./ProjectDialog";
 import appIcon from "../src-tauri/icons/128x128.png";
 import { documentPreviewImage } from "./TemplatePreview";
@@ -26,12 +28,14 @@ import { matchRelocationPaths, projectDependencies, resolveProjectLocations, val
 import { prepareCellDocument, prepareExportDocument } from "./browser-export-text";
 import { isGraphicSource, isNonTextSource } from "./layer-graphics";
 import { BatchTemplateDialog } from "./BatchReview";
-import type { BatchPlan } from "./batch-plan";
+import type { BatchPlan, BatchTargets } from "./batch-plan";
 import { InterfaceSettingsButton, InterfaceSettingsDialog, useInterfaceSettings } from "./InterfaceSettings";
 import { HistoryDialog } from "./workspace/HistoryDialog";
 import { EditHistory, describeEdit, moveWorkspaceHistory, retainHistoryPhotos, type HistoryEntry } from "./edit-history";
-import { createSessionStore, sessionWriteError } from "./session-snapshots";
-import { captureWorkspaceSnapshot, encodeWorkspaceBody } from "./workspace-snapshot";
+import { createSessionStore } from "./session-snapshots";
+import { useSessionAutosave } from "./use-session-autosave";
+import { checkRecoveredPhotos, restorePhoto, restoreWorkspace } from "./session-recovery";
+import { captureWorkspaceSnapshot } from "./workspace-snapshot";
 import { CloseDialog } from "./CloseDialog";
 import { closeProtectedWindow, useWindowClose } from "./use-window-close";
 import { ThemeControl, useTheme } from "./ThemeControl";
@@ -43,10 +47,9 @@ import { WindowChrome } from "./WindowChrome";
 import { SelectControl } from "./SelectControl";
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { createWorkspaceDigest, encodePhotoProject, migrateNavigationDigest, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, savedProjectDigest, type PhotoProject } from "./project-files";
-import { inspectPhotoBatches, inspectPhotoPaths, type InspectReport } from "./photo-inspection";
+import { encodePhotoProject, parsePhotoProject, projectDigest, projectFilePath, readRecentProjects, recentProjectsKey, savedProjectDigest, type PhotoProject } from "./project-files";
+import { inspectPhotoBatches, inspectPhotoPaths, planImportOrder, type InspectReport } from "./photo-inspection";
 import { PhotoList } from "./PhotoList";
 import { PhotoName } from "./workspace/PhotoName";
 import { ConfirmLayoutPaste, PhotoMenu, photoMenuPoint, type CopiedLayout, type MenuPoint } from "./workspace/PhotoMenu";
@@ -117,7 +120,7 @@ import { SliderRow, Segmented } from "./EditorControls";
 import { moveSelection, type AlignReference, type ArrangeAction, type LayerPatch } from "./selection-model";
 import { groupLayers, groupMembers, pruneLayerGroups, selectGroupedLayer, selectedGroup, selectionLocked, ungroupLayers } from "./layer-groups";
 import { commitArrangement, editableLayout, pruneLayoutRules, releaseLayoutRules } from "./document-layout";
-import { reorientBrowserTemplateDocument, resolveBrowserLayout, resolveEditableBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
+import { layoutBatchIssues, reorientBrowserTemplateDocument, resolveBrowserLayout, resolveEditableBrowserLayout, setBrowserDistributionRange, useDocumentLayouts } from "./browser-layout";
 import { ensureFontsLoaded, fontSnapshot, subscribeFonts } from "./font-library";
 import { isVisible } from "./canvas-camera";
 import { retainBrowserPhoto, releaseBrowserPhoto, releaseBrowserPhotos } from "./use-editor-photo";
@@ -136,10 +139,9 @@ import type { TemplateMetaPatch } from "./TemplateManager";
 import { buildExportPlan, createExportRequest, retryExportRequest, formatElapsed, type ExportIssue } from "./export-workflow";
 import { buildPresetBatch, type ExportJob } from "./export-presets";
 import { ExportPresetControls, useExportPresets } from "./ExportPresetControls";
-import { runExportBatch } from "./export-batch";
+import { useExportTask } from "./use-export-task";
 import type {
   EditorDocument,
-  ExportPreflight,
   ExportProgress,
   ExportSettings,
   ExportSummary,
@@ -171,6 +173,10 @@ const PhotoIssuesDialog = lazy(() => import("./PhotoIssuesDialog").then(module =
 const CropEditor = lazy(() => import("./CropEditor"));
 
 const isNative = "__TAURI_INTERNALS__" in window;
+const inspectOriginal = (path: string, preserveCache = false) =>
+  invoke<InspectReport>("inspect_images_resilient", { paths: [path], preserveCache });
+const cachedIndices = (paths: readonly string[]) =>
+  invoke<number[]>("cached_inspection_indices", { paths });
 const startEmpty = isNative || new URLSearchParams(window.location.search).has("welcome");
 const sessionKey = "yingkuang-session-v2";
 const emptyExportBatch: ReturnType<typeof buildPresetBatch> = {jobs:[],plans:[],jobIssues:[],issues:[],plan:{items:[],issues:[],sampleFileName:"",sampleDimensions:"",estimatedPixels:0}};
@@ -259,6 +265,7 @@ function App() {
   const appearance = useTheme();
   const ui = interfaceSettings.value;
   const [importSummary, setImportSummary] = useState<ImportSummary>();
+  const [importWarning, setImportWarning] = useState<ImportWarning>();
   const [showImportReport, setShowImportReport] = useState(false);
   const [reviewPhoto, setReviewPhoto] = useState<PhotoAsset>();
   const [changedPaths, setChangedPaths] = useState<string[]>([]);
@@ -290,7 +297,7 @@ function App() {
   const [activeId, setActiveId] = useState(startEmpty ? "" : demoPhoto.id);
   const [checkedIds, setCheckedIds] = useState<string[]>(startEmpty ? [] : [demoPhoto.id]);
   const [rawDocuments, setDocuments] = useState<Record<string, EditorDocument>>(initialDocuments);
-  const { documents, editableDocuments, fontRevision } = useDocumentLayouts(rawDocuments, photos);
+  const { documents, editableDocuments, fontRevision, layoutCache } = useDocumentLayouts(rawDocuments, photos);
   const [initialLibrary] = useState(readTemplateLibrary);
   const templateWriteBlocked = useRef(!initialLibrary.canPersist);
   const [templates, setTemplates] = useState<TemplateRecord[]>(initialLibrary.templates);
@@ -320,19 +327,13 @@ function App() {
   const [templateByPhoto, setTemplateByPhoto] = useState<Record<string, string>>(startEmpty ? {} : { [demoPhoto.id]: builtInDefaultTemplateId() });
   const [projectInfo,setProjectInfo] = useState<ProjectInfo>();
   const [projectDirty,setProjectDirty] = useState(false);
+  const [diskAvailable, setDiskAvailable] = useState<number>();
   const [closeDialog, setCloseDialog] = useState<"dirty" | "busy" | "recovery">();
   const [closeSaving, setCloseSaving] = useState(false);
   const [closeAfterWork, setCloseAfterWork] = useState(false);
   const [closeError, setCloseError] = useState("");
   const closeOperation = useRef(false);
-  const sessionPersistError = useRef("");
   const [sessionStore] = useState(() => createSessionStore(sessionKey, invoke));
-  const [workspaceDigest] = useState(createWorkspaceDigest);
-  const lastRecovery = useRef<{
-    snapshot: SessionSnapshot;
-    encode: ReturnType<typeof encodeWorkspaceBody>;
-  } | null>(null);
-  const [snapshotSaving, setSnapshotSaving] = useState(false);
   const [showProjectDialog,setShowProjectDialog] = useState(false);
   const [quickSaveFailed, setQuickSaveFailed] = useState(false);
   const [projectBusy,setProjectBusy] = useState(false);
@@ -408,15 +409,16 @@ function App() {
   const [exportSettings, setExportSettings] = useState(defaultExport);
   const exportPresets = useExportPresets();
   const [selectedExportPresets,setSelectedExportPresets] = useState<string[]>([]);
-  const [exportRunning, setExportRunning] = useState(false);
-  const [exportStartedAt, setExportStartedAt] = useState(0);
-  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
+  const {
+    busy: exportBusy, run: runExport, cancel: cancelExport,
+    running: exportRunning, checking: exportChecking, cancelling: exportCancelling,
+    progress: exportProgress, startedAt: exportStartedAt,
+  } = useExportTask(isNative, setMessage);
   const [showContactSheet,setShowContactSheet]=useState(false);
   const [collageLibrary, setCollageLibrary] = useState<DraftLibrary>({entries:[]});
   const collageDraft = useRef<CollageMemory | undefined>(undefined);
   const collageFlush = useRef<(() => boolean) | undefined>(undefined);
   const librarySnapshot = useRef(collageLibrary);
-  const scheduledLibrary = useRef(collageLibrary);
   librarySnapshot.current = collageLibrary;
   useEffect(() => {
     collageDraft.current = undefined;
@@ -428,29 +430,25 @@ function App() {
     frameScroll.current = 0;
   }, [workspaceEpoch]);
   const [compressionBusy,setCompressionBusy]=useState(false);
+  const stopCheckLabel = exportCancelling ? "正在停止…" : "停止预检";
   const [exportResult, setExportResult] = useState<ExportSummary | null>(null);
   const [exportIssues, setExportIssues] = useState<ExportIssue[]>([]);
-  const [exportChecking, setExportChecking] = useState(false);
-  const [exportCancelling, setExportCancelling] = useState(false);
   const [sessionReady, setSessionReady] = useState(!isNative);
   const importBusy = useRef(false);
+  const importOrder = useRef<ReturnType<typeof planImportOrder> | undefined>(undefined);
+  const interruptedPaths = useRef<string[]>([]);
   const importCancelRequested = useRef(false);
   const [importing, setImporting] = useState(false);
-  const [importProgress, setImportProgress] = useState<{completed: number; total: number}>();
+  const [importProgress, setImportProgress] = useState<SessionSnapshot["importProgress"]>();
   const [importStopping, setImportStopping] = useState(false);
+  useEffect(() => {
+    if (!isNative) return;
+    void invoke<number>("available_disk_space").then(setDiskAvailable).catch(() => {});
+  }, []);
   const lastImportDirectory = useRef<string | undefined>(undefined);
   const lastFailedExports = useRef<ExportJob[]>([]);
-  const exportCancelRequested = useRef(false);
-  const exportRunId=useRef("");
-  const exportBatchProgress = useRef<{total:number;offset:number;succeeded:number;failed:number;skipped:number;name:string} | null>(null);
-  const exportBusy = useRef(false);
   const restoredSession = useRef<SessionSnapshot>({ paths: [] });
   const sessionWriteBlocked = useRef(false);
-  const pendingSessionSave = useRef<(() => void) | null>(null);
-  const sessionSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const sessionDigestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const digestTarget = useRef<{ revision: symbol; info?: ProjectInfo } | null>(null);
-  const sessionSaveEpoch = useRef(0);
   const [missingPhotos, setMissingPhotos] = useState<Array<{ path: string; reason: string }>>([]);
   const [pendingRelink, setPendingRelink] = useState<{ oldPath: string; photo: PhotoAsset } | null>(null);
   const [relinkError, setRelinkError] = useState<{ path: string; message: string } | null>(null);
@@ -567,23 +565,6 @@ function App() {
   }, [preferredTemplateId, templateSources.ready]);
 
   useEffect(() => {
-    if (!isNative) return;
-    let dispose: (() => void) | undefined;
-    let cancelled = false;
-    void listen<ExportProgress>("export-progress", (event) => {
-      if (!cancelled && exportBusy.current) {
-        const batch = exportBatchProgress.current, progress = event.payload;
-        if(progress.runId&&progress.runId!==exportRunId.current)return;
-        setExportProgress(batch ? {...progress,total:batch.total,current:batch.offset+progress.current,completed:batch.offset+progress.completed,
-          succeeded:batch.succeeded+progress.succeeded,failed:batch.failed+progress.failed,skipped:batch.skipped+progress.skipped,fileName:batch.name?`${batch.name} · ${progress.fileName}`:progress.fileName} : progress);
-      }
-    }).then((unlisten) => {
-      if (cancelled) unlisten(); else dispose = unlisten;
-    }).catch((error) => { if (!cancelled) setMessage(`导出进度监听失败：${String(error)}`); });
-    return () => { cancelled = true; dispose?.(); };
-  }, []);
-
-  useEffect(() => {
     setExportIssues((current) => current.some((issue) => issue.field === "preflight") ? [] : current);
   }, [exportSettings]);
 
@@ -596,61 +577,46 @@ function App() {
       if (cancelled) return;
       setLoadState("loading");
       try {
-        const content = await sessionStore.read();
-        if (cancelled) return;
-        const session = parseSession(content);
-        const migrated = session.projectInfo?.savedDigest
-          ? await migrateNavigationDigest(session).catch(() => session) : session;
-        if (cancelled) return;
-        const saved = migrateSessionTemplateReferences(migrated,templateReferences.current);
-        restoredSession.current = saved;
-        setCollageLibrary(unpackLibrary(saved));
-        setProjectInfo(saved.projectInfo);
-        if (saved.exportSettings) setExportSettings({ ...defaultExport, ...saved.exportSettings, suffixMode: saved.exportSettings.suffixMode ?? "custom" });
-        if (saved.paths?.length) {
-          const paths = [...new Set(saved.paths)];
-          const order = new Map(paths.map((path, index) => [path, index]));
-          const checkedPaths = new Set(saved.checkedPaths ?? []);
-          let restored = 0;
-          let failed = 0;
-          let pending:InspectReport[]=[],timer:ReturnType<typeof setTimeout>|undefined;
-          const flush=()=>{
-            timer=undefined;
-            if(cancelled){pending=[];return;}
-            const reports=pending;pending=[];
-            const batch:PhotoAsset[]=[],batchDocuments:Record<string,EditorDocument>={},batchTemplates:Record<string,string>={};
-            const failures=reports.flatMap(report=>report.failures);
-            const currentSaved=migrateSessionTemplateReferences(saved,templateReferences.current);
-            for (const item of reports.flatMap(report=>report.items)) {
-              const photo = { ...item, fileName: saved.fileNamesByPath?.[item.path] ?? item.fileName, overrides: saved.overridesByPath?.[item.path], crop: saved.cropsByPath?.[item.path] };
-              const sourceTemplate = currentSaved.templateIdsByPath?.[photo.path] ?? currentSaved.activeTemplate ?? defaultTemplateRef.current;
-              const template=templatesRef.current.find(template=>template.id===sourceTemplate)??templatesRef.current[0];
-              batchDocuments[photo.id]=saved.documentsByPath?.[photo.path] ?? documentFromTemplate(template,photo);
-              batchTemplates[photo.id]=saved.documentsByPath?.[photo.path] ? sourceTemplate : template.id;
-              batch.push(photo);
-            }
-            if(batch.length){
-              setDocuments(current=>({...current,...batchDocuments}));setTemplateByPhoto(current=>({...current,...batchTemplates}));
-              setPhotos(current=>[...current,...batch].sort((a,b)=>(order.get(a.path)??0)-(order.get(b.path)??0)));
-              if(!restored)setActiveId(batch[0].id);
-              setCheckedIds(current=>[...current,...batch.filter(photo=>checkedPaths.has(photo.path)).map(photo=>photo.id)]);
-              restored+=batch.length;
-            }
-            if(failures.length)setMissingPhotos(current=>[...current,...failures]);failed+=failures.length;
-          };
-          try{
-            await inspectPhotoPaths(paths,path=>invoke<InspectReport>("inspect_images_resilient",{paths:[path]}),{
-              activePath:saved.activePath,cancelled:()=>cancelled,
-              onResult:report=>{pending.push(report);if(!restored && report.items.length){clearTimeout(timer);flush();}else if(timer===undefined)timer=setTimeout(flush,50);},
-              onProgress:(completed,total)=>setMessage(`正在恢复 ${completed}/${total} 张照片`),
+        const result = await restoreWorkspace({
+          read: sessionStore.read,
+          inspect: inspectOriginal, cachedIndices,
+          catalogue: () => ({
+            templates: templatesRef.current, defaultId: defaultTemplateRef.current, migrations: templateReferences.current,
+          }),
+          cancelled: () => cancelled,
+          init(saved) {
+            restoredSession.current = saved;
+            const start = saved.importProgress?.start;
+            interruptedPaths.current = start === undefined ? [] : saved.paths.slice(start);
+            setCollageLibrary(unpackLibrary(saved));
+            setProjectInfo(saved.projectInfo);
+            if (saved.exportSettings) setExportSettings({
+              ...defaultExport, ...saved.exportSettings, suffixMode: saved.exportSettings.suffixMode ?? "custom",
             });
-          }finally{clearTimeout(timer);}
-          if(cancelled)return;
-          flush();
-          setMessage(failed
-            ? `已恢复 ${restored} 张照片，${failed} 张原图已移动或不可读取，请重新导入`
-            : restored ? `已恢复上次的 ${restored} 张照片` : "");
-        }
+          },
+          publish({ photos, documents, templateIds, order, firstId, checkedIds, failures }) {
+            if (photos.length) {
+              setDocuments(current => ({ ...current, ...documents }));
+              setTemplateByPhoto(current => ({ ...current, ...templateIds }));
+              setPhotos(current => [...current, ...photos].sort((a,b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0)));
+              if (firstId) setActiveId(firstId);
+              setCheckedIds(current => [...current, ...checkedIds]);
+            }
+            if (failures.length) setMissingPhotos(current => [...current, ...failures]);
+          },
+          progress: (completed, total) => setMessage(`正在恢复 ${completed}/${total} 张照片`),
+        });
+        if (!result || cancelled) return;
+        const { restored, failed, interrupted } = result;
+        if (interrupted) {
+          setImportSummary({
+            interrupted, imported: restored, failures: [], ignored: 0, duplicates: 0,
+            stopped: interrupted.total - (interrupted.imported ?? interrupted.completed),
+          });
+          setMessage(`上次导入中断，已恢复 ${restored} 张照片。可重新选择原批次，已导入的照片会自动跳过。`);
+        } else if (restored || failed) setMessage(failed
+          ? `已恢复 ${restored} 张照片，${failed} 张原图已移动、已变化或不可读取，请核对原片`
+          : `已恢复上次的 ${restored} 张照片`);
         setLoadState("idle");
       } catch (error) {
         if (!cancelled) {
@@ -668,16 +634,17 @@ function App() {
   }, []);
 
   function captureSession(): SessionSnapshot {
-    return captureWorkspaceSnapshot({photos,checkedIds,documents:editableDocuments,activeId,activePath:activePhoto?.path ?? "",
-      activeDocument:currentDocument.current,saved:restoredSession.current,missingPhotos,templateByPhoto,collageLibrary:librarySnapshot.current,
+    const snapshot = captureWorkspaceSnapshot({photos,checkedIds,documents:editableDocuments,activeId,activePath:activePhoto?.path ?? "",
+      activeDocument:currentDocument.current,saved:restoredSession.current,importOrder:importOrder.current?.order,missingPhotos,templateByPhoto,collageLibrary:librarySnapshot.current,
       exportSettings,referenceEpoch:templateReferenceEpoch(templateReferences.current),projectInfo});
-  }
-
-  function flushSessionSave() {
-    clearTimeout(sessionSaveTimer.current);
-    const persist = pendingSessionSave.current;
-    pendingSessionSave.current = null;
-    persist?.();
+    if (importing && importProgress) {
+      snapshot.importProgress = { ...importProgress, start: importOrder.current?.start };
+    } else if (importSummary?.interrupted && (importSummary.interrupted.start ?? 0) <= snapshot.paths.length) {
+      // Keep the resume hint across restarts until the user dismisses it or
+      // starts another import. This is a complete snapshot, not a live batch.
+      snapshot.importProgress = importSummary.interrupted;
+    }
+    return snapshot;
   }
 
   // Photo and draft navigation is recoverable, but excluded from projectDigest.
@@ -688,76 +655,16 @@ function App() {
   const latestProjectRevision = useRef(projectRevision);
   useLayoutEffect(() => { latestProjectRevision.current = projectRevision; }, [projectRevision]);
 
-  // Install the save for this exact commit before another input can relocate
-  // paths or switch projects. Expensive batches are coalesced outside paint.
-  useLayoutEffect(() => {
-    if (!isNative || !sessionReady || loadState === "loading" || sessionWriteBlocked.current) return;
-    const navigationOnly = digestTarget.current?.revision === projectRevision && digestTarget.current.info === projectInfo;
-    pendingSessionSave.current = () => {
-      const cached = navigationOnly && lastRecovery.current?.snapshot === restoredSession.current
-        ? lastRecovery.current : null;
-      lastRecovery.current = null;
-      const snapshot = cached
-        ? { ...cached.snapshot, activePath: activePhoto?.path ?? "", activeCollage: librarySnapshot.current.current }
-        : captureSession();
-      const epoch = ++sessionSaveEpoch.current;
-      if (!navigationOnly) {
-        const target = { revision: projectRevision, info: projectInfo };
-        digestTarget.current = target;
-        clearTimeout(sessionDigestTimer.current);
-        if (projectInfo?.savedDigest) sessionDigestTimer.current = setTimeout(() => {
-          if (digestTarget.current !== target) return;
-          void workspaceDigest(snapshot).then(digest => {
-            if (digestTarget.current === target) setProjectDirty(digest !== projectInfo.savedDigest);
-          }).catch(() => { if (digestTarget.current === target) setProjectDirty(true); });
-        }, 300);
-        else setProjectDirty(snapshot.paths.length > 0 || !!snapshot.collages?.length);
-      }
-      function settled(error?: string) {
-        if (sessionSaveEpoch.current !== epoch) return;
-        setSnapshotSaving(false);
-        sessionPersistError.current = error ?? "";
-        storageError("session", error ?? "");
-      }
-      try {
-        const encode = cached?.encode ?? (photos.length >= 250 ? encodeWorkspaceBody(snapshot) : undefined);
-        const positioned = cached && sessionStore.savePosition({
-          activePath: snapshot.activePath ?? "", activeCollage: snapshot.activeCollage,
-        });
-        const pending = positioned ? undefined : sessionStore.save(encode ? encode(snapshot) : JSON.stringify(snapshot));
-        const remember = () => {
-          if (encode && sessionSaveEpoch.current === epoch) lastRecovery.current = { snapshot, encode };
-          settled();
-        };
-        // The live workspace is the basis for all subsequent edits. Only the
-        // status indicator may claim durable success after the writer settles.
-        restoredSession.current = snapshot;
-        if (pending) {
-          setSnapshotSaving(true);
-          void pending.then(remember, error => settled(sessionWriteError(error)));
-        } else remember();
-      } catch (error) { settled(sessionWriteError(error)); }
-    };
-    // Slider frames only update the active document. Serialize once at gesture
-    // completion (or after input has been idle), rather than once per frame.
-    // A draft switch changes the active ID only. Coalesce that navigation
-    // for large shoots, while actual composition edits still save at once.
-    const changedDrafts = scheduledLibrary.current.entries !== collageLibrary.entries;
-    scheduledLibrary.current = collageLibrary;
-    if (!changedDrafts && (transactionStart.current || photos.length >= 250)) {
-      clearTimeout(sessionSaveTimer.current);
-      // Large navigation-only snapshots can wait until the camera settles.
-      sessionSaveTimer.current = setTimeout(flushSessionSave, transactionStart.current ? 400 : navigationOnly ? 250 : 120);
-    } else flushSessionSave();
-    return () => clearTimeout(sessionSaveTimer.current);
-  }, [activePhoto?.path, projectRevision, projectInfo, collageLibrary.current, sessionReady, loadState]);
-
-  useEffect(() => () => {
-    flushSessionSave();
-    clearTimeout(sessionDigestTimer.current);
-    digestTarget.current = null;
-    sessionSaveEpoch.current++;
-  }, []);
+  const {
+    flush: flushSessionSave, saving: snapshotSaving, error: sessionPersistError, markSaved: markProjectSaved,
+  } = useSessionAutosave({
+    enabled: isNative && sessionReady && !sessionWriteBlocked.current && (loadState !== "loading" || importing),
+    importing, interrupted: !!importSummary?.interrupted, editing: transactionStart, historyRevision,
+    photoCount: photos.length, activePath: activePhoto?.path ?? "",
+    library: collageLibrary, revision: projectRevision, projectInfo, restored: restoredSession,
+    store: sessionStore, capture: captureSession, onDirty: setProjectDirty,
+    onError: message => storageError("session", message),
+  });
 
   function retryDefaultTemplateSave() {
     try { localStorage.setItem(defaultTemplateKey, preferredTemplateId); storageError("defaultTemplate", ""); }
@@ -774,6 +681,7 @@ function App() {
       if (scope === "session") parseSession(currentContent);
       setPendingStorageRecovery({ scope, key, label: scope === "session" ? "工作记录" : "模板库",
         backupSnapshots: scope === "session" ? sessionStore.backupSnapshots : undefined,
+        sessionIndex: scope === "session" ? sessionStore.diskMarker : undefined,
         description: scope === "session" ? `当前批次有 ${photos.length} 张可用照片和 ${missingPhotos.length} 条缺失记录。` : `当前可读取 ${templates.length} 个模板。`,
         originalRecords: Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), currentContent });
     } catch (error) { storageError(scope, `无法准备恢复备份，原记录仍保留：${String(error)}`); }
@@ -799,7 +707,7 @@ function App() {
       const path = await open({ multiple: false, directory: false, title: "重新定位原图", filters: [{ name: "摄影图片", extensions: imageExtensions }] });
       if (typeof path !== "string") return;
       if (photos.some(photo => photo.path === path) || missingPhotos.some(photo => photo.path === path && path !== oldPath)) throw new Error("所选照片已在当前批次中，请选择对应的原图");
-      const report = await invoke<InspectReport>("inspect_images_resilient", { paths: [path] });
+      const report = await inspectOriginal(path);
       const photo = report.items[0];
       if (!photo) throw new Error(report.failures[0]?.reason ?? "无法读取所选照片");
       setPendingRelink({ oldPath, photo });
@@ -816,7 +724,7 @@ function App() {
     const ids=new Set(photos.map(photo=>photo.id));
     for(const pair of pairs){if(ids.has(pair.photo.id))throw new Error("所选照片已在当前批次中");ids.add(pair.photo.id);}
     const saved=relocateSessionPaths(captureSession(),pairs.map(pair=>({oldPath:pair.oldPath,newPath:pair.photo.path})));
-    const additions=pairs.map(({photo})=>({...photo,fileName:saved.fileNamesByPath?.[photo.path]??photo.fileName,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]}));
+    const additions = pairs.map(({photo}) => restorePhoto(photo, saved));
     const nextDocuments={...editableDocuments},nextTemplates={...templateByPhoto};
     for(const photo of additions){
       const templateId=saved.templateIdsByPath?.[photo.path]??defaultTemplateId;
@@ -849,7 +757,7 @@ function App() {
       setProjectStatus("正在匹配目录中的原图…");
       const paths=await invoke<string[]>("list_image_files",{directory});
       const match=matchRelocationPaths(missingPhotos.map(photo=>photo.path),paths,photos.map(photo=>photo.path));
-      const report=await inspectPhotoPaths(match.matches.map(pair=>pair.newPath),path=>invoke<InspectReport>("inspect_images_resilient",{paths:[path]}),{cancelled:()=>projectCancelRequested.current,onProgress:(done,total)=>setProjectStatus(`正在核对原图 ${done}/${total}…`)});
+      const report=await inspectPhotoPaths(match.matches.map(pair=>pair.newPath),inspectOriginal,{cachedIndices,cancelled:()=>projectCancelRequested.current,onProgress:(done,total)=>setProjectStatus(`正在核对原图 ${done}/${total}…`)});
       if(!report||projectCancelRequested.current)return;
       const pairs=validateRelocationDimensions(captureSession(),match.matches.flatMap(pair=>{const photo=report.items.find(photo=>photo.path===pair.newPath);return photo?[{oldPath:pair.oldPath,photo}]:[];}));
       setDirectoryRelink({pairs,unresolved:missingPhotos.length-pairs.length});setProjectStatus("");
@@ -881,10 +789,12 @@ function App() {
       const photo = photoIndex.get(id);
       const document = id === activeId ? currentDocument.current : editableDocuments[id];
       if (!photo || !document) continue;
-      entry.documents[id] = cloneDocument(document);
-      entry.overrides[id] = structuredClone(photo.overrides);
+      // Published editor values are immutable. Edits clone the document at
+      // the point of mutation, so history can retain its exact layout key.
+      entry.documents[id] = document;
+      entry.overrides[id] = photo.overrides;
       entry.templates[id] = templateByPhoto[id];
-      entry.crops[id] = structuredClone(photo.crop);
+      entry.crops[id] = photo.crop;
     }
     return entry;
   }
@@ -898,11 +808,20 @@ function App() {
   function restoreHistory(entry: HistoryEntry) {
     if (entry.documents[activeId]) {
       preparePhotoEdit(appShell.current);
-      currentDocument.current = cloneDocument(entry.documents[activeId]);
+      currentDocument.current = entry.documents[activeId];
     }
-    setDocuments(current => ({ ...current, ...structuredClone(entry.documents) }));
-    setPhotos(current => current.map(photo => Object.prototype.hasOwnProperty.call(entry.overrides, photo.id)
-      ? { ...photo, overrides: structuredClone(entry.overrides[photo.id]), crop: structuredClone(entry.crops[photo.id]) } : photo));
+    setDocuments(current => ({ ...current, ...entry.documents }));
+    setPhotos(current => {
+      let changed = false;
+      const next = current.map(photo => {
+        if (!Object.prototype.hasOwnProperty.call(entry.overrides, photo.id)) return photo;
+        const overrides = entry.overrides[photo.id], crop = entry.crops[photo.id];
+        if (overrides === photo.overrides && crop === photo.crop) return photo;
+        changed = true;
+        return { ...photo, overrides, crop };
+      });
+      return changed ? next : current;
+    });
     setTemplateByPhoto(current => {
       const next = { ...current };
       for (const [id, template] of Object.entries(entry.templates)) {
@@ -1043,12 +962,7 @@ function App() {
     if (!next.length) return;
     const recovered = new Set(missingPhotos.map(item => item.path));
     const saved = restoredSession.current;
-    next = next.map(photo => recovered.has(photo.path) ? {
-      ...photo,
-      fileName: saved.fileNamesByPath?.[photo.path] ?? photo.fileName,
-      overrides: saved.overridesByPath?.[photo.path],
-      crop: saved.cropsByPath?.[photo.path],
-    } : photo);
+    next = next.map(photo => recovered.has(photo.path) ? restorePhoto(photo, saved) : photo);
     setMissingPhotos(current => current.filter(item => !next.some(photo => photo.path === item.path)));
     const selectedTemplate = allTemplates.find((template) => template.id === defaultTemplateId) ?? allTemplates[0];
     setPhotos((current) => {
@@ -1107,6 +1021,13 @@ function App() {
 
   function finishImport() {
     if (appShell.current?.querySelector(".import-progress")) prepareReframe(appShell.current);
+    const plan = importOrder.current;
+    if (plan) {
+      const { order } = plan;
+      restoredSession.current = { ...restoredSession.current, paths: plan.completedPaths() };
+      setPhotos(current => [...current].sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0)));
+    }
+    importOrder.current = undefined;
     importBusy.current = false;
     setImporting(false);
     setImportProgress(undefined);
@@ -1130,7 +1051,6 @@ function App() {
         catch { storageError("importDirectory", "最近导入目录暂未保存，本次仍会记住；重启后可能需要重新选择。"); }
       }
       if (!selection) return;
-      if (!retry) setImportSummary(undefined);
       setImporting(true);
       setLoadState("loading");
       const resolved = dropped ? await invoke<{ paths: string[]; failures: InspectReport["failures"]; ignored: number }>("resolve_photo_paths", { paths: source }) : null;
@@ -1159,28 +1079,49 @@ function App() {
         setMessage("所选照片已在当前批次中");
         return;
       }
+      const template = allTemplates.find(item => item.id === defaultTemplateId) ?? allTemplates[0];
+      if (template) {
+        const value = { ...importCapacity(captureSession(), paths, template), diskAvailable };
+        if (capacityRisk(value)) {
+          const decision = await new Promise<Parameters<ImportWarning["finish"]>[0]>(
+            finish => setImportWarning({ value, finish }),
+          );
+          setImportWarning(undefined);
+          if (decision !== "continue" || importCancelRequested.current) {
+            setLoadState("idle");
+            if (decision === "manage") setShowProjectDialog(true);
+            return;
+          }
+        }
+      }
+      if (!retry) setImportSummary(undefined);
       setLoadState("loading");
       let imported = 0;
       let completedCount = 0;
-      const orderedPaths = [...new Set([...restoredSession.current.paths, ...photos.map(photo => photo.path), ...paths])];
-      const sourceOrder = new Map(orderedPaths.map((path, index) => [path, index]));
-      setImportProgress({ completed: 0, total: paths.length });
+      const existing = [...new Set([...restoredSession.current.paths, ...photos.map(photo => photo.path)])];
+      const plan = planImportOrder(existing, selectedPaths, interruptedPaths.current);
+      importOrder.current = plan;
+      interruptedPaths.current = [];
+      setImportProgress({ completed: 0, total: paths.length, imported: 0 });
       await inspectPhotoBatches(
-        paths, path => invoke<InspectReport>("inspect_images_resilient", { paths: [path] }),
+        paths, async (path, preserve) => checkRecoveredPhotos(
+          await inspectOriginal(path, preserve), restoredSession.current,
+        ),
         () => importCancelRequested.current,
         (result, completed) => {
           completedCount = completed;
+          plan.include(result.items);
           addPhotos(result.items, imported === 0 && (!retry || !activePhoto));
           imported += result.items.length;
           report.failures.push(...result.failures);
-          setImportProgress({ completed, total: paths.length });
+          setImportProgress({ completed, total: paths.length, imported });
         },
+        cachedIndices,
       );
-      setPhotos(current => [...current].sort((a,b) => (sourceOrder.get(a.path) ?? 0) - (sourceOrder.get(b.path) ?? 0)));
       setLoadState("idle");
       reportImport({ ...report, imported, stopped: paths.length - completedCount });
       const failed = report.failures.length;
-      setMessage((importCancelRequested.current ? `已停止导入，已保留 ${imported} 张照片` : failed
+      setMessage((importCancelRequested.current ? `已停止导入，已读取 ${imported} 张照片` : failed
         ? `已导入 ${imported} 张，${failed} 张无法读取`
         : `已导入 ${imported} 张照片`) + (resolved?.ignored ? `，已忽略 ${resolved.ignored} 个不支持的文件` : ""));
     } catch (error) {
@@ -1265,7 +1206,7 @@ function App() {
 
   const [fillTarget, setFillTarget] = useState<{ photoId: string; fields: MetadataKey[] }>();
   const fillPhoto = fillTarget && photoIndex.get(fillTarget.photoId);
-  const workspaceCovered = !!(showHistory || fillPhoto || reviewPhoto || showImportReport || showPhotoIssues || pendingTemplate ||
+  const workspaceCovered = !!(showHistory || fillPhoto || reviewPhoto || showImportReport || importWarning || showPhotoIssues || pendingTemplate ||
     pendingPaste || showCommands || showContactSheet || showKeyboardHelp || showPreview || showCrop || showExport || exportResult ||
     showTemplateDialog || showTemplateManager || showPersonalProfile || showProjectDialog || showBatchSync ||
     interfaceSettings.open || closeDialog || pendingProjectSwitch || pendingRemoval || pendingRelink ||
@@ -1327,7 +1268,7 @@ function App() {
     saved.paths = saved.paths.filter(path => !removedPaths.has(path));
     saved.checkedPaths = saved.checkedPaths?.filter(path => !removedPaths.has(path));
     if (saved.activePath && removedPaths.has(saved.activePath)) saved.activePath = "";
-    for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath"] as const) {
+    for (const key of ["documentsByPath", "overridesByPath", "templateIdsByPath", "dimensionsByPath", "fileNamesByPath", "cropsByPath", "sourceRevisionsByPath"] as const) {
       for (const path of removedPaths) if (saved[key]) delete saved[key][path];
     }
     restoredSession.current = saved;
@@ -1469,11 +1410,29 @@ function App() {
     setMessage(`已将排版粘贴到 ${target.fileName} · 可撤销`);
   }
 
-  const batchTargets = useMemo(() => {
+  const batchTargets = useMemo<BatchTargets | undefined>(() => {
     if (!showBatchSync && !pendingTemplate) return;
     const targets = pendingTemplate ? scopes.selected : scopes.selected.filter(photo => photo.id !== activeId);
-    return { photos: targets, documents, rawDocuments, templates: templateByPhoto, resolve: resolveBrowserLayout };
-  }, [showBatchSync, pendingTemplate, scopes.selected, activeId, documents, rawDocuments, templateByPhoto]);
+    return {
+      photos: targets, documents, rawDocuments, templates: templateByPhoto,
+      resolve: layoutCache.project, prepare: layoutCache.prepare,
+      checkLayout: layoutBatchIssues,
+      capacity: isNative ? changes => {
+        const normalized = changes.map(item => {
+          const prepared = layoutCache.prepare(item.document, item.photo);
+          return { ...item, document: prepared.editable };
+        });
+        const value = { ...batchCapacity(captureSession(), normalized), diskAvailable };
+        return capacityRisk(value) ? value : undefined;
+      } : undefined,
+      onSave: () => {
+        setPendingTemplate(undefined);
+        setShowBatchSync(false);
+        setShowTemplateManager(false);
+        setShowProjectDialog(true);
+      },
+    };
+  }, [showBatchSync, pendingTemplate, scopes.selected, activeId, documents, rawDocuments, templateByPhoto, layoutCache, projectRevision, projectInfo, diskAvailable]);
 
   function commitBatch(plan: BatchPlan) {
     commitTransaction();
@@ -1796,7 +1755,7 @@ function App() {
       await invoke("write_project_file",{path:destination, content});
       const info={id:project.id,name:project.name,path:destination,savedDigest:digest};
       const hasLaterEdits = latestProjectRevision.current !== projectRevision;
-      digestTarget.current = { revision: projectRevision, info };
+      markProjectSaved(info);
       restoredSession.current={...restoredSession.current,projectInfo:info};
       setProjectInfo(info);
       setProjectDirty(hasLaterEdits);
@@ -1864,17 +1823,23 @@ function App() {
 
   useWindowClose(isNative, requestWindowClose, message => storageError("windowClose", message));
   useEffect(() => {
+    if (closeAfterWork && importWarning) {
+      // A capacity prompt is waiting for the import coroutine. Resolve it as
+      // cancelled before waiting for the import flag to clear.
+      importWarning.finish("cancel");
+      return;
+    }
     if (closeAfterWork && !exportRunning && !exportChecking && !projectBusy && !compressionBusy && loadState !== "loading" && !importBusy.current && !exportBusy.current) {
       setCloseAfterWork(false); setCloseDialog(undefined); void requestWindowClose();
     }
-  }, [closeAfterWork, exportRunning, exportChecking, projectBusy, compressionBusy, loadState]);
+  }, [closeAfterWork, importWarning, exportRunning, exportChecking, projectBusy, compressionBusy, loadState]);
 
   async function preparePhotoProject(path: string, cancelled = () => false): Promise<PreparedProject | undefined> {
     const project=resolveProjectLocations(parsePhotoProject(await invoke<string>("read_project_file",{path})),path);
     if(cancelled())return;
     setProjectStatus(`正在检查原图 0/${project.session.paths.length}…`);
-    const report=await inspectPhotoPaths(project.session.paths,sourcePath=>invoke<InspectReport>("inspect_images_resilient",{paths:[sourcePath]}),{
-      activePath:project.session.activePath,cancelled,
+    const report=await inspectPhotoPaths(project.session.paths,inspectOriginal,{
+      activePath:project.session.activePath,cancelled,cachedIndices,
       onProgress:(completed,total)=>setProjectStatus(`正在检查原图 ${completed}/${total}…`),
     });
     if(!report)return;
@@ -1895,7 +1860,7 @@ function App() {
         action={kind:"open",prepared};
       }
       const saved=action.kind==="open"?migrateSessionTemplateReferences(action.prepared.project.session,templateReferences.current):{paths:[]} as SessionSnapshot;
-      const nextPhotos=action.kind==="open"?action.prepared.photos.map(photo=>({...photo,fileName:saved.fileNamesByPath?.[photo.path]??photo.fileName,overrides:saved.overridesByPath?.[photo.path],crop:saved.cropsByPath?.[photo.path]})):[];
+      const nextPhotos = action.kind === "open" ? action.prepared.photos.map(photo => restorePhoto(photo, saved)) : [];
       const nextDocuments:Record<string,EditorDocument>={},nextTemplates:Record<string,string>={};
       for(const photo of nextPhotos) {
         const templateId=saved.templateIdsByPath?.[photo.path] ?? defaultTemplateId;
@@ -1924,6 +1889,7 @@ function App() {
       setActiveId(active?.id ?? "");setSelectedLayerIds([]);setEditingGroupId(undefined);setPhotoFilter(emptyPhotoFilter);clearHistory();
       setExportSettings(nextExportSettings);
       setSelectedExportPresets([]);lastFailedExports.current=[];setExportResult(null);setExportIssues([]);
+      interruptedPaths.current = [];
       setProjectInfo(info);setProjectDirty(false);setWorkspaceEpoch(value=>value+1);setLoadState("idle");setDirectoryRelink(undefined);setPendingProjectSwitch(undefined);setShowProjectDialog(false);setProjectStatus("");
       if(action.kind==="open")rememberProject(action.prepared.path,info.name,active,active && nextDocuments[active.id]);
       setMessage(action.kind==="open"?`已打开项目“${info.name}”：${nextPhotos.length} 张可用照片${action.prepared.failures.length?`，${action.prepared.failures.length} 张原图需要重新定位`:""}`:`已新建项目“${info.name}”`);
@@ -1983,9 +1949,9 @@ function App() {
 
   async function startExport(retryPaths?: Set<string>,prepared?:ExportJob[]) {
     if (exportBlockedReason || exportBusy.current || compressionBusy) return;
-    const batch = prepared||retryPaths?undefined:buildPresetBatch({ photos:deliveryPhotos, documents:editableDocuments, activeId:deliveryCurrentId, checkedIds, settings:deliverySettings, templates:allTemplates, templateByPhoto },exportPresets.presets,selectedExportPresets);
+    const batch = prepared || retryPaths ? undefined : exportBatchPlan;
     const retry = retryPaths ? lastFailedExports.current.map(job=>({...job,request:retryExportRequest(job.request,retryPaths)})).filter(job=>job.request.items.length) : null;
-    const jobs = prepared ?? retry ?? batch?.jobs??[];
+    const jobs = prepared ?? retry ?? batch?.jobs ?? [];
     const issues = prepared ? [] : retry ? (jobs.length ? [] : [{field:"range" as const,message:"没有可重试的失败项"}]) : batch?.issues??[];
     function reportIssues(issues: ExportIssue[]) {
       setExportIssues(issues);
@@ -1995,57 +1961,27 @@ function App() {
     if (issues.length) { reportIssues(issues);return; }
     setExportIssues([]);
     if (!isNative) { closeExport();setMessage("导出设置已保存");return; }
-    exportBusy.current=true;setExportChecking(true);
-    const preflights: ExportPreflight[] = [];
-    try {
-      if (!retry&&!prepared) {
-        const items=jobs.flatMap(job=>job.request.items);
-        await ensureFontsLoaded(items.flatMap(item=>item.document.layers.filter(layer=>!isNonTextSource(layer.source) && isVisible(layer,item.document.regions)).map(layer=>layer.fontFamily)));
-        const byPath=new Map(photos.map(photo=>[photo.path,photo]));
-        for (const {request} of jobs) for (const item of request.items) {
-          const photo=byPath.get(item.path);
-          if(photo) {
-            const frozenPhoto={...photo,overrides:item.overrides,crop:item.crop};
-            item.document = prepareExportDocument(item.document, frozenPhoto, request.settings);
-          }
-        }
-      }
-      for (const job of jobs) {
-        const preflight=await invoke<ExportPreflight>("preflight_export",{request:job.request});
-        preflights.push(preflight);
-        if(!preflight.ready) {
-          if (!prepared && !retry) setChangedPaths(preflight.changedSources ?? []);
-          const errors=(preflight.errors.length?preflight.errors:["导出预检未通过"]).map(message=>job.name?`${job.name}：${message}`:message);
-          if(prepared)throw Error(errors.join("；"));
-          reportIssues(errors.map(message=>({field:"preflight",message})));setExportChecking(false);exportBusy.current=false;return;
-        }
-      }
-    } catch(error) {
-      const message=`预检失败：${String(error)}`;
-      if(prepared){setExportChecking(false);exportBusy.current=false;throw Error(message);}
-      reportIssues([{field:"preflight",message}]);setExportChecking(false);exportBusy.current=false;return;
+    const result = await runExport(jobs, retry || prepared ? undefined : photos, () => {
+      closeExport();
+      setShowPreview(false);
+      setExportResult(null);
+      setShowContactSheet(false);
+    });
+    if (result.kind === "stopped") {
+      setMessage("已停止预检，未生成文件");
+      return;
     }
-    setExportChecking(false);closeExport();setShowPreview(false);setExportResult(null);setShowContactSheet(false);
-    const startedAt=performance.now();setExportStartedAt(startedAt);setExportRunning(true);setExportCancelling(false);exportCancelRequested.current=false;
-    const total=jobs.reduce((sum,job)=>sum+job.request.items.length,0);
-    setExportProgress({current:1,completed:0,total,fileName:"准备导出",succeeded:0,failed:0,skipped:0,stage:"preflight"});
-    try {
-      const result=await runExportBatch(jobs,{
-        execute:async job=>{const runId=crypto.randomUUID();exportRunId.current=runId;return invoke<ExportSummary>("export_images",{request:job.request,runId});},
-        cancelled:()=>exportCancelRequested.current,
-        warnings:preflights.flatMap(preflight=>preflight.warnings ?? []),
-        onStart:(job,summary)=>{
-          exportBatchProgress.current={total,offset:summary.succeeded+summary.failed+summary.skipped,succeeded:summary.succeeded,failed:summary.failed,skipped:summary.skipped,name:job.name};
-        },
-      });
-      lastFailedExports.current=result.retries;setExportResult(result.summary);
-      setMessage(result.summary.cancelled?"导出已取消，已完成的文件会保留":`导出完成：成功 ${result.summary.succeeded} 张`);
-    } catch(error) {
-      setMessage(`导出失败：${String(error)}`);
-      setExportResult({elapsedMs:performance.now()-startedAt,total,succeeded:0,failed:total,skipped:0,cancelled:false,outputDirectory:jobs[0]?.request.settings.directory ?? "",failures:[{fileName:"导出任务",path:"",reason:String(error)}],warnings:[]});
-    } finally {
-      exportBusy.current=false;exportBatchProgress.current=null;setExportRunning(false);setExportCancelling(false);
+    if (result.kind === "rejected") {
+      if (prepared) throw Error(result.errors.join("；"));
+      if (!retry) setChangedPaths(result.changedSources ?? []);
+      reportIssues(result.errors.map(message => ({ field: "preflight", message })));
+      return;
     }
+    lastFailedExports.current = result.retries;
+    setExportResult(result.summary);
+    setMessage(result.summary.cancelled
+      ? "导出已取消，已完成的文件会保留"
+      : `导出完成：成功 ${result.summary.succeeded} 张`);
   }
 
   async function prepareContactSheet(layout: ContactSheetLayout, range: ReviewRange, edit: Composition, page?: number, suffix?: string) {
@@ -2134,19 +2070,6 @@ function App() {
       disabled={!item || compressionBusy || exportChecking || issues.some(issue => issue.field !== "directory")}
       onGenerate={() => generateCompressionPreview(job)} />;
   }
-  async function cancelExport() {
-    if (!isNative || exportCancelling) return;
-    setExportCancelling(true);
-    exportCancelRequested.current=true;
-    try {
-      await invoke("cancel_export");
-    } catch (error) {
-      setExportCancelling(false);
-      exportCancelRequested.current=false;
-      setMessage(`取消失败：${String(error)}`);
-    }
-  }
-
   function closeExport() {
     if (exportChecking) return;
     setShowExport(false);
@@ -2623,6 +2546,14 @@ function App() {
         }}>{(filtersActive ? ["全选结果", "反选结果", "取消结果"] : ["全选", "反选", "取消选择"])[index]}</button>);
   }
 
+  const recoveryStatus = !isNative || !activePhoto ? undefined
+    : !sessionReady ? "正在恢复工作记录…"
+    : sessionWriteBlocked.current ? "工作记录尚未恢复，自动保存已暂停"
+    : sessionPersistError.current ? "自动保存失败"
+    : transactionStart.current ? "正在编辑"
+    : snapshotSaving ? "正在保存会话…"
+    : projectInfo ? (projectDirty ? "项目有修改" : "项目已保存")
+    : "工作记录已保留";
   const clearBatchDisabled = (!photos.length && !missingPhotos.length) || loadState === "loading" || exportRunning;
 
   function selectAllVisible() {
@@ -2697,7 +2628,7 @@ function App() {
           </>}
           notice={(importing || !!importSummary || Object.values(storageErrors).some(Boolean) || !!missingPhotos.length) && <>
             {!importing && importSummary && <ImportNotice summary={importSummary} busy={loadState === "loading"}
-              onOpen={() => setShowImportReport(true)} onDismiss={() => setImportSummary(undefined)} />}
+              onOpen={() => setShowImportReport(true)} onDismiss={() => { interruptedPaths.current = []; setImportSummary(undefined); }} />}
             {importing && <ImportProgress progress={importProgress} stopping={importStopping}
               onStop={() => { importCancelRequested.current = true; setImportStopping(true); }} />}
             {Object.values(storageErrors).some(Boolean) && <div className="storage-notice" role="alert">{Object.entries(storageErrors).filter(([, error]) => error).map(([scope, error]) => <div key={scope}><p>{error}</p>
@@ -2818,7 +2749,7 @@ function App() {
             aria-expanded={!!photoMenu&&photoMenu.id===activeId} aria-haspopup="menu" title="当前照片操作 · 复制或粘贴排版"
             onClick={event=>{if(photoMenu)setPhotoMenu(undefined);else showPhotoMenu(event.currentTarget);}}><CaretDown/></button>}
         </div>
-        <Status messageId={messageId} saved={isNative && activePhoto ? sessionPersistError.current ? "自动保存失败" : snapshotSaving ? "正在保存会话…" : transactionStart.current ? "正在编辑" : projectInfo ? projectDirty ? "项目有修改" : "项目已保存" : "工作记录已保留" : undefined}
+        <Status messageId={messageId} saved={recoveryStatus}
           message={message} error={loadState === "error"} busy={loadState === "loading"} />
         </div>
         <div className="header-actions">
@@ -2949,6 +2880,7 @@ function App() {
             pasteLayout(pendingPaste, true);
           }} />
       )}
+      {importWarning && <ImportCapacityDialog warning={importWarning} hasPhotos={!!photos.length} />}
       {showImportReport && importSummary && <ImportReport summary={importSummary} onClose={() => setShowImportReport(false)}
         onRetry={isNative ? () => {
           setShowImportReport(false);
@@ -3118,22 +3050,37 @@ function App() {
                 </div>
               </fieldset>
             </div>
-            <div className="export-dialog-footer"><span role="status">{exportPlan.items.length} 张照片 · <strong>{deliveryCount} 份成品</strong> · 保留原文件</span><div><button className="button secondary" type="button" disabled={exportChecking} onClick={closeExport}>取消</button><button className="button primary" type="button" disabled={exportChecking || compressionBusy || (!!exportSettings.directory.trim() && exportBatchPlan.issues.length > 0)} onClick={() => void (exportSettings.directory.trim()?startExport():selectOutputDirectory())}>{compressionBusy?"正在生成压缩预览…":exportChecking ? "正在预检…" : !exportSettings.directory.trim() ? "选择输出目录" : isNative ? "预检并开始导出" : "保存设置"}</button></div></div>
+            <div className="export-dialog-footer">
+              <span role="status">{exportChecking && exportProgress
+                ? <>{exportProgress.fileName} · <strong>{exportProgress.completed} / {exportProgress.total}</strong></>
+                : <>{exportPlan.items.length} 张照片 · <strong>{deliveryCount} 份成品</strong> · 保留原文件</>}
+              </span>
+              <div>
+                <button className="button secondary" type="button" disabled={exportCancelling}
+                  onClick={exportChecking ? cancelExport : closeExport}>{exportChecking ? stopCheckLabel : "取消"}</button>
+                <button className="button primary" type="button"
+                  disabled={exportChecking || compressionBusy || (!!exportSettings.directory.trim() && exportBatchPlan.issues.length > 0)}
+                  onClick={() => void (exportSettings.directory.trim() ? startExport() : selectOutputDirectory())}>
+                  {compressionBusy ? "正在生成压缩预览…" : exportChecking ? "正在预检…" : !exportSettings.directory.trim()
+                    ? "选择输出目录" : isNative ? "预检并开始导出" : "保存设置"}
+                </button>
+              </div>
+            </div>
           </section>
         </Modal>
       )}
 
       {reviewPhoto && <SourceReview photo={reviewPhoto} onAccept={acceptOriginal} onClose={() => setReviewPhoto(undefined)} />}
-      {exportRunning && exportProgress && (
+      {(exportRunning || exportChecking) && exportProgress && (
         <Modal>
           <section className="progress-dialog" role="dialog" aria-modal="true" aria-labelledby="progress-title" aria-live="polite">
-            <div className="progress-dialog-header"><span>{exportProgress.total === 1 ? "单项导出" : "批量导出"}</span><h2 id="progress-title">正在生成成品</h2></div>
+            <div className="progress-dialog-header"><span>{exportProgress.total === 1 ? "单项导出" : "批量导出"}</span><h2 id="progress-title">{exportChecking ? "正在预检" : "正在生成成品"}</h2></div>
             <div className="progress-body">
               <div className="progress-count"><strong>{exportProgress.current} / {exportProgress.total}</strong><span title={exportProgress.fileName}>{exportProgress.fileName}</span></div>
               <div className="progress-stage">{exportStageLabels[exportProgress.stage]} · <ExportElapsed startedAt={exportStartedAt} /></div>
               <progress aria-label="已处理照片" max={exportProgress.total || 1} value={exportProgress.completed} />
               <div className="progress-stats"><span>成功 {exportProgress.succeeded}</span><span>失败 {exportProgress.failed}</span><span>跳过 {exportProgress.skipped}</span></div>
-              <p>按所选顺序处理。取消会停止后续任务，已生成的文件会保留。</p>
+              <p>{exportCancelling ? (exportProgress.stage === "preflight" ? "正在停止任务…" : "正在完成当前文件，后续任务将停止。") : "按所选顺序处理。取消会停止后续任务，已生成的文件会保留。"}</p>
             </div>
             <div className="dialog-footer"><button className="button secondary" type="button" disabled={exportCancelling} onClick={() => void cancelExport()}>{exportCancelling ? "正在取消…" : "取消后续任务"}</button></div>
           </section>
@@ -3147,9 +3094,9 @@ function App() {
           <span role="status">正在核对工作记录…</span>
         </Modal>
       )}
-      {closeDialog && <CloseDialog kind={closeDialog} busy={closeSaving} waiting={closeAfterWork} exporting={exportRunning} canSave={!sessionWriteBlocked.current} error={closeError || projectError} onCancel={() => { setCloseAfterWork(false); setCloseDialog(undefined); setCloseError(""); }} onDiscard={() => { void finishWindowClose(false); }} onSave={() => { void finishWindowClose(true); }} onWait={stop => { setCloseAfterWork(true); if (stop) void cancelExport(); }} />}
+      {closeDialog && <CloseDialog kind={closeDialog} busy={closeSaving} waiting={closeAfterWork} exporting={exportRunning || exportChecking} canSave={!sessionWriteBlocked.current} error={closeError || projectError} onCancel={() => { setCloseAfterWork(false); setCloseDialog(undefined); setCloseError(""); }} onDiscard={() => { void finishWindowClose(false); }} onSave={() => { void finishWindowClose(true); }} onWait={stop => { setCloseAfterWork(true); if (stop) void cancelExport(); }} />}
 
-      {!closeDialog && !exportRunning && exportResult && (
+      {!closeDialog && !exportRunning && !exportChecking && exportResult && (
         <Modal onClose={exportChecking ? undefined : () => setExportResult(null)}>
           <section className="result-dialog" role="dialog" aria-modal="true" aria-labelledby="result-title">
             <div className="result-dialog-header"><div><span>{exportResult.cancelled ? "任务已取消" : exportResult.total === 1 ? "单项导出" : "批量导出"}</span><h2 id="result-title">{exportResult.cancelled ? "已停止后续导出" : exportResult.failed ? "导出完成，部分照片需要处理" : "导出完成"}</h2></div><button className="icon-button" type="button" aria-label="关闭" disabled={exportChecking} onClick={() => setExportResult(null)}><X /></button></div>
@@ -3165,7 +3112,7 @@ function App() {
               <ExportWarnings warnings={exportResult.warnings} />
             </div>
             <div className="dialog-footer">
-              <button className="button secondary" type="button" disabled={exportChecking} onClick={() => setExportResult(null)}>关闭</button>
+              <button className="button secondary" type="button" disabled={exportCancelling} onClick={exportChecking ? cancelExport : () => setExportResult(null)}>{exportChecking ? stopCheckLabel : "关闭"}</button>
               {!!exportResult.failures.some((failure) => failure.path) && <button className="button secondary" type="button" disabled={exportChecking} onClick={() => void startExport(new Set(exportResult.failures.map(failure => failure.path).filter(Boolean)))}>{exportChecking ? "正在预检失败项…" : "重试失败项"}</button>}
               <button className="button primary" type="button" onClick={() => { void invoke("open_export_directory", { path: exportResult.outputDirectory }).catch((error) => setMessage(`无法打开输出文件夹：${String(error)}`)); }}><FolderSimple /> 打开输出文件夹</button>
             </div>

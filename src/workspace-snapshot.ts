@@ -10,6 +10,8 @@ export type WorkspaceSnapshotInput = {
   activePath: string;
   activeDocument?: EditorDocument;
   saved: SessionSnapshot;
+  /** Original selection order, including files still being inspected. */
+  importOrder?: ReadonlyMap<string, number>;
   missingPhotos: readonly {path: string}[];
   templateByPhoto: Record<string, string>;
   exportSettings: ExportSettings;
@@ -35,6 +37,7 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
   const templateIdsByPath: Record<string, string> = {};
   const dimensionsByPath: NonNullable<SessionSnapshot["dimensionsByPath"]> = {};
   const fileNamesByPath: Record<string,string> = {};
+  const sourceRevisionsByPath: Record<string, string> = {};
   const cropsByPath: NonNullable<SessionSnapshot["cropsByPath"]> = {};
   const availablePaths = new Set(photos.map(photo => photo.path));
   const unavailable = missingPhotos.filter(item => !availablePaths.has(item.path));
@@ -44,6 +47,7 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
     if (saved.templateIdsByPath?.[path]) templateIdsByPath[path] = saved.templateIdsByPath[path];
     if (saved.dimensionsByPath?.[path]) dimensionsByPath[path] = saved.dimensionsByPath[path];
     if (saved.fileNamesByPath?.[path]) fileNamesByPath[path] = saved.fileNamesByPath[path];
+    if (saved.sourceRevisionsByPath?.[path]) sourceRevisionsByPath[path] = saved.sourceRevisionsByPath[path];
     if (saved.cropsByPath?.[path]) cropsByPath[path] = saved.cropsByPath[path];
   }
   for (const photo of photos) {
@@ -54,20 +58,33 @@ export function captureWorkspaceSnapshot(input: WorkspaceSnapshotInput): Session
     dimensionsByPath[photo.path] = { width: photo.width, height: photo.height };
     if (photo.fileName && photo.fileName !== photo.path.replace(/\\/g,'/').split('/').pop()) fileNamesByPath[photo.path] = photo.fileName;
     if (photo.crop) cropsByPath[photo.path] = photo.crop;
+    if (photo.sourceRevision) sourceRevisionsByPath[photo.path] = photo.sourceRevision;
   }
-  const order = new Map(saved.paths.map((path, index) => [path, index]));
+  const order = input.importOrder ?? new Map(saved.paths.map((path, index) => [path, index]));
   const paths = [...new Set([...photos.map(photo => photo.path).filter(Boolean), ...unavailable.map(item => item.path)])]
     .sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
+  const selected = new Set(photos.filter(photo => checked.has(photo.id) && photo.path).map(photo => photo.path));
+  if (unavailable.length) {
+    const previous = new Set(saved.checkedPaths);
+    for (const item of unavailable) if (previous.has(item.path)) selected.add(item.path);
+  }
+  // Cache and decoder completion order must not affect a saved selection.
+  // Preserve its exact sequence on reopen to avoid changing the project digest.
+  // Selection is serialized in project order. Completion order and repeated
+  // toggles must not create a false dirty state when a missing photo is mixed
+  // into the selection.
+  const checkedPaths = paths.filter(path => selected.has(path));
   const snapshot: SessionSnapshot = {
     paths,
     ...packLibrary(input.collageLibrary, paths),
     activePath,
-    checkedPaths: [...photos.filter(photo => checked.has(photo.id)).map(photo => photo.path), ...unavailable.filter(item => saved.checkedPaths?.includes(item.path)).map(item => item.path)],
+    checkedPaths,
     documentsByPath,
     overridesByPath,
     templateIdsByPath,
     dimensionsByPath,
     ...(Object.keys(fileNamesByPath).length ? {fileNamesByPath} : {}),
+    ...(Object.keys(sourceRevisionsByPath).length ? {sourceRevisionsByPath} : {}),
     cropsByPath,
     exportSettings,
     templateReferenceEpoch:referenceEpoch,

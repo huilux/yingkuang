@@ -5846,6 +5846,7 @@ dependencies = [
  "reqwest",
  "resvg",
  "ring",
+ "rustix",
  "rustls",
  "rustybuzz",
  "semver",

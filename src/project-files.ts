@@ -4,6 +4,8 @@ import type { EditorDocument } from "./types";
 import { isProfileSource } from "./personal-profile.ts";
 
 export type PhotoProject = {format:"yingkuang-project";version:1;id:string;name:string;savedAt:number;session:SessionSnapshot};
+export const projectFileLimit = 32 * 1024 * 1024;
+export const projectPhotoLimit = 10_000;
 const sessionFields=["paths","collages","activeCollage","activePath","checkedPaths","documentsByPath","overridesByPath","exportSettings","activeTemplate","templateIdsByPath","dimensionsByPath","fileNamesByPath","cropsByPath","templateReferenceEpoch"] as const;
 
 // Filter into fresh containers. The JSON round trip at the file boundary
@@ -27,25 +29,29 @@ export function createPhotoProject(session: SessionSnapshot, name: string, id: s
   return encodePhotoProject(session, name, id).project;
 }
 
+export function projectRecord(session: SessionSnapshot, name: string, id: string): PhotoProject {
+  return {
+    format: "yingkuang-project", version: 1, id, name: name.trim(), savedAt: Date.now(),
+    session: projectFields(session),
+  };
+}
+
 // The bytes validated here are exactly the bytes handed to the native writer.
 // Pretty-printing again can almost double the file size on large shoots.
 export function encodePhotoProject(session: SessionSnapshot, name: string, id: string = crypto.randomUUID()) {
-  const content = JSON.stringify({
-    format: "yingkuang-project", version: 1, id, name: name.trim(), savedAt: Date.now(),
-    session: projectFields(session),
-  });
+  const content = JSON.stringify(projectRecord(session, name, id));
   return { project: parsePhotoProject(content), content };
 }
 
 export function parsePhotoProject(source: string): PhotoProject {
-  if(new TextEncoder().encode(source).length>32*1024*1024)throw new Error("项目文件超过 32 MB");
+  if(new TextEncoder().encode(source).length>projectFileLimit)throw new Error("项目文件超过 32 MiB，请分批保存");
   let value:unknown;try{value=JSON.parse(source);}catch{throw new Error("项目文件不是有效的 JSON");}
   if(!value || typeof value!=="object" || Array.isArray(value))throw new Error("不是映框项目文件");
   const data=value as Record<string,unknown>;
   if(data.format!=="yingkuang-project" || data.version!==1 || typeof data.id!=="string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
       typeof data.name!=="string" || !data.name.trim() || data.name.length>120 || typeof data.savedAt!=="number" || !Number.isFinite(data.savedAt) || !data.session || typeof data.session!=="object")throw new Error("项目格式或版本不支持");
   const session=projectFields(validateSession(data.session));
-  if(session.paths.length>10000 || new Set(session.paths).size!==session.paths.length || session.paths.some(path=>!path || path.length>32768 || path.includes("\0") || ["__proto__","constructor","prototype"].includes(path)))throw new Error("项目照片路径无效或超过一万张");
+  if(session.paths.length>projectPhotoLimit || new Set(session.paths).size!==session.paths.length || session.paths.some(path=>!path || path.length>32768 || path.includes("\0") || ["__proto__","constructor","prototype"].includes(path)))throw new Error("项目照片路径无效或超过一万张");
   return {format:"yingkuang-project",version:1,id:data.id,name:data.name.trim(),savedAt:data.savedAt,session};
 }
 

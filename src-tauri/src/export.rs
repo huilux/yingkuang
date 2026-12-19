@@ -4,6 +4,9 @@ mod ink;
 #[cfg(test)]
 mod layout_parity;
 mod marks;
+mod preflight;
+use preflight::inspect_export_source;
+mod tasks;
 mod typography;
 mod variable_kerning;
 use crate::{
@@ -36,19 +39,20 @@ use std::{
 };
 use tauri::{AppHandle, Emitter};
 
-static CANCEL_EXPORT: AtomicBool = AtomicBool::new(false);
-static EXPORT_RUNNING: AtomicBool = AtomicBool::new(false);
+static EXPORT_TASKS: tasks::Tasks = tasks::Tasks::new();
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportRequest {
     items: Vec<ExportItem>,
     settings: ExportSettings,
+    #[serde(default)]
+    assets: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ExportItem {
+pub(crate) struct ExportItem {
     #[serde(default)]
     source_revision: Option<String>,
     #[serde(default)]
@@ -64,6 +68,20 @@ struct ExportItem {
 }
 
 impl ExportRequest {
+    fn expand_assets(&mut self) {
+        if self.assets.is_empty() {
+            return;
+        }
+        for item in &mut self.items {
+            for value in item.overrides.values_mut() {
+                if let Some(key) = value.strip_prefix("@asset:")
+                    && let Some(asset) = self.assets.get(key)
+                {
+                    value.clone_from(asset);
+                }
+            }
+        }
+    }
     // The public desktop boundary requires an inspected version for every
     // real photo, including the children of a contact sheet. Synthetic page
     // envelopes do not refer to an additional original.
@@ -83,7 +101,6 @@ impl ExportRequest {
         Ok(())
     }
 }
-
 #[derive(Debug, Clone, Deserialize)]
 struct PhotoCrop {
     x: f64,
@@ -408,14 +425,6 @@ pub struct ExportPreflight {
 #[derive(Default)]
 struct ExportRenderer {
     fonts: HashMap<String, FontArc>,
-}
-
-struct ExportGuard;
-
-impl Drop for ExportGuard {
-    fn drop(&mut self) {
-        EXPORT_RUNNING.store(false, Ordering::SeqCst);
-    }
 }
 
 fn calculate_geometry(width: u32, height: u32, document: &EditorDocument) -> Geometry {
@@ -824,138 +833,9 @@ fn check_layer_sources(
     Ok(())
 }
 
-fn inspect_export_source(
-    item: &ExportItem,
-    fonts: &mut HashMap<String, FontArc>,
-) -> Result<(u32, u32), String> {
-    validate_document(&item.document)?;
-    let path = Path::new(&item.path);
-    if !path.is_file() {
-        return Err("原图不存在或不可读取".into());
-    }
-    original::verify(path, item.source_revision.as_deref())?;
-    let exif = read_exif(path);
-    check_layer_sources(item, &exif, fonts)?;
-    let (mut width, mut height) =
-        image::image_dimensions(path).map_err(|e| format!("无法读取图片尺寸（{e}）"))?;
-    if matches!(exif.orientation, 5..=8) {
-        std::mem::swap(&mut width, &mut height);
-    }
-    let (_, _, width, height) = crop_rectangle(width, height, item.crop.as_ref())?;
-    Ok((width, height))
-}
-
+#[cfg(test)]
 fn preflight_export_sync(request: &ExportRequest) -> ExportPreflight {
-    let mut errors = validate_export_request(request);
-    let mut changed_sources = Vec::new();
-    let mut estimated_pixels = 0_u64;
-    let mut largest_width = 0;
-    let mut largest_height = 0;
-    let mut largest_file_name = String::new();
-    let mut reserved_outputs = HashSet::new();
-    let mut checked_fonts = HashMap::new();
-    let mut file_name_counts = HashMap::new();
-    for item in &request.items {
-        let name = Path::new(&item.path)
-            .file_name()
-            .and_then(|value| value.to_str())
-            .unwrap_or("未命名照片");
-        *file_name_counts.entry(name).or_insert(0_usize) += 1;
-    }
-    for item in &request.items {
-        if errors.len() >= 20 {
-            errors.truncate(20);
-            errors.push("其余预检错误已省略，请先处理以上项目".to_owned());
-            break;
-        }
-        let path = Path::new(&item.path);
-        let file_name = path
-            .file_name()
-            .and_then(|value| value.to_str())
-            .unwrap_or("未命名照片");
-        let error_name = if file_name_counts[file_name] > 1 {
-            item.path.as_str()
-        } else {
-            file_name
-        };
-        let dimensions = if item.contact_sheet.is_some() {
-            contact_sheet::preflight(item, &mut checked_fonts)
-        } else {
-            inspect_export_source(item, &mut checked_fonts)
-        };
-        let (width, height) = match dimensions {
-            Ok(dimensions) => dimensions,
-            Err(error) => {
-                if item.contact_sheet.is_none() && error == original::CHANGED {
-                    changed_sources.push(item.path.clone());
-                }
-                errors.push(format!("{error_name}：{error}"));
-                continue;
-            }
-        };
-        let mut item_settings = request.settings.clone();
-        if let Some(suffix) = &item.output_suffix {
-            item_settings.suffix.clone_from(suffix);
-        }
-        match unique_output_path_with_reserved(path, &item_settings, &reserved_outputs) {
-            Ok(Some(output)) => {
-                reserved_outputs.insert(output);
-            }
-            Ok(None) => {}
-            Err(error) => {
-                errors.push(format!("{error_name}：{error}"));
-                continue;
-            }
-        }
-        let (output_width, output_height) = if item.contact_sheet.is_some() {
-            (width, height)
-        } else {
-            output_dimensions(width, height, &item.document, &request.settings)
-        };
-        if let Err(error) = validate_output_dimensions(output_width, output_height) {
-            errors.push(format!("{error_name}：{error}"));
-        } else if item.contact_sheet.is_none() && !item.document.ink_pairs.is_empty() {
-            let geometry = output_geometry(width, height, &item.document, &request.settings);
-            let scale = output_scale(width, &geometry, &request.settings);
-            // The editor has already frozen the evaluated strings and marks.
-            if let Err(error) = compose_layers(
-                None,
-                item,
-                &ExifSnapshot::default(),
-                &geometry,
-                scale,
-                &mut checked_fonts,
-                &[],
-            ) {
-                errors.push(format!("{error_name}：{error}"));
-            }
-        }
-        let pixels = output_width as u64 * output_height as u64;
-        estimated_pixels = estimated_pixels.saturating_add(pixels);
-        if pixels > largest_width as u64 * largest_height as u64 {
-            largest_width = output_width;
-            largest_height = output_height;
-            largest_file_name = file_name.to_owned();
-        }
-    }
-    let mut warnings = Vec::new();
-    let largest_pixels = largest_width as u64 * largest_height as u64;
-    if largest_pixels > 80_000_000 {
-        warnings.push(format!(
-            "最大成品 {largest_width} × {largest_height} px（{largest_pixels} 像素），导出时会占用较多内存"
-        ));
-    }
-    ExportPreflight {
-        ready: errors.is_empty(),
-        changed_sources,
-        total: request.items.len(),
-        estimated_pixels,
-        largest_width,
-        largest_height,
-        largest_file_name,
-        errors,
-        warnings,
-    }
+    preflight::run(request, &AtomicBool::new(false), |_| {})
 }
 
 fn parse_color(value: &str, alpha: u8) -> Rgba<u8> {
@@ -1998,11 +1878,9 @@ fn compression_preview(request: ExportRequest) -> Result<CompressionPreview, Str
 #[tauri::command]
 pub async fn preview_jpeg(request: ExportRequest) -> Result<CompressionPreview, String> {
     request.check_revisions()?;
-    if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("已有导出或压缩预览正在运行".into());
-    }
+    let guard = EXPORT_TASKS.start(None)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = ExportGuard;
+        let _guard = guard;
         compression_preview(request)
     })
     .await
@@ -2015,11 +1893,9 @@ pub async fn preview_contact_sheet(request: ExportRequest) -> Result<String, Str
     if request.items.len() != 1 || request.items[0].contact_sheet.is_none() {
         return Err("需要一页拼图内容".into());
     }
-    if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("已有导出或预览正在运行".into());
-    }
+    let guard = EXPORT_TASKS.start(None)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = ExportGuard;
+        let _guard = guard;
         let item = &request.items[0];
         let image =
             contact_sheet::preview(item, &request.settings, &mut ExportRenderer::default())?;
@@ -2356,28 +2232,69 @@ fn run_export_with_progress(
 }
 
 #[tauri::command]
-pub async fn preflight_export(request: ExportRequest) -> Result<ExportPreflight, String> {
+pub fn begin_export_task(run_id: String) -> Result<(), String> {
+    EXPORT_TASKS.reserve(run_id)
+}
+
+#[tauri::command]
+pub(crate) fn stage_export_items(
+    run_id: String,
+    offset: usize,
+    items: Vec<ExportItem>,
+) -> Result<(), String> {
+    EXPORT_TASKS.stage(&run_id, offset, items)
+}
+
+#[tauri::command]
+pub async fn preflight_export(
+    app: AppHandle,
+    mut request: ExportRequest,
+    run_id: Option<String>,
+    item_count: Option<usize>,
+) -> Result<ExportPreflight, String> {
+    let worker = EXPORT_TASKS.start_request(run_id.as_deref(), &mut request, item_count)?;
+    request.expand_assets();
     request.check_revisions()?;
-    tauri::async_runtime::spawn_blocking(move || preflight_export_sync(&request))
-        .await
-        .map_err(|error| format!("导出预检异常结束：{error}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        let total = request.items.len();
+        let mut last = Instant::now();
+        preflight::run(&request, &worker.cancelled, |completed| {
+            if run_id.is_some() && (completed == total || last.elapsed().as_millis() >= 90) {
+                last = Instant::now();
+                emit_progress(
+                    &app,
+                    ExportProgress {
+                        current: completed,
+                        completed,
+                        total,
+                        file_name: "核对原片".into(),
+                        succeeded: 0,
+                        failed: 0,
+                        skipped: 0,
+                        stage: "preflight".into(),
+                        outcome: None,
+                        run_id: run_id.clone(),
+                    },
+                );
+            }
+        })
+    })
+    .await
+    .map_err(|error| format!("导出预检异常结束：{error}"))
 }
 
 #[tauri::command]
 pub async fn export_images(
     app: AppHandle,
-    request: ExportRequest,
+    mut request: ExportRequest,
     run_id: Option<String>,
+    item_count: Option<usize>,
 ) -> Result<ExportSummary, String> {
+    let worker = EXPORT_TASKS.start_request(run_id.as_deref(), &mut request, item_count)?;
+    request.expand_assets();
     request.check_revisions()?;
-    if EXPORT_RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("已有导出任务正在运行".to_owned());
-    }
-    CANCEL_EXPORT.store(false, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
-        // The blocking worker can outlive the awaiting IPC future.
-        let _guard = ExportGuard;
-        run_export_with_progress(request, &CANCEL_EXPORT, |mut progress| {
+        run_export_with_progress(request, &worker.cancelled, |mut progress| {
             progress.run_id = run_id.clone();
             emit_progress(&app, progress)
         })
@@ -2387,8 +2304,8 @@ pub async fn export_images(
 }
 
 #[tauri::command]
-pub fn cancel_export() {
-    CANCEL_EXPORT.store(true, Ordering::SeqCst);
+pub fn cancel_export(run_id: String) {
+    EXPORT_TASKS.cancel(&run_id);
 }
 
 #[cfg(test)]
@@ -2496,6 +2413,7 @@ mod tests {
                 metadata: "none".into(),
                 ..test_settings(root.path())
             },
+            assets: HashMap::new(),
         };
         let mut events = Vec::new();
         let started = Instant::now();
@@ -2578,6 +2496,7 @@ mod tests {
                     metadata: "none".into(),
                     ..test_settings(root.path())
                 },
+                assets: HashMap::new(),
             };
             let cancel = AtomicBool::new(false);
             let summary = run_export_with_progress(request, &cancel, |event| {
@@ -2730,6 +2649,7 @@ mod tests {
                 crop: None,
             }],
             settings: test_settings(root.path()),
+            assets: HashMap::new(),
         };
         request.items[0].document.frame.padding_x = 1e20;
         assert!(
@@ -2765,6 +2685,7 @@ mod tests {
                 long_edge: 30_000,
                 ..test_settings(root.path())
             },
+            assets: HashMap::new(),
         };
         let result = preflight_export_sync(&request);
         assert!(
@@ -3778,6 +3699,7 @@ mod tests {
                 output_suffix: None,
                 crop: None,
             }],
+            assets: HashMap::new(),
         };
         for family in [
             "Noto Serif SC",
@@ -3819,6 +3741,7 @@ mod tests {
                 crop: None,
             }],
             settings: test_settings(root.path()),
+            assets: HashMap::new(),
         };
         let result = preflight_export_sync(&request);
         assert!(!result.ready);
@@ -3852,6 +3775,7 @@ mod tests {
         let request = ExportRequest {
             items: vec![item.clone()],
             settings: test_settings(root.path()),
+            assets: HashMap::new(),
         };
         let preflight = preflight_export_sync(&request);
         assert!(!preflight.ready);
@@ -3895,6 +3819,7 @@ mod tests {
             preflight_export_sync(&ExportRequest {
                 items: vec![item.clone()],
                 settings: settings.clone(),
+                assets: HashMap::new(),
             })
         };
         let blocked = check(&item);
@@ -3976,6 +3901,7 @@ mod tests {
             preflight_export_sync(&ExportRequest {
                 items: vec![item],
                 settings: settings.clone(),
+                assets: HashMap::new(),
             })
         };
         assert!(check(child.clone()).ready);
@@ -4338,6 +4264,7 @@ mod tests {
                 output_suffix: None,
                 crop: None,
             }],
+            assets: HashMap::new(),
         };
         assert!(!preflight_export_sync(&request).ready);
         request.items[0].overrides = HashMap::from([
@@ -4398,6 +4325,7 @@ mod tests {
         let mut request = ExportRequest {
             items: vec![item.clone()],
             settings: settings.clone(),
+            assets: HashMap::new(),
         };
         request.check_revisions().unwrap();
         request.items[0].source_revision = None;
@@ -4436,6 +4364,7 @@ mod tests {
                 },
             ],
             settings: settings.clone(),
+            assets: HashMap::new(),
         };
         let summary = run_export_with_progress(batch, &AtomicBool::new(false), |_| {}).unwrap();
         assert_eq!((summary.failed, summary.succeeded), (1, 1));
@@ -4657,7 +4586,8 @@ mod tests {
         assert!(
             !preflight_export_sync(&ExportRequest {
                 items: vec![invalid_mark],
-                settings
+                settings,
+                assets: HashMap::new(),
             })
             .ready
         );
@@ -4735,6 +4665,7 @@ mod tests {
         let report = preflight_export_sync(&ExportRequest {
             items: vec![page.clone()],
             settings: settings.clone(),
+            assets: HashMap::new(),
         });
         assert!(report.ready, "{:?}", report.errors);
         assert_eq!(report.estimated_pixels, 640000);
@@ -4744,7 +4675,8 @@ mod tests {
         assert!(
             !preflight_export_sync(&ExportRequest {
                 items: vec![changed.clone()],
-                settings: settings.clone()
+                settings: settings.clone(),
+                assets: HashMap::new(),
             })
             .ready
         );
@@ -4851,7 +4783,8 @@ mod tests {
         assert!(
             !preflight_export_sync(&ExportRequest {
                 items: vec![missing],
-                settings: settings.clone()
+                settings: settings.clone(),
+                assets: HashMap::new(),
             })
             .ready
         );
@@ -4864,6 +4797,7 @@ mod tests {
             ExportRequest {
                 items: vec![page, second],
                 settings,
+                assets: HashMap::new(),
             },
             &cancel,
             |event| {
@@ -4917,6 +4851,7 @@ mod tests {
         let preview = compression_preview(ExportRequest {
             items: vec![item.clone()],
             settings: settings.clone(),
+            assets: HashMap::new(),
         })
         .unwrap();
         assert!(preview.bytes <= 48 * 1024);
@@ -4975,6 +4910,7 @@ mod tests {
         let result = compression_preview(ExportRequest {
             items: vec![item],
             settings: easy,
+            assets: HashMap::new(),
         })
         .unwrap();
         assert_eq!(result.quality, 95);
@@ -5035,6 +4971,7 @@ mod tests {
             let report = preflight_export_sync(&ExportRequest {
                 items: vec![item.clone()],
                 settings: settings.clone(),
+                assets: HashMap::new(),
             });
             assert!(report.ready, "{:?}", report.errors);
             assert_eq!(
@@ -5119,6 +5056,7 @@ mod tests {
                 metadata: "none".into(),
                 ..test_settings(root.path())
             },
+            assets: HashMap::new(),
         };
         assert!(preflight_export_sync(&request).ready);
         let summary =
@@ -5184,6 +5122,7 @@ mod tests {
             let preflight = preflight_export_sync(&ExportRequest {
                 items: vec![item],
                 settings,
+                assets: HashMap::new(),
             });
             assert_eq!(preflight.ready, can_create, "{:?}", preflight.errors);
             if !can_create {
@@ -5229,7 +5168,112 @@ mod tests {
                 format: format.into(),
                 ..test_settings(&output)
             },
+            assets: HashMap::new(),
         }
+    }
+    #[test]
+    fn staged_requests_require_complete_ordered_delivery_and_discard_cancelled_data() {
+        let root = tempfile::tempdir().unwrap();
+        let mut request = same_name_batch(root.path(), "same-photo", 70, "png");
+        let mut tail = request.items.split_off(64);
+        tail[0].source_revision = Some("changed".into());
+        let original = tail[0].path.clone();
+        let tasks = tasks::Tasks::new();
+        tasks.reserve("upload".into()).unwrap();
+        assert!(tasks.stage("upload", 1, tail.clone()).is_err());
+        tasks
+            .stage("upload", 0, std::mem::take(&mut request.items))
+            .unwrap();
+        assert!(tasks.stage("upload", 0, tail.clone()).is_err());
+        tasks.stage("upload", 64, tail.clone()).unwrap();
+        let worker = tasks
+            .start_request(Some("upload"), &mut request, Some(70))
+            .unwrap();
+        assert!(tasks.stage("upload", 70, tail.clone()).is_err());
+        assert!(request.check_revisions().is_err());
+        let report = preflight_export_sync(&request);
+        assert_eq!(
+            report.changed_sources.as_slice(),
+            std::slice::from_ref(&original)
+        );
+        assert_eq!(
+            report.errors,
+            [format!("{original}：{}", original::CHANGED)]
+        );
+        assert_eq!(report.total, 70);
+        assert_eq!(
+            fs::read_dir(&request.settings.directory).unwrap().count(),
+            0
+        );
+        drop(worker);
+        request.items.clear();
+        tasks.reserve("partial".into()).unwrap();
+        tasks.stage("partial", 0, tail.clone()).unwrap();
+        assert!(
+            tasks
+                .start_request(Some("partial"), &mut request, Some(70))
+                .is_err()
+        );
+        tasks.reserve("aborted".into()).unwrap();
+        tasks.stage("aborted", 0, tail.clone()).unwrap();
+        tasks.cancel("aborted");
+        assert!(tasks.stage("aborted", 6, tail.clone()).is_err());
+        assert!(
+            tasks
+                .start_request(Some("aborted"), &mut request, Some(6))
+                .is_err()
+        );
+        tasks.reserve("retry".into()).unwrap();
+        assert!(tasks.stage("aborted", 0, tail.clone()).is_err());
+        tasks.stage("retry", 0, tail).unwrap();
+        let _next = tasks
+            .start_request(Some("retry"), &mut request, Some(6))
+            .unwrap();
+        assert_eq!(request.items.len(), 6);
+    }
+
+    #[test]
+    fn preflight_reports_parallel_checks_in_input_order_and_stops_between_chunks() {
+        let root = tempfile::tempdir().unwrap();
+        let mut request = same_name_batch(root.path(), "duplicate", 70, "png");
+        let changed = [1, 15, 31, 32, 63, 64, 69];
+        for (i, item) in request.items.iter_mut().enumerate() {
+            let revision = Original::open(Path::new(&item.path), None)
+                .unwrap()
+                .revision;
+            item.source_revision = Some(if changed.contains(&i) {
+                "stale".into()
+            } else {
+                revision
+            });
+        }
+        request.check_revisions().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut progress = Vec::new();
+        let report = preflight::run(&request, &cancel, |n| progress.push(n));
+        assert!(!report.ready);
+        assert_eq!(
+            report.changed_sources,
+            changed.map(|i| request.items[i].path.clone())
+        );
+        assert_eq!(report.errors.len(), changed.len());
+        for (error, i) in report.errors.iter().zip(changed) {
+            assert!(error.starts_with(&request.items[i].path));
+        }
+        assert!(progress.len() > 1 && progress.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(progress.last(), Some(&70));
+        let first = progress[0];
+        let partial = preflight::run(&request, &cancel, |_| cancel.store(true, Ordering::SeqCst));
+        assert!(!partial.ready);
+        assert_eq!(partial.errors.last().unwrap(), "已停止预检");
+        assert_eq!(
+            partial.changed_sources.len(),
+            changed.iter().filter(|&&i| i < first).count()
+        );
+        assert_eq!(
+            fs::read_dir(&request.settings.directory).unwrap().count(),
+            0
+        );
     }
 
     #[test]
@@ -5373,6 +5417,7 @@ mod tests {
                 })
                 .collect(),
             settings: test_settings(root.path()),
+            assets: HashMap::new(),
         };
         let preflight = preflight_export_sync(&request);
         assert!(!preflight.ready);
@@ -5402,6 +5447,7 @@ mod tests {
                 crop: None,
             }],
             settings,
+            assets: HashMap::new(),
         };
         let preflight = preflight_export_sync(&request);
         assert!(!preflight.ready);
@@ -5463,6 +5509,7 @@ mod tests {
             let preflight = preflight_export_sync(&ExportRequest {
                 items: vec![item.clone()],
                 settings: settings.clone(),
+                assets: HashMap::new(),
             });
             assert!(preflight.ready, "{:?}", preflight.errors);
             assert_eq!(
@@ -5522,6 +5569,7 @@ mod tests {
                 long_edge: 800,
                 ..test_settings(directory.path())
             },
+            assets: HashMap::new(),
         };
         let preflight = preflight_export_sync(&request);
         assert!(preflight.ready, "{:?}", preflight.errors);
@@ -5679,6 +5727,7 @@ mod tests {
                     metadata: "basic".into(),
                     ..test_settings(&output)
                 },
+                assets: HashMap::new(),
             };
             let preflight = preflight_export_sync(&request);
             assert!(preflight.ready, "{:?}", preflight.errors);
@@ -5863,6 +5912,7 @@ mod tests {
                     let preflight = preflight_export_sync(&ExportRequest {
                         items: vec![item.clone()],
                         settings: settings.clone(),
+                        assets: HashMap::new(),
                     });
                     assert!(preflight.ready, "{:?}", preflight.errors);
                     assert_eq!(
@@ -5982,6 +6032,7 @@ mod tests {
                 let preflight = preflight_export_sync(&ExportRequest {
                     items: vec![item.clone()],
                     settings: settings.clone(),
+                    assets: HashMap::new(),
                 });
                 assert!(preflight.ready, "{:?}", preflight.errors);
                 assert_eq!((preflight.largest_width, preflight.largest_height), (w, h));
@@ -6061,6 +6112,7 @@ mod tests {
             let preflight = preflight_export_sync(&ExportRequest {
                 items: vec![item.clone()],
                 settings: settings.clone(),
+                assets: HashMap::new(),
             });
             assert!(preflight.ready, "{:?}", preflight.errors);
             assert_eq!((preflight.largest_width, preflight.largest_height), (w, h));
@@ -6083,6 +6135,7 @@ mod tests {
         let preflight = preflight_export_sync(&ExportRequest {
             items: vec![invalid.clone()],
             settings: settings.clone(),
+            assets: HashMap::new(),
         });
         assert!(!preflight.ready);
         assert!(preflight.errors.iter().any(|error| error.contains("裁切")));

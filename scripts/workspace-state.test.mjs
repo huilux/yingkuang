@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {projectSession} from '../src/project-files.ts';
 import {EditHistory} from '../src/edit-history.ts';
 import {captureWorkspaceSnapshot} from '../src/workspace-snapshot.ts';
 import {createDefaultDocument,builtInTemplates} from '../src/editor-model.ts';
@@ -21,7 +22,7 @@ test('workspace capture retains missing-original edits and pre-paint active chan
  const template=builtInTemplates()[0],saved={paths:['missing.jpg','a.jpg'],checkedPaths:['missing.jpg'],documentsByPath:{'missing.jpg':design},cropsByPath:{'missing.jpg':{x:0,y:0,width:1,height:1,rotation:90}},templateSnapshotByPath:{'missing.jpg':'saved'},templateSnapshots:{saved:template}};
  const input={photos:[{id:'a',path:'a.jpg',width:600,height:400}],checkedIds:['a'],documents:{a:design},activeId:'a',activePath:'a.jpg',activeDocument:latest,saved,missingPhotos:[{path:'missing.jpg'}],templateByPhoto:{a:template.id},exportSettings:{},referenceEpoch:2};
  const before=structuredClone(input),snapshot=captureWorkspaceSnapshot(input);
- assert.deepEqual(snapshot.paths,['missing.jpg','a.jpg']);assert.deepEqual(snapshot.checkedPaths,['a.jpg','missing.jpg']);assert.equal(snapshot.documentsByPath['a.jpg'].frame.blur,12);
+ assert.deepEqual(snapshot.paths,['missing.jpg','a.jpg']);assert.deepEqual(snapshot.checkedPaths,['missing.jpg','a.jpg']);assert.equal(snapshot.documentsByPath['a.jpg'].frame.blur,12);
  assert.deepEqual(snapshot.cropsByPath['missing.jpg'],saved.cropsByPath['missing.jpg']);assert.equal('templateSnapshots' in snapshot,false);assert.equal('templateSnapshotByPath' in snapshot,false);assert.deepEqual(input,before);
 });
 
@@ -29,6 +30,17 @@ test('workspace retains original filenames for renamed portable copies, includin
  const design=createDefaultDocument();
  const input={photos:[{id:'a',path:'/portable/photos/photo (2).jpg',fileName:'photo.jpg',width:600,height:400},{id:'b',path:'/portable/photos/normal.jpg',fileName:'normal.jpg',width:600,height:400}],checkedIds:[],documents:{a:design,b:design},activeId:'a',activePath:'/portable/photos/photo (2).jpg',saved:{paths:['missing.jpg'],fileNamesByPath:{'missing.jpg':'original.jpg','unused.jpg':'unused.jpg'}},missingPhotos:[{path:'missing.jpg'}],templateByPhoto:{},exportSettings:{},referenceEpoch:0};
  assert.deepEqual(captureWorkspaceSnapshot(input).fileNamesByPath,{'missing.jpg':'original.jpg','/portable/photos/photo (2).jpg':'photo.jpg'});
+});
+
+test("recovery preserves inspected revisions for missing originals without exporting them in projects", () => {
+  const snapshot = captureWorkspaceSnapshot({
+    photos: [{id: "new", path: "new.jpg", sourceRevision: "new-version", width: 600, height: 400}],
+    documents: {new: createDefaultDocument()}, checkedIds: [], activeId: "new", activePath: "new.jpg",
+    saved: { paths: ["lost.jpg"], sourceRevisionsByPath: {"lost.jpg": "old-version", "removed.jpg": "unused"} },
+    missingPhotos: [{path: "lost.jpg"}], templateByPhoto: {}, exportSettings: {}, referenceEpoch: 0,
+  });
+  assert.deepEqual(snapshot.sourceRevisionsByPath, {"lost.jpg": "old-version", "new.jpg": "new-version"});
+  assert.equal("sourceRevisionsByPath" in projectSession(snapshot), false);
 });
 
 const cases=JSON.parse(readFileSync(new URL('./fixtures/render-document-contract.json',import.meta.url),'utf8'));
@@ -77,4 +89,32 @@ test('history jumps across mixed photo and batch edits atomically and can replay
   go(0); history.record({...capture(['b']),label:'replaced'});
   assert.equal(history.canRedo,false);
   assert.equal(history.timeline.length,1);
+});
+
+test("a cache-first reopen keeps the original checked paths when some sources are unavailable",()=>{
+  const paths=["a.jpg","missing.jpg","b.jpg"];
+  const saved={paths,checkedPaths:paths};
+  const input={photos:["a.jpg","b.jpg"].map(path=>({id:path,path,width:600,height:400})),
+    checkedIds:["b.jpg","a.jpg"],documents:{},activeId:"a.jpg",activePath:"a.jpg",saved,
+    missingPhotos:[{path:"missing.jpg"}],templateByPhoto:{},exportSettings:{},referenceEpoch:0};
+  const restored=captureWorkspaceSnapshot(input);
+  assert.deepEqual(restored.paths,paths);
+  assert.deepEqual(restored.checkedPaths,paths,"an unchanged selection must not change the project digest");
+  const imported=captureWorkspaceSnapshot({...input,saved:{paths:[]},missingPhotos:[],photos:[...input.photos].reverse(),
+    importOrder:new Map(paths.map((path,i)=>[path,i]))});
+  assert.deepEqual(imported.checkedPaths,["a.jpg","b.jpg"]);
+});
+
+test("toggling a selection twice with a missing photo restores the saved project digest",async()=>{
+  const { projectDigest } = await import("../src/project-files.ts");
+  const paths=["a.jpg","missing.jpg","b.jpg"];
+  const input={photos:[paths[0],paths[2]].map(path=>({id:path,path,width:600,height:400})),
+    checkedIds:[paths[0],paths[2]],documents:{},activeId:paths[0],activePath:paths[0],
+    saved:{paths,checkedPaths:paths},missingPhotos:[{path:paths[1]}],templateByPhoto:{},exportSettings:{},referenceEpoch:0};
+  const opened=captureWorkspaceSnapshot(input);
+  const unchecked=captureWorkspaceSnapshot({...input,saved:opened,checkedIds:[paths[2]]});
+  const restored=captureWorkspaceSnapshot({...input,saved:unchecked});
+  assert.notEqual(await projectDigest(unchecked),await projectDigest(opened));
+  assert.deepEqual(restored.checkedPaths,paths);
+  assert.equal(await projectDigest(restored),await projectDigest(opened));
 });

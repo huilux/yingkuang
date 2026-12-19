@@ -30,6 +30,7 @@
       try {
         root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
         await t.waitFor(() => host.querySelector('.storage-notice'), `${mode} failure was not visible`);
+        t.assert(!host.querySelector('.status-bar')?.title.includes('工作记录已保留'), 'Blocked recovery claims edits are saved');
         t.assert(localStorage.getItem(key) === source, `${mode} failure overwrote original session`);
         t.assert(host.querySelector('.library-import-actions button'), `${mode} failure broke editor`);
         if (mode === 'incomplete') {

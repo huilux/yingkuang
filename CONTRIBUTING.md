@@ -79,7 +79,7 @@ GDK_BACKEND=x11 /usr/bin/python3 scripts/render-parity.py http://127.0.0.1:1422
 
 用 `--suite core` 运行保存、关闭、恢复、导入、导出及渲染等核心流程，`--suite extended` 运行其余专项。`--suite all` 在同一视口串行执行两组，适合排查用例间的状态影响。新增独立回归需登记在 [UI 清单](scripts/ui-checks.json)，Node 和 Python 测试会检查遗漏、重复和分组覆盖。
 
-失败时先看对应任务的最后一条 `running` 或 `progress`，再按相同分组和窗口复现。通过后，任务摘要列出耗时最长的五项。修改 CI 时还要验证[复用条件和合并检查](docs/release.md#检查与复用)。
+每个 WebKit 回归之间会保留一个短暂的 Tauri callback 排空间隔，避免上一项卸载 React 后的迟到 IPC 回调污染下一项。失败时先看对应任务的最后一条 `running` 或 `progress`，再按相同分组和窗口复现。通过后，任务摘要列出耗时最长的五项。修改 CI 时还要验证[复用条件和合并检查](docs/release.md#检查与复用)。
 
 也可直接在 URL 后指定 `scripts/` 中的脚本名。下面单独检查裁切、工作区切换和导出翻样。其他场景见[回归入口](docs/design-system.md#回归入口)。
 
@@ -114,6 +114,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib --locked \
 ```
 
 画布性能可通过界面回归入口执行 `zoom-performance.js`。运行 `bash scripts/ci/webkit.sh workspace-benchmark.js` 可比较千张模拟照片的项目摘要、换片、批量预演和模板合并，并检查 6,000 张照片的项目体积。脚本预热两轮后记录九轮同步耗时的中位数，不计文件读写、界面绘制和异步摘要耗时。计时器分辨率不足时可能显示 0。原生导出基准参数见 `python3 scripts/benchmark-export.py --help`。记录系统、CPU、构建模式、照片尺寸、模板和重复次数，区分预览与导出耗时。
+
+同一脚本还会移动一组曝光参数，在 1,000 张拍摄时刻各异的模拟照片上单独执行一次异步试算。`positionTrial` 记录首批样片可用时间、全部试算时间和读取已确认排版的耗时，并检查 999 个目标都发生了预期更改，确认时没有重新排版。此项包含分段等待，不含 React 提交、磁盘保存和真实导出。
 
 ## 提交与兼容性
 

@@ -11,7 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const BUDGET: u64 = 128 * 1024 * 1024;
+const BUDGET: u64 = 512 * 1024 * 1024;
 const MAX_ENTRY: u64 = 2 * 1024 * 1024;
 const CACHE_VERSION: u8 = 3;
 static CACHE: OnceLock<InspectionCache> = OnceLock::new();
@@ -112,6 +112,19 @@ impl InspectionCache {
         self.root.join(format!("{key:x}.json"))
     }
 
+    // Scheduling hints only. A file with a matching name may be damaged,
+    // stale or no longer readable. Always run the full checks in inspect.
+    fn cached_indices(&self, paths: &[String]) -> Vec<usize> {
+        if !self.root.is_dir() {
+            return Vec::new();
+        }
+        paths
+            .iter()
+            .enumerate()
+            .filter_map(|(index, path)| self.entry_path(Path::new(path)).is_file().then_some(index))
+            .collect()
+    }
+
     fn load(&self, path: &Path, source: &Fingerprint) -> Option<PhotoAsset> {
         let mut file = File::open(self.entry_path(path)).ok()?;
         if file.metadata().ok()?.len() > MAX_ENTRY {
@@ -173,7 +186,13 @@ impl InspectionCache {
             .collect()
     }
 
-    fn store(&self, path: &Path, source: Fingerprint, photo: &PhotoAsset) -> Option<()> {
+    fn store(
+        &self,
+        path: &Path,
+        source: Fingerprint,
+        photo: &PhotoAsset,
+        preserve: bool,
+    ) -> Option<()> {
         let photo = serde_json::to_string(photo).ok()?;
         let checksum = Sha256::digest(photo.as_bytes()).into();
         let bytes = serde_json::to_vec(&Entry {
@@ -189,7 +208,7 @@ impl InspectionCache {
         // Only cache bookkeeping/writes share a lock, never image decoding.
         let mut usage = self.usage.lock().ok()?;
         fs::create_dir_all(&self.root).ok()?;
-        if usage.bytes.is_none() || usage.writes >= 32 {
+        if usage.bytes.is_none() || usage.writes >= 128 {
             usage.bytes = Some(self.files().iter().map(|(_, size, _)| size).sum());
             usage.writes = 0;
         }
@@ -197,17 +216,29 @@ impl InspectionCache {
         let previous = fs::metadata(&destination)
             .map(|meta| meta.len())
             .unwrap_or(0);
+        let mut total = usage.bytes.unwrap_or(0).saturating_sub(previous) + bytes.len() as u64;
+        // The active original or a stale candidate may need decoding before
+        // the remaining hits. A failed admission must not displace those hits.
+        if preserve && total > self.budget {
+            return None;
+        }
         let mut temporary = tempfile::NamedTempFile::new_in(&self.root).ok()?;
         temporary.write_all(&bytes).ok()?;
         temporary.persist(&destination).ok()?;
-        let mut total = usage.bytes.unwrap_or(0).saturating_sub(previous) + bytes.len() as u64;
         usage.writes += 1;
         if total > self.budget {
             let mut files = self.files();
             total = files.iter().map(|(_, size, _)| size).sum();
             files.sort_by_key(|(_, _, modified)| *modified);
+            // Leave a little space for the next few writes instead of
+            // scanning and sorting thousands of files on every cold decode.
+            let target = if total > self.budget && self.budget >= MAX_ENTRY * 2 {
+                self.budget - self.budget / 64
+            } else {
+                self.budget
+            };
             for (path, size, _) in files {
-                if total <= self.budget {
+                if total <= target {
                     break;
                 }
                 if fs::remove_file(path).is_ok() {
@@ -219,9 +250,19 @@ impl InspectionCache {
         Some(())
     }
 
+    #[cfg(test)]
     fn inspect(
         &self,
         path: PathBuf,
+        decode: impl FnOnce(PathBuf) -> Result<PhotoAsset, String>,
+    ) -> Result<PhotoAsset, String> {
+        self.inspect_with_policy(path, false, decode)
+    }
+
+    fn inspect_with_policy(
+        &self,
+        path: PathBuf,
+        preserve: bool,
         decode: impl FnOnce(PathBuf) -> Result<PhotoAsset, String>,
     ) -> Result<PhotoAsset, String> {
         let before = fingerprint(&path, self.verify_contents);
@@ -234,7 +275,7 @@ impl InspectionCache {
         if let Some(before) = before
             && fingerprint(&path, self.verify_contents).as_ref() == Some(&before)
         {
-            let _ = self.store(&path, before, &photo);
+            let _ = self.store(&path, before, &photo, preserve);
         }
         Ok(photo)
     }
@@ -244,9 +285,18 @@ pub fn initialize(root: PathBuf) {
     let _ = CACHE.set(InspectionCache::new(root, BUDGET));
 }
 
-pub fn inspect(path: PathBuf) -> Result<PhotoAsset, String> {
+pub fn cached_indices(paths: &[String]) -> Vec<usize> {
+    CACHE
+        .get()
+        .map(|cache| cache.cached_indices(paths))
+        .unwrap_or_default()
+}
+
+pub fn inspect(path: PathBuf, preserve_cache: bool) -> Result<PhotoAsset, String> {
     match CACHE.get() {
-        Some(cache) => cache.inspect(path, crate::inspect_image_uncached),
+        Some(cache) => {
+            cache.inspect_with_policy(path, preserve_cache, crate::inspect_image_uncached)
+        }
         None => crate::inspect_image_uncached(path),
     }
 }
@@ -373,6 +423,52 @@ mod tests {
                 panic!("Regenerated result should be reusable")
             })
             .unwrap();
+    }
+
+    #[test]
+    fn discovery_is_only_a_hint_and_early_misses_protect_unread_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let photo = crate::test_fixtures::jpeg_with_exif(root.path());
+        let first = root.path().join("first.jpg");
+        let stale = root.path().join("stale.jpg");
+        fs::copy(&photo, &first).unwrap();
+        fs::copy(&photo, &stale).unwrap();
+        let mut cache = InspectionCache::new(root.path().join("cache"), BUDGET);
+        let paths = [&first, &photo, &stale].map(|path| path.to_string_lossy().into_owned());
+        assert!(cache.cached_indices(&paths).is_empty());
+        cache
+            .inspect(photo.clone(), crate::inspect_image_uncached)
+            .unwrap();
+        cache
+            .inspect(stale.clone(), crate::inspect_image_uncached)
+            .unwrap();
+        cache.budget = cache.files().iter().map(|(_, size, _)| size).sum();
+        fs::write(&stale, b"broken original").unwrap();
+        assert_eq!(cache.cached_indices(&paths), [1, 2]);
+        cache
+            .inspect_with_policy(first.clone(), true, crate::inspect_image_uncached)
+            .unwrap();
+        assert!(!cache.entry_path(&first).exists());
+        assert!(
+            cache
+                .inspect_with_policy(stale, true, crate::inspect_image_uncached)
+                .is_err()
+        );
+        cache
+            .inspect_with_policy(photo, true, |_| panic!("lost an unread hit"))
+            .unwrap();
+        assert!(cache.files().iter().map(|(_, size, _)| size).sum::<u64>() <= cache.budget);
+    }
+
+    #[test]
+    fn normal_large_album_fits_the_bounded_disk_cache() {
+        // 720px editor thumbnails from textured 24 MP images, including
+        // metadata and the JSON envelope, averaged 135 KiB per file.
+        let representative_bytes = 3_000 * 135 * 1024;
+        assert!(
+            (representative_bytes..=512 * 1024 * 1024).contains(&BUDGET),
+            "3,000 typical photos would evict each other on every reopen"
+        );
     }
 
     #[test]

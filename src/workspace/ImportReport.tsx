@@ -1,9 +1,11 @@
 import { useId, useState } from "react";
 import { ArrowClockwise, Copy, WarningCircle, X } from "@phosphor-icons/react";
 import type { InspectReport } from "../photo-inspection";
+import type { SessionSnapshot } from "../session-storage";
 import { Modal } from "../Modal";
 
 export type ImportSummary = {
+  interrupted?: SessionSnapshot["importProgress"];
   imported: number;
   failures: InspectReport["failures"];
   duplicates: number;
@@ -60,8 +62,9 @@ export function ImportNotice({
     <div className="import-notice">
       <span role="status">
         <WarningCircle />
-        导入 {imported} 张{!!failures.length && <strong>未读入 {failures.length} 张</strong>}
-        {!!stopped && <span>停止 {stopped} 张</span>}
+        {summary.interrupted ? "上次导入中断" : `导入 ${imported} 张`}
+        {!!failures.length && <strong>未读入 {failures.length} 张</strong>}
+        {!!stopped && <span>{summary.interrupted ? "待补齐" : "停止"} {stopped} 张</span>}
         {!!duplicates && <span>重复 {duplicates} 张</span>}
         {!!ignored && <span>不支持 {ignored} 项</span>}
       </span>
@@ -113,9 +116,12 @@ export function ImportReport({
         </header>
         <div className="compact-dialog-body">
           <p>
-            已导入 {imported} 张。{duplicates ? `跳过 ${duplicates} 张重复照片。` : ""}
+            {summary.interrupted
+              ? `上次导入中断，已从工作记录恢复 ${imported} 张照片。原批次待补齐 ${stopped} 张，包括读取失败的照片。请重新选择原来的文件夹或批次，已读入的照片会自动跳过。`
+              : `已导入 ${imported} 张。`}
+            {duplicates ? `跳过 ${duplicates} 张重复照片。` : ""}
             {ignored ? `忽略 ${ignored} 个不支持的文件。` : ""}
-            {stopped ? `主动停止，${stopped} 张未处理。` : ""}
+            {stopped && !summary.interrupted ? `主动停止，${stopped} 张未处理。` : ""}
           </p>
           {!!failures.length && (
             <>

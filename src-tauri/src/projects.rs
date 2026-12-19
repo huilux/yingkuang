@@ -9,7 +9,7 @@ const MAX_PROJECT_BYTES: usize = 32 * 1024 * 1024;
 
 fn validate_project(content: &str) -> Result<(), String> {
     if content.len() > MAX_PROJECT_BYTES {
-        return Err("项目文件超过 32 MB".into());
+        return Err("项目文件超过 32 MiB，请分批保存".into());
     }
     let value: serde_json::Value =
         serde_json::from_str(content).map_err(|_| "项目文件不是有效的 JSON")?;

@@ -97,7 +97,16 @@ test('project saves use one compact checked payload and keep reading indented fi
   assert.deepEqual(parsePhotoProject(JSON.stringify(project, null, 2)), project);
   session.documentsByPath[session.activePath].frame.blur = 60;
   assert.deepEqual(parsePhotoProject(content), project);
-  assert.throws(() => parsePhotoProject('界'.repeat(11_200_000)), /32 MB/);
+  assert.throws(() => parsePhotoProject('界'.repeat(11_200_000)), /32 MiB/);
+});
+
+test('a valid project can use the exact 32 MiB UTF-8 limit with no off-by-one rejection', () => {
+  const {session} = fixture();
+  const {project, content} = encodePhotoProject(session, '长路径与表情😀', 'limit');
+  const exact = content + ' '.repeat(32 * 1024 * 1024 - Buffer.byteLength(content, 'utf8'));
+  assert.deepEqual(parsePhotoProject(exact.slice(0, -1)), project);
+  assert.deepEqual(parsePhotoProject(exact), project);
+  assert.throws(() => parsePhotoProject(exact + ' '), /超过 32 MiB/);
 });
 
 test('incremental workspace checks agree with saved files across edits, selection and undo', async () => {

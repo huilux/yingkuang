@@ -273,7 +273,7 @@ pub(crate) fn apply_orientation(image: DynamicImage, orientation: u32) -> Dynami
 }
 
 fn inspect_image(path: PathBuf) -> Result<PhotoAsset, String> {
-    inspection_cache::inspect(path)
+    inspection_cache::inspect(path, false)
 }
 
 fn photo_id(path: &Path) -> String {
@@ -473,12 +473,37 @@ async fn inspect_images(paths: Vec<String>) -> Result<Vec<PhotoAsset>, String> {
 }
 
 #[tauri::command]
-async fn inspect_images_resilient(paths: Vec<String>) -> Result<InspectReport, String> {
+async fn cached_inspection_indices(paths: Vec<String>) -> Result<Vec<usize>, String> {
+    tauri::async_runtime::spawn_blocking(move || inspection_cache::cached_indices(&paths))
+        .await
+        .map_err(|error| format!("查询照片缓存失败：{error}"))
+}
+
+#[tauri::command]
+async fn available_disk_space(app: tauri::AppHandle) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&root).map_err(|e| format!("无法检查磁盘空间：{e}"))?;
+        let stat = rustix::fs::statvfs(&root).map_err(|e| format!("无法检查磁盘空间：{e}"))?;
+        Ok(stat.f_bavail * stat.f_frsize)
+    })
+    .await
+    .map_err(|e| format!("磁盘空间任务异常结束：{e}"))?
+}
+
+#[tauri::command]
+async fn inspect_images_resilient(
+    paths: Vec<String>,
+    preserve_cache: Option<bool>,
+) -> Result<InspectReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut items = Vec::new();
         let mut failures = Vec::new();
         for path in paths {
-            match inspect_image(PathBuf::from(&path)) {
+            match inspection_cache::inspect(
+                PathBuf::from(&path),
+                preserve_cache.unwrap_or_default(),
+            ) {
                 Ok(photo) => items.push(photo),
                 Err(reason) => failures.push(InspectFailure { path, reason }),
             }
@@ -665,10 +690,14 @@ pub fn run() {
             fonts::import_font,
             open_example_photo,
             inspect_images,
+            cached_inspection_indices,
+            available_disk_space,
             inspect_images_resilient,
             list_image_files,
             read_template_backup,
             write_template_backup,
+            session_snapshots::read_session_index,
+            session_snapshots::publish_session_index,
             session_snapshots::write_session_snapshot,
             session_snapshots::read_session_snapshot,
             session_snapshots::release_session_snapshot,
@@ -690,6 +719,8 @@ pub fn run() {
             template_sources::test_template_source,
             open_export_directory,
             load_editor_photo,
+            export::begin_export_task,
+            export::stage_export_items,
             export::preflight_export,
             resolve_photo_paths,
             export::export_images,

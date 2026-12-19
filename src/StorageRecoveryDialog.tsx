@@ -10,6 +10,7 @@ export type StorageRecovery = {
   label: string;
   description: string;
   originalRecords: Record<string, string | null>;
+  sessionIndex?: string | null;
   backupSnapshots?: ReturnType<typeof createSessionStore>["backupSnapshots"];
   currentContent: string;
 };
@@ -34,7 +35,7 @@ export function StorageRecoveryDialog({ recovery, onClose, onRecovered, saveSess
       if (typeof path !== "string") return;
       const snapshots = await recovery.backupSnapshots?.(recovery.originalRecords[recovery.key]);
       const content = JSON.stringify({ format: "yingkuang-storage-recovery", version: 1, createdAt: new Date().toISOString(),
-        originalRecords: recovery.originalRecords, snapshots, currentRecords: { [recovery.key]: recovery.currentContent } }, null, 2);
+        originalRecords: recovery.originalRecords, sessionIndex: recovery.sessionIndex, snapshots, currentRecords: { [recovery.key]: recovery.currentContent } }, null, 2);
       await invoke("write_template_backup", { path, content });
       setMissingSnapshots(Object.values(snapshots ?? {}).filter(entry => "error" in entry).length);
       setBackupPath(path);
