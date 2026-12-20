@@ -17,3 +17,10 @@ test("Linux bundle declares AppStream metadata and an executable launcher", () =
   assert.match(xml, /<id>com\.ming\.yingkuang<\/id>/);
   assert.match(xml, /<project_license>MIT<\/project_license>/);
 });
+
+test("AppImage build normalizes generated wrapper permissions before final packing", () => {
+  const build = readFileSync(new URL("./build-appimage.mjs", import.meta.url), "utf8");
+  assert.match(build, /AppRun\.wrapped/);
+  assert.match(build, /mksquashfs/);
+  assert.match(build, /normalizeAppImage/);
+});

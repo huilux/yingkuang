@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises';
+import { chmod, cp, mkdir, readFile, readdir, readFile as readBytes, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
@@ -11,6 +11,45 @@ const upstreamHash = '7804c9eef13e59bf2783aad9882ef9db8f3f3f9e8d631874b1d348d550
 const patchedHash = '95eeb15c2eb3e595c102ec8284b017b2a369ac0afddf1c8475fab04c069a0aa9';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const hash = source => createHash('sha256').update(source).digest('hex');
+
+async function normalizeAppImage(appDir, packagePath) {
+  const appRun = join(appDir, 'AppRun');
+  const wrapped = join(appDir, 'AppRun.wrapped');
+  await rm(appRun, { force: true });
+  await rm(wrapped, { force: true });
+  await cp(join(root, 'scripts/appimage/AppRun'), appRun);
+  await chmod(appRun, 0o755);
+  const metadata = join(appDir, 'usr/share/metainfo/yingkuang.appdata.xml');
+  await mkdir(dirname(metadata), { recursive: true });
+  await cp(join(root, 'src-tauri/linux/yingkuang.appdata.xml'), metadata);
+
+  async function normalize(path) {
+    const info = await stat(path);
+    if (info.isDirectory()) {
+      await chmod(path, 0o755);
+      for (const name of await readdir(path)) await normalize(join(path, name));
+    } else {
+      await chmod(path, info.mode | 0o444);
+    }
+  }
+  await normalize(appDir);
+
+  const offset = Number(spawnSync(packagePath, ['--appimage-offset'], { encoding: 'utf8' }).stdout.trim());
+  if (!Number.isSafeInteger(offset) || offset <= 0) throw new Error('Could not read the AppImage runtime offset');
+  const original = await readBytes(packagePath);
+  const runtime = original.subarray(0, offset);
+  const tempDir = join(dirname(packagePath), `.normalized-${process.pid}`);
+  await mkdir(tempDir, { recursive: true });
+  const squashfs = join(tempDir, 'payload.squashfs');
+  const result = spawnSync('mksquashfs', [appDir, squashfs, '-root-owned', '-noappend', '-comp', 'zstd', '-Xcompression-level', '19', '-no-progress', '-processors', '2'], { stdio: 'inherit' });
+  if (result.status !== 0) throw new Error('Could not repack the normalized AppImage payload');
+  const payload = await readBytes(squashfs);
+  const normalized = join(tempDir, 'normalized.AppImage');
+  await writeFile(normalized, Buffer.concat([runtime, payload]));
+  await chmod(normalized, 0o755);
+  await rename(normalized, packagePath);
+  await rm(tempDir, { recursive: true, force: true });
+}
 
 if (process.platform !== 'linux') throw new Error('AppImage builds require Linux');
 const bundleOnly = process.argv.length === 3 && process.argv[2] === '--bundle-only';
@@ -48,4 +87,12 @@ const result = spawnSync(process.execPath, ['scripts/tauri.mjs', bundleOnly ? 'b
   cwd: root, stdio: 'inherit', env: { ...process.env, NO_STRIP: '1' },
 });
 if (result.error) throw result.error;
+if ((result.status ?? 1) === 0) {
+  const bundleDir = join(root, 'src-tauri/target/release/bundle/appimage');
+  const appDir = join(bundleDir, 'yingkuang.AppDir');
+  const packages = (await readdir(bundleDir)).filter(name => name.endsWith('.AppImage'));
+  if (packages.length !== 1) throw new Error(`Expected one AppImage after bundling, found ${packages.join(', ')}`);
+  const packagePath = join(bundleDir, packages[0]);
+  await normalizeAppImage(appDir, packagePath);
+}
 process.exitCode = result.status ?? 1;
