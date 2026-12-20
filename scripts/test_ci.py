@@ -56,6 +56,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('cargo test --manifest-path src-tauri/Cargo.toml --lib --locked --release', action)
         self.assertIn('cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings', action)
 
+    def test_linux_packaging_installs_appstream_validator(self):
+        action = (ROOT / '.github/actions/prepare-desktop/action.yml').read_text()
+        self.assertIn('fonts-wqy-zenhei appstream', action)
+
     def test_real_gate_requires_success_or_verified_push(self):
         workflow = (ROOT / '.github/workflows/desktop.yml').read_text()
         section = workflow.split('- name: Require successful desktop checks', 1)[1]

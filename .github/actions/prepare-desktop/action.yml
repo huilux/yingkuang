@@ -39,7 +39,7 @@ runs:
       env:
         PROFILE: ${{ inputs.profile }}
       run: |
-        packages=(python3-gi gir1.2-webkit2-4.1 xvfb fonts-wqy-zenhei)
+        packages=(python3-gi gir1.2-webkit2-4.1 xvfb fonts-wqy-zenhei appstream)
         if [[ "$PROFILE" != webkit ]]; then
           packages+=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf)
         fi
