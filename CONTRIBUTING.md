@@ -50,7 +50,7 @@ Node 测试覆盖模板、会话、几何、导出流程和资源校验。构建
 
 安装系统 Python 的 PyGObject、GTK 3、WebKitGTK 4.1、Xvfb 和 curl。界面对齐检查需要能显示中文的系统字体，Ubuntu CI 使用 `fonts-wqy-zenhei`（文泉驿正黑）。水印渲染仍使用项目内的字体。
 
-复现 CI 的单个分组时，使用下方脚本。脚本启动独立 Vite 服务和 Xvfb，结束后关闭服务。默认端口为 1422，可用 `WEBKIT_PORT` 指定其他空闲端口。
+复现 CI 的单个分组时，使用下方脚本。脚本启动独立 Vite 服务和 Xvfb，结束后关闭服务。`parity` 会让两个浏览器对照阶段共用一个 Xvfb，并把完整报告留在临时目录，只向终端输出进度，避免显示服务器清理和大报告日志阻塞 CI。默认端口为 1422，可用 `WEBKIT_PORT` 指定其他空闲端口。
 
 ```sh
 python3 scripts/webkit_suites.py

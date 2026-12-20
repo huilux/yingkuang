@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 from webkit_suites import select_checks
+from webkit_report import compact_report, write_report
 
 import gi
 
@@ -46,7 +47,14 @@ def arm_timeout():
 def received(_manager, message):
     global result, current_check
     report = json.loads(message.get_js_value().to_string())
-    print(json.dumps(report, ensure_ascii=False), flush=True)
+    report_file = os.environ.get("WATERMARK_REPORT_FILE")
+    if report_file:
+        payload = write_report(report, report_file)
+    elif os.environ.get("WATERMARK_COMPACT_REPORTS") == "1":
+        payload = compact_report(report)
+    else:
+        payload = report
+    print(json.dumps(payload, ensure_ascii=False), flush=True)
     if report.get("running") or report.get("progress"):
         current_check = report.get("running") or report["progress"]
         arm_timeout()

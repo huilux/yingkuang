@@ -300,16 +300,19 @@
             copyright: "",
           },
         };
-        for (const template of templates) {
+        for (let templateIndex = 0; templateIndex < templates.length; templateIndex++) {
+          const template = templates[templateIndex];
           await inspect(
             [template.id, profile, width, height].join("/"),
             templateLayoutFor(template, photo),
             photo,
           );
+          if ((templateIndex + 1) % 8 === 0 || templateIndex === templates.length - 1) {
+            window.webkit.messageHandlers.regression.postMessage(
+              JSON.stringify({ progress: "Template comparisons: " + results.length }),
+            );
+          }
         }
-        window.webkit.messageHandlers.regression.postMessage(
-          JSON.stringify({ progress: "Template comparisons: " + results.length }),
-        );
       }
     }
     const official = results.length;
@@ -369,7 +372,8 @@
           metadata,
           profile: { name: "Studio Chen" },
         };
-        for (const template of templates) {
+        for (let templateIndex = 0; templateIndex < templates.length; templateIndex++) {
+          const template = templates[templateIndex];
           const scaled =
             (!output && ["normal", "audit", "tele", "phone", "iso"].includes(name)) ||
             (name === "iso" && output?.[0] === 2400) ||
@@ -385,10 +389,12 @@
             output,
             scaled,
           );
+          if ((templateIndex + 1) % 8 === 0 || templateIndex === templates.length - 1) {
+            window.webkit.messageHandlers.regression.postMessage(
+              JSON.stringify({ progress: "Output comparisons: " + results.length }),
+            );
+          }
         }
-        window.webkit.messageHandlers.regression.postMessage(
-          JSON.stringify({ progress: "Output comparisons: " + results.length }),
-        );
       }
     }
     const outputCases = results.length - official;

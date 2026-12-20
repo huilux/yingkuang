@@ -33,7 +33,10 @@ done
 if [[ $ready != true ]]; then echo "Vite failed to start at $url" >&2; exit 1; fi
 
 if [[ ${1:-} == parity ]]; then
-  /usr/bin/python3 scripts/render-parity.py "$url"
+  # Keep both parity browser passes on one display. Starting a second nested
+  # xvfb-run after the fixture pass can race the first X server cleanup on CI.
+  xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' /usr/bin/python3 \
+    scripts/render-parity.py "$url"
 else
   xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' /usr/bin/python3 \
     scripts/run-webkit-regressions.py "$url" "$@"
