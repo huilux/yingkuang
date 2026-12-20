@@ -25,4 +25,6 @@ test("AppImage build normalizes generated wrapper permissions before final packi
   assert.match(build, /normalizeAppImage/);
   assert.match(build, /LDAI_NO_APPSTREAM/);
   assert.match(build, /UMASK: '0022'/);
+  assert.match(build, /AppImage plugin checksum mismatch/);
+  assert.match(build, /chmod a\+rx/);
 });

@@ -12,6 +12,26 @@ const patchedHash = '95eeb15c2eb3e595c102ec8284b017b2a369ac0afddf1c8475fab04c069
 const root = fileURLToPath(new URL('../', import.meta.url));
 const hash = source => createHash('sha256').update(source).digest('hex');
 
+const appimagePluginUrl = 'https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage';
+const appimagePluginHash = '31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098';
+
+async function prepareAppImagePlugin(targetDirectory) {
+  const plugin = join(targetDirectory, '.tauri/linuxdeploy-plugin-appimage-x86_64.AppImage');
+  const real = `${plugin}.real`;
+  let original;
+  try { original = await readFile(real); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (!original || createHash('sha256').update(original).digest('hex') !== appimagePluginHash) {
+    const response = await fetch(appimagePluginUrl, { signal: AbortSignal.timeout(60000) });
+    if (!response.ok) throw new Error(`AppImage plugin download failed: HTTP ${response.status}`);
+    original = Buffer.from(await response.arrayBuffer());
+    if (createHash('sha256').update(original).digest('hex') !== appimagePluginHash) throw new Error('AppImage plugin checksum mismatch');
+    await mkdir(dirname(real), { recursive: true });
+    await writeFile(real, original, { mode: 0o755 });
+  }
+  const wrapper = `#!/bin/sh\nset -eu\nappdir=\nprevious=\nfor argument in "$@"; do\n  if [ "$previous" = "--appdir" ]; then appdir="$argument"; fi\n  previous="$argument"\ndone\nif [ -n "$appdir" ] && [ -f "$appdir/AppRun.wrapped" ]; then chmod a+rx "$appdir/AppRun.wrapped"; fi\nexec "$(dirname "$0")/$(basename "$0").real" "$@"\n`;
+  await writeFile(plugin, wrapper, { mode: 0o755 });
+}
+
 async function normalizeAppImage(appDir, packagePath) {
   const appRun = join(appDir, 'AppRun');
   const wrapped = join(appDir, 'AppRun.wrapped');
@@ -62,7 +82,8 @@ const metadata = spawnSync('cargo', ['metadata', '--no-deps', '--format-version'
 });
 if (metadata.error) throw metadata.error;
 if (metadata.status !== 0) throw new Error(`Cannot locate Cargo target directory: ${metadata.stderr}`);
-const plugin = join(JSON.parse(metadata.stdout).target_directory, '.tauri', 'linuxdeploy-plugin-gtk.sh');
+const targetDirectory = JSON.parse(metadata.stdout).target_directory;
+const plugin = join(targetDirectory, '.tauri', 'linuxdeploy-plugin-gtk.sh');
 
 let cached;
 try { cached = await readFile(plugin, 'utf8'); }
@@ -83,6 +104,7 @@ if (!cached || hash(cached) !== patchedHash) {
   await writeFile(plugin, patched, { mode: 0o770 });
 }
 await chmod(plugin, 0o770);
+await prepareAppImagePlugin(targetDirectory);
 
 // Cargo already strips the application. linuxdeploy's older strip cannot read
 // modern Arch RELR sections in system libraries; leave those libraries intact.
