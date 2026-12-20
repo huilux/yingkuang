@@ -51,6 +51,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch'", action)
         self.assertIn('save-if:', action)
 
+    def test_native_validation_uses_the_packaging_profile(self):
+        action = (ROOT / '.github/actions/prepare-desktop/action.yml').read_text()
+        self.assertIn('cargo test --manifest-path src-tauri/Cargo.toml --lib --locked --release', action)
+        self.assertIn('cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --release', action)
+
     def test_real_gate_requires_success_or_verified_push(self):
         workflow = (ROOT / '.github/workflows/desktop.yml').read_text()
         section = workflow.split('- name: Require successful desktop checks', 1)[1]
