@@ -8,8 +8,8 @@
     "linux": {
       "appimage": {
         "files": {
-          "linux/yingkuang.appdata.xml": "usr/share/metainfo/yingkuang.appdata.xml",
-          "../scripts/appimage/AppRun": "AppRun.wrapped"
+          "usr/share/metainfo/yingkuang.appdata.xml": "linux/yingkuang.appdata.xml",
+          "AppRun.wrapped": "../scripts/appimage/AppRun"
         }
       },
       "deb": {
