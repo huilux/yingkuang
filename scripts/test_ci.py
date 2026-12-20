@@ -54,7 +54,7 @@ class WorkflowTests(unittest.TestCase):
     def test_native_validation_uses_the_packaging_profile(self):
         action = (ROOT / '.github/actions/prepare-desktop/action.yml').read_text()
         self.assertIn('cargo test --manifest-path src-tauri/Cargo.toml --lib --locked --release', action)
-        self.assertIn('cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --release', action)
+        self.assertIn('cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings', action)
 
     def test_real_gate_requires_success_or_verified_push(self):
         workflow = (ROOT / '.github/workflows/desktop.yml').read_text()

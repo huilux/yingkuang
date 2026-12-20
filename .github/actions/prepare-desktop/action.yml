@@ -79,7 +79,7 @@ runs:
       run: |
         npm test
         cargo fmt --manifest-path src-tauri/Cargo.toml --check
-        # Validate the same optimized target that packaging will reuse. This
-        # avoids compiling the complete Rust dependency graph twice on macOS.
+        # Warm the optimized target that packaging will reuse. Keep clippy on
+        # its normal analysis target so it does not invalidate release artifacts.
         cargo test --manifest-path src-tauri/Cargo.toml --lib --locked --release
-        cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --release -- -D warnings
+        cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
