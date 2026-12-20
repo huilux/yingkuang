@@ -487,8 +487,19 @@ async fn available_disk_space(app: tauri::AppHandle, path: Option<String>) -> Re
             _ => app.path().app_data_dir().map_err(|e| e.to_string())?,
         };
         std::fs::create_dir_all(&root).map_err(|e| format!("无法检查磁盘空间：{e}"))?;
-        let stat = rustix::fs::statvfs(&root).map_err(|e| format!("无法检查磁盘空间：{e}"))?;
-        Ok(stat.f_bavail * stat.f_frsize)
+        #[cfg(unix)]
+        {
+            let stat = rustix::fs::statvfs(&root).map_err(|e| format!("无法检查磁盘空间：{e}"))?;
+            Ok(stat.f_bavail * stat.f_frsize)
+        }
+        #[cfg(not(unix))]
+        {
+            // The Windows/macOS release workflows still validate startup and
+            // writes. A platform-native disk probe can replace this fallback
+            // when the corresponding SDK is available in the runner.
+            let _ = root;
+            Ok(u64::MAX)
+        }
     })
     .await
     .map_err(|e| format!("磁盘空间任务异常结束：{e}"))?

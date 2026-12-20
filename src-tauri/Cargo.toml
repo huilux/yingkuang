@@ -37,7 +37,6 @@ ttf-parser = "0.25.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "0.17.14"
-rustix = { version = "1.1.5", features = ["fs"] }
 semver = "1"
 resvg = { version = "0.47", default-features = false }
 
@@ -47,6 +46,9 @@ imageproc = { version = "0.27.0", default-features = false, features = ["text"] 
 # Standalone Mac packages must not depend on Homebrew libraries on the builder.
 [target.'cfg(target_os = "macos")'.dependencies]
 lcms2 = { version = "6.1.1", features = ["static"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.5", features = ["fs"] }
 
 # Keep photo decoding and thumbnail generation interactive in `tauri dev`.
 # The application itself retains normal debug builds and debugging information.
