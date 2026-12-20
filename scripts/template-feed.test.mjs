@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash,createPublicKey,verify} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {parseOfficialCatalog,parseTemplateIndex,unpackOfficialTemplates,officialTemplateConfig,prepareOfficialCatalog} from '../src/official-templates.ts';
 import {
   mergeTemplatesWithSources,namespacedSourceTemplateId,slugifySourceId,
@@ -102,16 +103,17 @@ test('custom source helpers namespace IDs cleanly, merge enabled sources only, a
 
 test('CLI keygen and publish-custom generate signed multi-pack CDN output with Cloudflare _headers',()=>{
   const dir=mkdtempSync(join(tmpdir(),'yingkuang-custom-feed-'));
+  const feedCli=fileURLToPath(new URL('./template-feed.mjs',import.meta.url));
   try {
     const keyDir=join(dir,'keys');
     const outDir=join(dir,'site');
-    execFileSync(process.execPath,[new URL('./template-feed.mjs',import.meta.url).pathname,'keygen','--output',keyDir]);
+    execFileSync(process.execPath,[feedCli,'keygen','--output',keyDir]);
     assert.ok(existsSync(join(keyDir,'private.pem')));
     const pubB64=readFileSync(join(keyDir,'public-key.txt'),'utf8').trim();
     assert.equal(Buffer.from(pubB64,'base64').length,32);
 
     execFileSync(process.execPath,[
-      new URL('./template-feed.mjs',import.meta.url).pathname,
+      feedCli,
       'publish-custom',
       '--source','src/data/builtin-templates.json',
       '--output',outDir,
@@ -137,7 +139,7 @@ test('CLI keygen and publish-custom generate signed multi-pack CDN output with C
     }
     const headers=readFileSync(join(outDir,'_headers'),'utf8');
     assert.ok(headers.includes('Cache-Control: no-cache') && headers.includes('immutable'));
-    const publish = [new URL('./template-feed.mjs',import.meta.url).pathname, 'publish-custom',
+    const publish = [feedCli, 'publish-custom',
       '--source','templates/official.json', '--output',join(dir,'single')];
     execFileSync(process.execPath, publish);
     assert.equal(JSON.parse(readFileSync(join(dir,'single','index.json'),'utf8')).minAppVersion,'0.6.0-beta.3');

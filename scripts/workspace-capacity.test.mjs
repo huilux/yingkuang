@@ -72,7 +72,9 @@ test("external output disk warnings use the real output estimate", async()=>{
   const {outputDiskRisk} = await api();
   assert.equal(outputDiskRisk(2 * 1024 * 1024 * 1024, 100_000_000, "jpeg"), undefined);
   const warning = outputDiskRisk(10 * 1024 * 1024, 20_000_000, "jpeg");
-  assert.equal(warning?.requiredBytes, 20_000_000);
+  assert.equal(warning?.requiredBytes, 64 * mib);
   assert.equal(warning?.availableBytes, 10 * 1024 * 1024);
+  const larger = outputDiskRisk(10 * 1024 * 1024, 100_000_000, "jpeg");
+  assert.equal(larger?.requiredBytes, 100_000_000);
   assert.ok(outputDiskRisk(10 * 1024 * 1024, 20_000_000, "png"));
 });
