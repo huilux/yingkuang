@@ -87,7 +87,7 @@ await chmod(plugin, 0o770);
 // Cargo already strips the application. linuxdeploy's older strip cannot read
 // modern Arch RELR sections in system libraries; leave those libraries intact.
 const result = spawnSync(process.execPath, ['scripts/tauri.mjs', bundleOnly ? 'bundle' : 'build', '--bundles', 'appimage', '--verbose', '--config', JSON.stringify({ bundle: { useLocalToolsDir: true } })], {
-  cwd: root, stdio: 'inherit', env: { ...process.env, NO_STRIP: '1' },
+  cwd: root, stdio: 'inherit', env: { ...process.env, NO_STRIP: '1', UMASK: '0022', LDAI_NO_APPSTREAM: '1' },
 });
 if (result.error) throw result.error;
 if ((result.status ?? 1) === 0) {
