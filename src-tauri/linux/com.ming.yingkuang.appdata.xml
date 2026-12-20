@@ -3,8 +3,10 @@
   <id>com.ming.yingkuang</id>
   <name>映框</name>
   <summary>Photo watermark editor and exporter</summary>
+  <developer_name>Yingkuang contributors</developer_name>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
+  <url type="homepage">https://github.com/huilux/yingkuang</url>
   <categories>
     <category>Photography</category>
   </categories>
@@ -15,4 +17,7 @@
   <description>
     <p>Compose editable photography watermarks, preview them with photo metadata, and export finished images locally.</p>
   </description>
+  <releases>
+    <release version="0.6.0-beta.3" date="2026-12-20" />
+  </releases>
 </component>
