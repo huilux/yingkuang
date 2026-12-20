@@ -94,7 +94,7 @@ def audit(appdir, output):
             continue
         # Application-owned resources are covered by the project's MIT/font and
         # npm/Cargo reports. Everything else must have provenance evidence.
-        project = (local == 'usr/bin/yingkuang' or local in ['AppRun', 'usr/share/metainfo/yingkuang.appdata.xml',
+        project = (local == 'usr/bin/yingkuang' or local in ['AppRun', 'usr/share/metainfo/com.ming.yingkuang.appdata.xml',
                                 'usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache',
                                 'usr/lib/gtk-3.0/3.0.0/immodules.cache',
                                 'usr/share/glib-2.0/schemas/gschemas.compiled']
