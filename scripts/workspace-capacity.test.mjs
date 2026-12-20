@@ -67,3 +67,12 @@ test("the capacity estimate accepts a normalized free-distribution document", as
   assert.equal(estimate.project,bytes(encodePhotoProject(next,"相册","a").content));
   assert.equal(estimate.recovery,bytes(JSON.stringify(next)));
 });
+
+test("external output disk warnings use the real output estimate", async()=>{
+  const {outputDiskRisk} = await api();
+  assert.equal(outputDiskRisk(2 * 1024 * 1024 * 1024, 100_000_000, "jpeg"), undefined);
+  const warning = outputDiskRisk(10 * 1024 * 1024, 20_000_000, "jpeg");
+  assert.equal(warning?.requiredBytes, 20_000_000);
+  assert.equal(warning?.availableBytes, 10 * 1024 * 1024);
+  assert.ok(outputDiskRisk(10 * 1024 * 1024, 20_000_000, "png"));
+});

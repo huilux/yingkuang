@@ -52,20 +52,25 @@ export function formatElapsed(milliseconds: number): string {
 
 export function createExportRequest(items: ExportItem[], settings: ExportSettings): ExportRequest {
   const result = structuredClone({ items, settings: settings.suffixMode === "template" ? { ...settings, suffix: "" } : settings });
-  if (result.items.length < 2) return result;
   const assets: Record<string, string> = {};
-  for (const item of result.items) {
-    if (item.contactSheet) continue;
+  let assetCount = 0;
+  const visit = (items: ExportItem[]) => {
+    for (const item of items) {
+      if (item.contactSheet) visit(item.contactSheet.items);
     const values = item.overrides as Record<string, string | undefined>;
     for (const key of Object.keys(item.overrides)) {
       if (key !== "signatureImage" && !key.startsWith("brandMark:")) continue;
       const value = values[key];
       if (!value || value.length < 1024) continue;
+      assetCount++;
       const asset = exportAssetKey(value);
       assets[asset] ??= value;
       values[key] = "@asset:" + asset;
     }
-  }
+    }
+  };
+  visit(result.items);
+  if (assetCount < 2) return structuredClone({ items, settings: settings.suffixMode === "template" ? { ...settings, suffix: "" } : settings });
   return Object.keys(assets).length ? { ...result, assets } : result;
 }
 

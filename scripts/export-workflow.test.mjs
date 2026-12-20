@@ -144,3 +144,15 @@ test("multi-photo export requests deduplicate repeated artwork payloads", () => 
   assert.equal(Object.keys(request.assets ?? {}).length, 1);
   assert.ok(request.items.every(item => item.overrides.signatureImage.startsWith("@asset:")));
 });
+
+test("contact-sheet child items also share repeated artwork assets", () => {
+  const signature = "data:image/png;base64," + "B".repeat(8000);
+  const children = photos.map(photo => ({ path: photo.path, document: documents.a,
+    overrides: { signatureImage: signature }, sourceRevision: "x" }));
+  const sheet = { layout: { columns: 2, rows: 1, width: 800, height: 400, margin: 0, gap: 0,
+    background: "#fff", caption: false, useTemplate: true, fit: "contain" }, items: children, startIndex: 0 };
+  const request = workflow.createExportRequest([{ path: "/sheet", document: documents.a,
+    overrides: {}, contactSheet: sheet }], settings);
+  assert.equal(Object.keys(request.assets ?? {}).length, 1);
+  assert.ok(request.items[0].contactSheet.items.every(item => item.overrides.signatureImage.startsWith("@asset:")));
+});

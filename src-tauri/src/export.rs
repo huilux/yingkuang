@@ -72,14 +72,22 @@ impl ExportRequest {
         if self.assets.is_empty() {
             return;
         }
-        for item in &mut self.items {
+        fn expand_item(item: &mut ExportItem, assets: &HashMap<String, String>) {
             for value in item.overrides.values_mut() {
                 if let Some(key) = value.strip_prefix("@asset:")
-                    && let Some(asset) = self.assets.get(key)
+                    && let Some(asset) = assets.get(key)
                 {
                     value.clone_from(asset);
                 }
             }
+            if let Some(sheet) = &mut item.contact_sheet {
+                for child in &mut sheet.items {
+                    expand_item(child, assets);
+                }
+            }
+        }
+        for item in &mut self.items {
+            expand_item(item, &self.assets);
         }
     }
     // The public desktop boundary requires an inspected version for every

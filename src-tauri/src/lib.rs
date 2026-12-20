@@ -480,9 +480,12 @@ async fn cached_inspection_indices(paths: Vec<String>) -> Result<Vec<usize>, Str
 }
 
 #[tauri::command]
-async fn available_disk_space(app: tauri::AppHandle) -> Result<u64, String> {
+async fn available_disk_space(app: tauri::AppHandle, path: Option<String>) -> Result<u64, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        let root = match path {
+            Some(path) if !path.trim().is_empty() => std::path::PathBuf::from(path),
+            _ => app.path().app_data_dir().map_err(|e| e.to_string())?,
+        };
         std::fs::create_dir_all(&root).map_err(|e| format!("无法检查磁盘空间：{e}"))?;
         let stat = rustix::fs::statvfs(&root).map_err(|e| format!("无法检查磁盘空间：{e}"))?;
         Ok(stat.f_bavail * stat.f_frsize)

@@ -5,6 +5,13 @@ import type { EditorDocument, PhotoAsset, TemplateRecord } from "./types";
 export const recoveryLimit = 64 * 1024 * 1024;
 export type Capacity = { project: number; recovery: number; count: number; diskAvailable?: number };
 
+export function outputDiskRisk(availableBytes: number | undefined, estimatedPixels: number, format: "jpeg" | "png") {
+  if (availableBytes === undefined || !Number.isFinite(availableBytes) || !Number.isFinite(estimatedPixels)) return;
+  const bytesPerPixel = format === "png" ? 4 : 1;
+  const requiredBytes = Math.ceil(Math.max(64 * 1024 * 1024, estimatedPixels * bytesPerPixel));
+  return availableBytes < requiredBytes ? { availableBytes, requiredBytes } : undefined;
+}
+
 export function capacityRisk({project, recovery, count, diskAvailable}: Capacity) {
   const disk = diskAvailable === undefined ? 0 : Math.max(0, 1 - diskAvailable / (64 * 1024 * 1024));
   const usage = Math.max(project / projectFileLimit, recovery / recoveryLimit, count / projectPhotoLimit, disk);

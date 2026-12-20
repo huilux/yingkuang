@@ -25,6 +25,7 @@
     "result-preview-regression.js",
     "export-workflow-regression.js",
     "export-cancellation-regression.js",
+    "export-disk-capacity-regression.js",
     "export-interruption-regression.js",
     "export-retry-regression.js",
     "photo-crop-regression.js",

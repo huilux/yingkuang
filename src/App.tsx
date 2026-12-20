@@ -6,7 +6,7 @@ import { IssueReviewBar } from "./workspace/IssueReviewBar";
 import type { CheckCursor } from "./workspace/photo-checks";
 import { BatchSyncDialog } from "./BatchSyncDialog";
 import { ImportCapacityDialog, type ImportWarning } from "./CapacityWarning";
-import { batchCapacity, capacityRisk, importCapacity } from "./workspace-capacity";
+import { batchCapacity, capacityRisk, importCapacity, outputDiskRisk } from "./workspace-capacity";
 import { ProjectDialog } from "./ProjectDialog";
 import appIcon from "../src-tauri/icons/128x128.png";
 import { documentPreviewImage } from "./TemplatePreview";
@@ -443,7 +443,7 @@ function App() {
   const [importStopping, setImportStopping] = useState(false);
   useEffect(() => {
     if (!isNative) return;
-    void invoke<number>("available_disk_space").then(setDiskAvailable).catch(() => {});
+    void invoke<number>("available_disk_space", { path: null }).then(setDiskAvailable).catch(() => {});
   }, []);
   const lastImportDirectory = useRef<string | undefined>(undefined);
   const lastFailedExports = useRef<ExportJob[]>([]);
@@ -1961,6 +1961,22 @@ function App() {
     if (issues.length) { reportIssues(issues);return; }
     setExportIssues([]);
     if (!isNative) { closeExport();setMessage("导出设置已保存");return; }
+    const outputPath = jobs[0]?.request.settings.directory;
+    if (outputPath) {
+      const available = await invoke<number>("available_disk_space", { path: outputPath }).catch(() => undefined);
+      const estimatedPixels = batch?.plan.estimatedPixels ??
+        jobs.reduce((sum, job) => sum + job.request.items.length * 1_000_000, 0);
+      const risk = outputDiskRisk(available, estimatedPixels, jobs[0]?.request.settings.format ?? "jpeg");
+      if (risk) {
+        reportIssues([{
+          field: "directory",
+          message: "输出目录可用空间不足，预计至少需要 " +
+            (risk.requiredBytes / 1024 / 1024).toFixed(1) + " MiB，当前只有 " +
+            (risk.availableBytes / 1024 / 1024).toFixed(1) + " MiB",
+        }]);
+        return;
+      }
+    }
     const result = await runExport(jobs, retry || prepared ? undefined : photos, () => {
       closeExport();
       setShowPreview(false);
