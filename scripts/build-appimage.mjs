@@ -22,6 +22,9 @@ async function normalizeAppImage(appDir, packagePath) {
   const metadata = join(appDir, 'usr/share/metainfo/yingkuang.appdata.xml');
   await mkdir(dirname(metadata), { recursive: true });
   await cp(join(root, 'src-tauri/linux/yingkuang.appdata.xml'), metadata);
+  // Tauri resources can also land below the application resource prefix. Keep
+  // the AppStream file at the canonical AppDir location only.
+  await rm(join(appDir, 'usr/lib/yingkuang/usr/share/metainfo/yingkuang.appdata.xml'), { force: true });
 
   async function normalize(path) {
     const info = await stat(path);

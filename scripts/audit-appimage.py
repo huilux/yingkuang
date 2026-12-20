@@ -94,9 +94,12 @@ def audit(appdir, output):
             continue
         # Application-owned resources are covered by the project's MIT/font and
         # npm/Cargo reports. Everything else must have provenance evidence.
-        project = (local == 'usr/bin/yingkuang' or local.startswith(('usr/lib/映框/licenses/', 'usr/lib/yingkuang/licenses/'))
-                   or local in ['映框.png', 'yingkuang.png', 'usr/share/applications/映框.desktop', 'usr/share/applications/yingkuang.desktop',
-                                'usr/share/metainfo/yingkuang.appdata.xml']
+        project = (local == 'usr/bin/yingkuang' or local in ['AppRun', 'usr/share/metainfo/yingkuang.appdata.xml',
+                                'usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache',
+                                'usr/lib/gtk-3.0/3.0.0/immodules.cache',
+                                'usr/share/glib-2.0/schemas/gschemas.compiled']
+                   or local.startswith(('apprun-hooks/', 'usr/lib/映框/licenses/', 'usr/lib/yingkuang/licenses/'))
+                   or local in ['映框.png', 'yingkuang.png', 'usr/share/applications/映框.desktop', 'usr/share/applications/yingkuang.desktop']
                    or (local.startswith('usr/share/icons/') and path.name == 'yingkuang.png'))
         if project:
             files.append({'path': local, 'sha256': digest(path), 'origin': 'project'})
