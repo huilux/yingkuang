@@ -10,7 +10,8 @@ test("Linux bundle declares AppStream metadata and an executable launcher", () =
   const source = Object.keys(resources).find(path => path.endsWith("yingkuang.appdata.xml"));
   assert.ok(source, "Linux bundle does not include AppStream metadata");
   assert.match(resources[source], /usr\/share\/metainfo\/yingkuang\.appdata\.xml$/);
-  assert.equal(statSync(appRun).mode & 0o111, 0o111, "AppRun source is not executable");
+  assert.match(readFileSync(appRun, "utf8"), /^#!\/bin\/bash\n/);
+  if (process.platform === "linux") assert.equal(statSync(appRun).mode & 0o111, 0o111, "AppRun source is not executable");
   const xml = readFileSync(new URL("../src-tauri/linux/yingkuang.appdata.xml", import.meta.url), "utf8");
   assert.match(xml, /<id>com\.ming\.yingkuang<\/id>/);
   assert.match(xml, /<project_license>MIT<\/project_license>/);
