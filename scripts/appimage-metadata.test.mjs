@@ -7,9 +7,12 @@ const appRun = new URL("./appimage/AppRun", import.meta.url);
 
 test("Linux bundle declares AppStream metadata and an executable launcher", () => {
   const resources = config.bundle?.resources ?? {};
-  const source = Object.keys(resources).find(path => path.endsWith("yingkuang.appdata.xml"));
-  assert.ok(source, "Linux bundle does not include AppStream metadata");
-  assert.match(resources[source], /usr\/share\/metainfo\/yingkuang\.appdata\.xml$/);
+  const appimageFiles = config.bundle?.linux?.appimage?.files ?? {};
+  const source = Object.keys(appimageFiles).find(path => path.endsWith("yingkuang.appdata.xml"));
+  assert.ok(source, "Linux AppImage does not include AppStream metadata");
+  assert.match(appimageFiles[source], /usr\/share\/metainfo\/yingkuang\.appdata\.xml$/);
+  assert.match(Object.values(appimageFiles).join("\n"), /^AppRun\.wrapped$/m);
+  assert.ok(Object.keys(resources).some(path => path.endsWith("yingkuang.appdata.xml")), "DEB bundle does not include AppStream metadata");
   assert.match(readFileSync(appRun, "utf8"), /^#!\/bin\/bash\r?\n/);
   if (process.platform === "linux") assert.equal(statSync(appRun).mode & 0o111, 0o111, "AppRun source is not executable");
   const xml = readFileSync(new URL("../src-tauri/linux/yingkuang.appdata.xml", import.meta.url), "utf8");

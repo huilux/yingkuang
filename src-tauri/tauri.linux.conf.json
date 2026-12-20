@@ -6,6 +6,12 @@
       "linux/yingkuang.appdata.xml": "usr/share/metainfo/yingkuang.appdata.xml"
     },
     "linux": {
+      "appimage": {
+        "files": {
+          "linux/yingkuang.appdata.xml": "usr/share/metainfo/yingkuang.appdata.xml",
+          "../scripts/appimage/AppRun": "AppRun.wrapped"
+        }
+      },
       "deb": {
         "desktopTemplate": "linux/yingkuang.desktop.hbs"
       }
