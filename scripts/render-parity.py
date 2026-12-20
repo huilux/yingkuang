@@ -7,10 +7,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import os
-import signal
 import selectors
 import time
+from parity_process import run_process_group, terminate_process_group
 
 repo = Path(__file__).resolve().parent.parent
 url = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:1422"
@@ -26,29 +25,13 @@ def browser_env(report_file=None):
 
 
 def run_browser(script, report_file=None, timeout=300):
-    process = subprocess.Popen(
-        [*browser, script], cwd=repo, env=browser_env(report_file), start_new_session=True
+    return run_process_group(
+        [*browser, script], cwd=repo, env=browser_env(report_file), timeout=timeout
     )
-    try:
-        return process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
-        raise RuntimeError(f"WebKit parity timed out after {timeout}s: {script}")
 
 
 def kill_process_group(process):
-    if process.poll() is None:
-        os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+    terminate_process_group(process)
 
 
 def native(test, directory):

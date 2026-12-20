@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 from webkit_suites import select_checks
 from webkit_report import compact_report, write_report
+from webkit_runner_config import timeout_seconds
 
 import gi
 
@@ -27,6 +28,7 @@ result = 1
 current_check = "page load"
 timeout_id = None
 execution_started = False
+check_timeout_seconds = timeout_seconds(os.environ)
 manager = WebKit2.UserContentManager()
 manager.register_script_message_handler("regression")
 
@@ -41,7 +43,7 @@ def arm_timeout():
     global timeout_id
     if timeout_id is not None:
         GLib.source_remove(timeout_id)
-    timeout_id = GLib.timeout_add_seconds(45, timeout)
+    timeout_id = GLib.timeout_add_seconds(check_timeout_seconds, timeout)
 
 
 def received(_manager, message):
