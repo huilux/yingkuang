@@ -494,11 +494,28 @@ async fn available_disk_space(app: tauri::AppHandle, path: Option<String>) -> Re
         }
         #[cfg(not(unix))]
         {
-            // The Windows/macOS release workflows still validate startup and
-            // writes. A platform-native disk probe can replace this fallback
-            // when the corresponding SDK is available in the runner.
-            let _ = root;
-            Ok(u64::MAX)
+            #[cfg(windows)]
+            {
+                use std::os::windows::ffi::OsStrExt;
+                let wide: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
+                let mut free = 0u64;
+                let ok = unsafe {
+                    windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                        wide.as_ptr(),
+                        &mut free,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                };
+                if ok == 0 {
+                    return Err("无法检查磁盘空间".into());
+                }
+                Ok(free)
+            }
+            #[cfg(not(windows))]
+            {
+                Ok(u64::MAX)
+            }
         }
     })
     .await
