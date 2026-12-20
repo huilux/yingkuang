@@ -3,12 +3,12 @@
   "bundle": {
     "category": "Photography",
     "resources": {
-      "linux/yingkuang.appdata.xml": "usr/share/metainfo/yingkuang.appdata.xml"
+      "linux/com.ming.yingkuang.metainfo.xml": "usr/share/metainfo/com.ming.yingkuang.metainfo.xml"
     },
     "linux": {
       "appimage": {
         "files": {
-          "usr/share/metainfo/yingkuang.appdata.xml": "linux/yingkuang.appdata.xml",
+          "usr/share/metainfo/com.ming.yingkuang.metainfo.xml": "linux/com.ming.yingkuang.metainfo.xml",
           "AppRun.wrapped": "../scripts/appimage/AppRun"
         }
       },
