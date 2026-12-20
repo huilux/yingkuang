@@ -1,0 +1,17 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+
+const config = JSON.parse(readFileSync(new URL("../src-tauri/tauri.linux.conf.json", import.meta.url), "utf8"));
+const appRun = new URL("./appimage/AppRun", import.meta.url);
+
+test("Linux bundle declares AppStream metadata and an executable launcher", () => {
+  const resources = config.bundle?.resources ?? {};
+  const source = Object.keys(resources).find(path => path.endsWith("yingkuang.appdata.xml"));
+  assert.ok(source, "Linux bundle does not include AppStream metadata");
+  assert.match(resources[source], /usr\/share\/metainfo\/yingkuang\.appdata\.xml$/);
+  assert.equal(statSync(appRun).mode & 0o111, 0o111, "AppRun source is not executable");
+  const xml = readFileSync(new URL("../src-tauri/linux/yingkuang.appdata.xml", import.meta.url), "utf8");
+  assert.match(xml, /<id>com\.ming\.yingkuang<\/id>/);
+  assert.match(xml, /<project_license>MIT<\/project_license>/);
+});

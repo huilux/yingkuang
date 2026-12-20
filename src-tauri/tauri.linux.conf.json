@@ -2,6 +2,9 @@
   "productName": "yingkuang",
   "bundle": {
     "category": "Photography",
+    "resources": {
+      "linux/yingkuang.appdata.xml": "usr/share/metainfo/yingkuang.appdata.xml"
+    },
     "linux": {
       "deb": {
         "desktopTemplate": "linux/yingkuang.desktop.hbs"

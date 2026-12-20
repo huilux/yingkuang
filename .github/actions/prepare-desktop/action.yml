@@ -66,9 +66,10 @@ runs:
         shared-key: ${{ inputs.profile == 'release' && 'desktop-release' || 'desktop' }}
         cache-bin: false
         cache-on-failure: false
-        # PR caches can only be used by that PR. Do not evict shared mirrors
-        # with multi-GB copies for short-lived PRs or tags.
-        save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        # PR caches can only be used by that PR. Manual acceptance runs may
+        # save a branch-local cache so repeated desktop builds, especially
+        # macOS Intel release compiles, do not rebuild every Rust crate.
+        save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'workflow_dispatch' }}
     - name: Install locked dependencies
       shell: bash
       run: npm ci

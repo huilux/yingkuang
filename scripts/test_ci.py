@@ -46,6 +46,11 @@ class WebKitTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_manual_desktop_runs_can_reuse_their_release_cache(self):
+        action = (ROOT / '.github/actions/prepare-desktop/action.yml').read_text()
+        self.assertIn("github.event_name == 'workflow_dispatch'", action)
+        self.assertIn('save-if:', action)
+
     def test_real_gate_requires_success_or_verified_push(self):
         workflow = (ROOT / '.github/workflows/desktop.yml').read_text()
         section = workflow.split('- name: Require successful desktop checks', 1)[1]
