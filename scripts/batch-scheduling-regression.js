@@ -7,7 +7,9 @@
   const template = builtInTemplates().find(t => t.id === "curated-minimal-classic-bar");
   const design = structuredClone(template.layouts.landscape);
   design.layers[0].fontSize += 5;
-  const count = 1000;
+  // Keep enough work in the trial to observe the cooperative scheduler even
+  // on the fastest CI runners while exercising the same large-batch path.
+  const count = 5000;
   const photos = Array.from({length:count}, (_,i) => ({
     id: String(i), path: i+".jpg", fileName:i+".jpg", width:600, height:400, metadata:{},
     thumbnailDataUrl:"/demo.jpg",
@@ -83,7 +85,7 @@
     const locked = structuredClone(original);
     locked.layers[0].locked=true;
     render({...targets,documents:{...targets.documents,0:locked}});
-    await t.waitFor(()=>query(".batch-review-summary")?.innerText.includes("将更新 999 张"),"Changed targets reused an obsolete plan");
+    await t.waitFor(()=>query(".batch-review-summary")?.innerText.includes(`将更新 ${count - 1} 张`),"Changed targets reused an obsolete plan");
     apply().click();
     t.assert(applied===3 && submitted.skipped===1 && submitted.changes[0].photo.id==="1","Skipped lock or lost order");
     root.render(React.createElement(BatchTemplateDialog,{targets,template,hidden:0,onApply,onClose}));
